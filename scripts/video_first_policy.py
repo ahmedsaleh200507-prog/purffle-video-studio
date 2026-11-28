@@ -11,6 +11,10 @@ def contrast_prompts(subject,query):
         negatives+=["Ordinary blue ocean water and white sea foam in daylight.",
                     "Blue colored water without visibly luminous organisms.",
                     "A sunset or moonlight reflection on ordinary water."]
+    if re.search(r"\bjellyfish\b",text):
+        negatives += ["A rock concert or band performing on stage.", "An aquarium with only ordinary fish and no jellyfish."]
+    if re.search(r"\bpenguins?\b",text):
+        negatives += ["Empty ice and snow with no penguins.", "A cartoon or video game penguin."]
     if re.search(r"\b(owls?|eagles?|birds?)\b",text):
         negatives+=["Empty trees, branches and sky without a visible bird."]
     return negatives

@@ -59,7 +59,7 @@ ALIASES = {
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
     cat dog bee ant butterfly bird horse elephant lion tiger penguin turtle
-    shark whale octopus frog fish coral snail flower sunflower mushroom
+    shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
     bicycle motorcycle car factory robot computer laptop smartphone
@@ -322,6 +322,12 @@ def opening_subject_prompts(topic: str):
         ({"turtle"}, "sea_turtle",
          "A sea turtle clearly visible underwater, swimming near the camera.",
          "A blue underwater ocean scene with only water and coral reef."),
+        ({"jellyfish"}, "jellyfish",
+         "A clearly visible real jellyfish with a translucent bell and tentacles underwater.",
+         "An empty aquarium, ordinary fish or concert stage without a jellyfish."),
+        ({"penguin"}, "penguin",
+         "Real penguin birds clearly visible standing or moving together.",
+         "An empty snowy landscape, ice or ocean without penguins."),
         ({"shark"}, "shark",
          "A large shark prominently visible underwater swimming through blue water.",
          "An empty underwater blue ocean environment without animals."),

@@ -56,6 +56,13 @@ def scene_requirement(plan,topic=""):
     fields=" ".join(str(plan.get(k) or "") for k in
         ("location","visual_search_query","visual_subject","object","title","time"))
     names=named_regions(fields)
+    # A generic scientific mechanism is not a request for a specific filming
+    # location. Keep explicit topic/narration locations and all non-illustrative
+    # event constraints. Ignore only locations invented in illustrative plans.
+    contract=plan.get("_visual_contract") or {}
+    if isinstance(contract,dict) and contract.get("family")=="illustrative_subject":
+        narrated=str(contract.get("narration") or plan.get("narration") or "")
+        names=named_regions(topic) | named_regions(narrated)
     if not names:
         # A geographically anchored subject must not silently become a generic
         # forest, city or animal scene during search-query relaxation.
