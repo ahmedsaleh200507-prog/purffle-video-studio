@@ -32,6 +32,14 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
                      "movie", "film", "strom", "nacht", "winter", "auto"}
 
 _OFFICIAL = {
+    "immortal_jellyfish": (
+        "https://www.nhm.ac.uk/discover/immortal-jellyfish-secret-to-cheating-death.html",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC6893190/",
+    ),
+    "penguin_cold_adaptation": (
+        "https://www.antarctica.gov.au/about-antarctica/animals/penguins/emperor-penguin/",
+        "https://www.antarctica.gov.au/about-antarctica/animals/adapting-to-the-cold/",
+    ),
     "sharks_before_dinosaurs": (
         "https://www.nhm.ac.uk/discover/shark-evolution-a-450-million-year-timeline.html",
         "https://www.nhm.ac.uk/discover/where-did-dinosaurs-come-from.html",
@@ -396,6 +404,9 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
             if (not title or page.get("missing") or len(extract) < 180
                     or "may refer to:" in extract[:150].casefold()):
                 continue
+            from question_grounding import reference_relevant
+            if not reference_relevant(topic, title, extract):
+                continue
             title_terms = words(title)
             overlap = title_terms & search_terms
             if lang == "de" and not overlap:
@@ -417,7 +428,8 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
             # may underpin a factual narration about scattering.
             if _blue_sky_question(topic) and not _blue_sky_scientific_article(title, extract):
                 continue
-            collected.append((len(overlap), title, extract[:3100]))
+            from question_grounding import answer_signal
+            collected.append((len(overlap) + 3 * answer_signal(topic, extract), title, extract[:3100]))
         # One directly relevant source is enough to get a screenable draft.
         # No broad search fan-out once a real independent reference is present.
         if collected:
@@ -491,6 +503,10 @@ def evidence_prompt(bundle: Evidence) -> str:
                 "documentary topic. Do not introduce additional factual claims.")
     lines = [
         "INDEPENDENT REFERENCE CONTEXT FOR EDUCATIONAL NARRATION:",
+        "ORIGINAL USER QUESTION: " + bundle.topic,
+        "Answer that exact question. Do not switch to another meaning of its subject, "
+        "or substitute a general biography, unrelated facts or trivia. If the source "
+        "does not explain what was asked, do not invent an answer.",
         "These excerpts are community-edited encyclopedia reference text, not "
         "proof of all scientific claims. Use only conservative facts specifically "
         "supported by this text. DO NOT invent an anecdote, person, study, "
@@ -754,7 +770,8 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
                 "northern_lights_dance", "steel_ship_buoyancy",
                 "octopus_three_hearts", "lightning_thunder_delay",
                 "volcano_eruption", "iceberg_breakup", "whale_breaching",
-                "shark_ventilation", "sharks_before_dinosaurs", "sea_turtle_rest", "waterfall_freezing",
+                "shark_ventilation", "sharks_before_dinosaurs", "immortal_jellyfish",
+                "penguin_cold_adaptation", "sea_turtle_rest", "waterfall_freezing",
                 "northern_lights_glow", "mirror_condensation",
                 "volcanic_island", "hurricane_eye"):
             scenes = getattr(script, "scenes", [])
@@ -778,6 +795,10 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
     if not scenes:
         _report(report, bundle, "failed", error="empty narration")
         raise RuntimeError("science_claim_unverified: no narration")
+    from question_grounding import narration_relevant
+    if not narration_relevant(bundle.topic, [str(x.narration) for x in scenes]):
+        _report(report, bundle, "failed", error="narration does not answer the requested question")
+        raise RuntimeError("science_claim_unverified: unsupported narration scene (topic mismatch)")
     if llm is None:
         _report(report, bundle, "failed", error="no independent model review")
         raise RuntimeError("science_claim_unverified: model reviewer missing")
@@ -800,7 +821,9 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "Every factual mechanism and scientific assertion still requires "
         "explicit support. Return JSON only. If supported, quote a short "
         "verbatim excerpt from the provided source (at least 20 characters). "
-        "Do NOT fabricate citations or text. Reject unsupported claims.")
+        "Do NOT fabricate citations or text. Reject unsupported claims. "
+        "Reject even source-supported trivia if it does not help answer the original "
+        "user question; a different sense of a word is not the same subject.")
     source_text = evidence_prompt(bundle)
     script_text = "\n".join(f"SCENE {i}: {x.narration}"
                             for i, x in enumerate(scenes, 1))

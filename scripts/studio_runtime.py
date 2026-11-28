@@ -1367,6 +1367,7 @@ independent extracts, without adding unsupported detail. Use empty main_characte
 there is no human/animal character; use empty time when irrelevant. A visible subject
 in object (including a natural subject such as ocean), and a concrete action are required. search_query MUST equal visual_search_query. Set
 image_prompt to an empty string: images and synthetic imagery are not permitted.
+Answer the original question directly, not unrelated facts about the same subject. For animal physiology use the actual animal as object, not generic water, sky or ice. Avoid invented geographic requirements for general mechanisms.
 visual_search_query must use concise searchable stock-video tags (ideally 2–5 English words), e.g. dolphin swimming underwater. Never include invisible processes in footage queries.
 Preserve the user's concrete story, action, currency and chronology; do not replace
 banknotes with gold, people with devices or actions with metaphors. Keep the same

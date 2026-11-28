@@ -657,6 +657,10 @@ def verified_documentary_kind(topic: str) -> str | None:
     import re
     text = re.sub(r"[^a-z ]", " ", raw)
     tokens = set(text.split())
+    if re.fullmatch(r"\s*can jellyfish live forever\s*[?!.]?\s*", raw):
+        return "immortal_jellyfish"
+    if re.fullmatch(r"\s*why do penguins never freeze\s*[?!.]?\s*", raw):
+        return "penguin_cold_adaptation"
     if re.fullmatch(r"\s*are sharks older than dinosaurs\s*[?!.]?\s*", raw):
         return "sharks_before_dinosaurs"
     if (tokens & {"octopus", "octopuses", "octopi", "oktopus", "oktopusse"}
@@ -834,6 +838,9 @@ def ground_verified_documentary(data: dict, topic: str, language: str,
     kind = verified_documentary_kind(topic)
     if not kind:
         return data
+    if kind in ("immortal_jellyfish", "penguin_cold_adaptation"):
+        from question_grounding import wildlife_dossier
+        return wildlife_dossier(data, kind, language, scene_count)
     if kind == "sharks_before_dinosaurs":
         # The fossils record the lineage, not the age of living species.
         # All visual directions depict living sharks, illustrative of that

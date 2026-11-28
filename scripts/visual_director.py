@@ -146,7 +146,10 @@ def anchor_observational_science_scene(scene, topic):
         re.search(r"\bsky\b.{0,40}\bblue\b|\bblue\b.{0,40}\bsky\b", subject)
         or re.search(r"\bhimmel\b.{0,40}\bblau\w*|\bblau\w*.{0,40}\bhimmel\b", subject))
     if not about_blue_sky:
-        return scene
+        # For wildlife mechanisms the animal is the visible subject, not
+        # a generic ocean/ice background invented by the writer.
+        from question_grounding import wildlife_anchor
+        return wildlife_anchor(scene,topic)
     narration = str(scene.get("narration") or "").casefold()
     character = str(scene.get("main_character") or "").casefold()
     obj = str(scene.get("object") or "").casefold()
