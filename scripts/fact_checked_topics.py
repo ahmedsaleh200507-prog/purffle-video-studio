@@ -657,6 +657,8 @@ def verified_documentary_kind(topic: str) -> str | None:
     import re
     text = re.sub(r"[^a-z ]", " ", raw)
     tokens = set(text.split())
+    if re.fullmatch(r"\s*are sharks older than dinosaurs\s*[?!.]?\s*", raw):
+        return "sharks_before_dinosaurs"
     if (tokens & {"octopus", "octopuses", "octopi", "oktopus", "oktopusse"}
         and tokens & {"heart", "hearts", "herzen", "herz"}
         and tokens & {"three", "drei", "3"}
@@ -832,6 +834,46 @@ def ground_verified_documentary(data: dict, topic: str, language: str,
     kind = verified_documentary_kind(topic)
     if not kind:
         return data
+    if kind == "sharks_before_dinosaurs":
+        # The fossils record the lineage, not the age of living species.
+        # All visual directions depict living sharks, illustrative of that
+        # lineage; never imply stock footage is prehistoric documentation.
+        english = [
+            "Sharks are older than dinosaurs. But how much older?",
+            "Fossil evidence of shark ancestors goes back around four hundred and fifty million years.",
+            "The first dinosaurs appeared roughly two hundred and thirty million years ago.",
+            "The shark lineage survived five mass extinctions, and sharks still swim in our oceans today.",
+        ]
+        german = [
+            "Haie sind älter als Dinosaurier. Aber wie viel älter?",
+            "Fossilien von Hai-Vorfahren reichen rund vierhundertfünfzig Millionen Jahre zurück.",
+            "Die ersten Dinosaurier erschienen vor rund zweihundertdreißig Millionen Jahren.",
+            "Die Entwicklungslinie der Haie überstand fünf Massenaussterben. Noch heute schwimmen Haie in unseren Meeren.",
+        ]
+        de = str(language).startswith("de")
+        lines = german if de else english
+        if scene_count == 2:
+            lines = [lines[0] + " " + lines[1], lines[2] + " " + lines[3]]
+        elif scene_count == 3:
+            lines = [lines[0], lines[1] + " " + lines[2], lines[3]]
+        elif scene_count not in (None, 4):
+            raise ValueError("Shark evolution dossier requires two to four scenes")
+        queries = ["shark swimming underwater", "shark swimming close up",
+                   "shark swimming blue ocean", "shark swimming ocean reef"]
+        title = "Sind Haie älter als Dinosaurier?" if de else "Are Sharks Older Than Dinosaurs?"
+        return {
+            **data, "title": title, "hook_text": title,
+            "description": title, "category": "education",
+            "hashtags": ["#Shorts", "#Science", "#Sharks"],
+            "tags": ["sharks", "evolution", "dinosaurs"], "review": [],
+            "scenes": [
+                {"narration": sentence, "speaker": "A", "search_query": "",
+                 "image_prompt": "", "main_character": "", "object": "shark",
+                 "action": "swimming", "location": "ocean", "time": "",
+                 "visual_search_query": queries[index], "emphasis": [], "emoji": ""}
+                for index, sentence in enumerate(lines)
+            ],
+        }
     info = _DOCUMENTARY_FACTS[kind]
     language = "de" if str(language).startswith("de") else "en"
     narration = list(info[language])

@@ -32,6 +32,11 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
                      "movie", "film", "strom", "nacht", "winter", "auto"}
 
 _OFFICIAL = {
+    "sharks_before_dinosaurs": (
+        "https://www.nhm.ac.uk/discover/shark-evolution-a-450-million-year-timeline.html",
+        "https://www.nhm.ac.uk/discover/where-did-dinosaurs-come-from.html",
+        "https://ocean.si.edu/ocean-life/sharks-rays/sharks",
+    ),
     "octopus_three_hearts": (
         "https://ocean.si.edu/ocean-life/invertebrates/octopuses-squids-and-relatives",
         "https://www.horniman.ac.uk/story/fact-file-octopus/",
@@ -749,7 +754,7 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
                 "northern_lights_dance", "steel_ship_buoyancy",
                 "octopus_three_hearts", "lightning_thunder_delay",
                 "volcano_eruption", "iceberg_breakup", "whale_breaching",
-                "shark_ventilation", "sea_turtle_rest", "waterfall_freezing",
+                "shark_ventilation", "sharks_before_dinosaurs", "sea_turtle_rest", "waterfall_freezing",
                 "northern_lights_glow", "mirror_condensation",
                 "volcanic_island", "hurricane_eye"):
             scenes = getattr(script, "scenes", [])

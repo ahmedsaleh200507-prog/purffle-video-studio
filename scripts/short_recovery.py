@@ -79,7 +79,6 @@ def _recover_short(topic,language,target):
     from long_video import real_word_captions
     from purffle_shorts.timing import Word
     from short_caption_style import recovery_captions
-    from long_still_recovery import stills
     from media_validation import QualityValidator,SceneMatcher,SceneSpec
     from portrait_layout import focus_filter
     from video_sources import LicenseValidator
@@ -232,17 +231,8 @@ def _recover_short(topic,language,target):
             for j,(path,credit,n) in enumerate(pieces):
                 part=work/f"scene-{i}-piece-{j}.mp4"
                 if path is None:
-                    try:
-                        photos=stills({**scene,"topic":topic},i*10+j,work,seen,size=(1080,1920),limit=1,require_verified=True,matcher=matcher)
-                        path,credit=photos[0]
-                    except Exception:
-                        if os.environ.get("PURFFLE_LAST_RESORT_GRAPHICS")!="1":
-                            raise
-                        from reviewed_graphic import reviewed_graphic
-                        path,credit=reviewed_graphic(scene,i*10+j,work,language)
-                        print("[LAST RESORT GRAPHIC] not real footage",i,j,flush=True)
-                    input_args=["-loop","1","-framerate","30","-i",str(path)]
-                    filter_text="setsar=1,format=yuv420p"
+                    # A missing real moving clip must never become a photo or graphic.
+                    raise RuntimeError(f"real_video_required: scene {i} segment {j} lacks verified moving footage")
                 else:
                     input_args=["-i",str(path)]
                     filter_text=focus_filter(1080,1920,credit.get("crop_focus_x",.5))+",fps=30,format=yuv420p"
@@ -278,6 +268,9 @@ def _recover_short(topic,language,target):
         raise
     from video_first_policy import media_mix
     mix=media_mix(credits)
+    if not mix["measured_screen_time"] or any(c.get("media_type") != "video" for c in credits):
+        out.unlink(missing_ok=True)
+        raise RuntimeError("real_video_required: recovery contains nonvideo media")
     (target/"media-mix.json").write_text(json.dumps(mix,indent=2),encoding="utf8")
     print("[VIDEO FIRST]",mix,flush=True)
     (target/"credits.json").write_text(json.dumps(credits,indent=2,ensure_ascii=False),encoding="utf8")
