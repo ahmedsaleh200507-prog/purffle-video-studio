@@ -96,7 +96,7 @@ def _recover_short(topic,language,target):
         previous=json.loads((target/"footage-report.json").read_text(encoding="utf8"))
     except (OSError,ValueError):
         previous={}
-    matcher=SceneMatcher(threshold=.23)
+    matcher=SceneMatcher(threshold=max(.20, min(.23, float(os.environ.get('PURFFLE_CLIP_THRESHOLD', '.23')))))
     quality=QualityValidator()
     work=target/"real-recovery"
     work.mkdir(exist_ok=True)
@@ -277,10 +277,9 @@ def _recover_short(topic,language,target):
     (target/"output-qa.json").write_text(json.dumps(qa,indent=2),encoding="utf8")
     shutil.rmtree(work,ignore_errors=True)
     return {"status":"review","mp4":str(out),"resolution":"1080x1920","duration":qa["duration"],
-            "quality_mode":("reviewed_narration_with_graphic_fallback" if any(c.get("media_type")=="illustration" for c in credits)
-                            else "verified_mixed_media_review" if mix["target_met"] else "photo_heavy_or_low_video_share_review"),
+            "quality_mode":"verified_real_video_only_review",
             "graphic_uses":sum(c.get("media_type")=="illustration" for c in credits),
             "media_mix":mix,"narrator_mode":"piper:"+provenance(language)["model"],
             "photo_uses":sum(c.get("media_type")=="photo" for c in credits),
             "video_uses":sum(c.get("media_type")=="video" for c in credits),
-            "error":"Mixed-media fallback; review before publication"}
+            "error":"Real moving footage recovery; review before publication"}

@@ -262,8 +262,10 @@ def build_contract(scene, topic, index, *, _sentence=False):
         alternatives = [base]
         if action and action != "ambient":
             alternatives.append(f"{subject} {action}")
-        if subject.casefold() not in base.casefold():
-            alternatives.append(subject)
+        # Broad subject-only searches are safe for illustrative B-roll: the
+        # existing metadata, decoded-frame, crop and movement checks remain.
+        # Specific-event contracts use the separate strict branch above.
+        alternatives.append(subject)
     unique, seen = [], set()
     for query in alternatives:
         query = re.sub(r"\s+", " ", str(query)).strip()[:95]

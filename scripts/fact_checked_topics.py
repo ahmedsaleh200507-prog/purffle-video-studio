@@ -841,13 +841,13 @@ def ground_verified_documentary(data: dict, topic: str, language: str,
         english = [
             "Sharks are older than dinosaurs. But how much older?",
             "Fossil evidence of shark ancestors goes back around four hundred and fifty million years.",
-            "The first dinosaurs appeared roughly two hundred and thirty million years ago.",
+            "The oldest confirmed dinosaur fossils date back roughly two hundred and thirty million years.",
             "The shark lineage survived five mass extinctions, and sharks still swim in our oceans today.",
         ]
         german = [
             "Haie sind älter als Dinosaurier. Aber wie viel älter?",
             "Fossilien von Hai-Vorfahren reichen rund vierhundertfünfzig Millionen Jahre zurück.",
-            "Die ersten Dinosaurier erschienen vor rund zweihundertdreißig Millionen Jahren.",
+            "Die ältesten eindeutig bestimmten Dinosaurierfossilien sind rund zweihundertdreißig Millionen Jahre alt.",
             "Die Entwicklungslinie der Haie überstand fünf Massenaussterben. Noch heute schwimmen Haie in unseren Meeren.",
         ]
         de = str(language).startswith("de")
