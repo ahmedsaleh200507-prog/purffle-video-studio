@@ -325,6 +325,13 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
             break
         if relaxed and len(items) >= min_scenes and slot > 4:
             break  # a third good shot is desirable, never an endless search
+        if relaxed and len(items) >= min_scenes and max_scenes > min_scenes:
+            scores = [m.extra.get("match", {}).get("editorial_rank", {}).get("score", 0)
+                      for m in items]
+            # A strong pair already found is a complete visual palette.
+            # This is a stopping preference, not a new minimum score gate.
+            if scores and min(scores) >= 72:
+                break
         contract = option.get("_visual_contract") if director_mode else None
         # #91: use the reviewed sentence's estimated spoken length, not an
         # arbitrary ten seconds for every scene. No loops and no stale shots.
