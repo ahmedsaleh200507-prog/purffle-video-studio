@@ -56,7 +56,13 @@ def test_quality_repair_or_stop_before_footage(monkeypatch,tmp_path,unavailable)
     monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science-report.json"))
     draft=story("The animal has an unusual mechanism.","This fact provides a complete explanation.")
     calls=[]
-    studio=SimpleNamespace(llm=Mock(),draft=lambda *a,**kw:(calls.append("draft") or (draft,None,None)))
+    from science_sources import review_feedback
+    feedbacks=[]
+    def draft_once(*a,**kw):
+        calls.append("draft")
+        feedbacks.append(review_feedback())
+        return draft,None,None
+    studio=SimpleNamespace(llm=Mock(),draft=draft_once)
     evidence=Evidence("test",(),"model_screened_reference")
     palette=SimpleNamespace(items=[SimpleNamespace(duration=20)]*2)
     fail={"state":"unavailable"} if unavailable else {"state":"revision_required","scores":{"hook":6},"revision":"Improve the hook"}
@@ -71,5 +77,6 @@ def test_quality_repair_or_stop_before_footage(monkeypatch,tmp_path,unavailable)
             draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence)
             search.assert_called_once()
             assert calls==["draft","draft"]
+            assert "Improve the hook" in feedbacks[1] and "The animal has an unusual mechanism." in feedbacks[1]
             report=json.loads((tmp_path/"editorial-quality-report.json").read_text())
             assert report["state"]=="passed" and report["selected_attempt"]==2

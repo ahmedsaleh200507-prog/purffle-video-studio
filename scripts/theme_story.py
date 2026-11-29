@@ -62,12 +62,12 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     from media_first import prepare_verified_palette, validate_narration_timing
     from hybrid_visual import use_hybrid
     from short_recovery import save_reviewed_script
-    from editorial_quality import assess, WRITER_BRIEF
+    from editorial_quality import assess
     from batch import write_json
     from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
     report = os.environ.get("SCIENCE_REPORT", "science-report.json")
-    feedback = WRITER_BRIEF
+    feedback = ""
     quality_path = Path(report).with_name('editorial-quality-report.json')
     quality_attempts = []
     refreshed = False
@@ -103,9 +103,11 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 raise
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
-                feedback = WRITER_BRIEF + " Revise the previous draft using this editorial diagnosis: " + str(exc)[:650]
+                previous = " ".join(str(scene.narration) for scene in screenplay.scenes)
+                feedback = ("EDITORIAL REVISION: " + str(exc)[:450] +
+                            "\nPrevious narration (revise the weak parts, preserve supported meaning): " + previous[:650])
             else:
-                feedback = (WRITER_BRIEF + " " + repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
+                feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
             if not refreshed and "unsupported narration scene" in str(exc) and evidence.method == "model_screened_reference":
                 refreshed=True
                 import json

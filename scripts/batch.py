@@ -84,6 +84,8 @@ def classify_failure(message: str, log_text: str = "", details=None) -> str:
         ("media_preflight_insufficient_footage", "insufficient_verified_clips"),
         ("unverified_quantitative_claim", "unverified_factual_claim"),
         ("retention_storyboard_invalid", "storyboard_quality_rejected"),
+        ("editorial_quality_rejected", "storyboard_quality_rejected"),
+        ("editorial_quality_unavailable", "editorial_reviewer_unavailable"),
         ("missing structured scene fields", "script_visual_schema_invalid"),
         ("science_sources_unavailable", "science_reference_unavailable"),
         ("science_review_unavailable", "science_reviewer_unavailable"),

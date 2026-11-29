@@ -1552,6 +1552,8 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
         user += "\n\n" + curiosity_writer_brief()
         from theme_story import active as theme_active
         if theme_active():
+            from editorial_quality import WRITER_BRIEF
+            user += '\n\n' + WRITER_BRIEF
             user += ('\n\nSCRIPT FIRST — OVERRIDES stock-first and literal sentence-to-shot instructions above. '
                      'The user supplied the topic: never choose or change it. Write the complete source-supported '
                      'spoken story FIRST. Use 2–6 natural narrative blocks, not one scene per sentence; '
@@ -1599,7 +1601,9 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
                 )
         from science_sources import active_evidence, evidence_prompt, review_feedback
         source_feedback = review_feedback()
-        if source_feedback:
+        if source_feedback.startswith('EDITORIAL REVISION:') and theme_active():
+            user += '\n\nImprove the previous source-screened narration using this editorial diagnosis; preserve correct facts, exact question and natural speech.\n' + source_feedback
+        elif source_feedback:
             user += (
                 "\n\nSOURCE-REVIEW REDRAFT (ONE bounded revision): The previous "
                 "draft contained the unsupported claim(s) below. Never repeat "
