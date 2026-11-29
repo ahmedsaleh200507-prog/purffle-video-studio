@@ -662,6 +662,14 @@ def _validate_model_scene_checks(checks, scenes, bundle):
 
 
 def _strict_science_review_json(llm, system, prompt, schema):
+    from cloud_model_router import strict_role_active
+    if strict_role_active():
+        # Role-separated experiment must not bypass the tracked router via
+        # the legacy direct Groq/local fallback. Source quote checks still run.
+        try:
+            return llm.complete_json(system,prompt,schema)
+        except RuntimeError:
+            raise RuntimeError("science_review_unavailable: independent_model_unavailable") from None
     try:
         return _strict_science_review_cloud(llm,system,prompt,schema)
     except RuntimeError as exc:

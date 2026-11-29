@@ -81,7 +81,7 @@ def caption_frames(processor, model, frames):
         raise ValueError("three ordered frames required")
     content=[{"type":"image"} for _ in frames]
     content.append({"type":"text","text":
-        "These are three consecutive sampled frames of the same video in temporal order. "
+        "These are three sampled frames of the same video in temporal order. "
         "Describe the main visible subject and only changes directly visible between these frames. "
         "If the subject is unclear say so. Do not infer cause, unseen action, or camera authenticity. "
         "Give one or two short factual sentences."})

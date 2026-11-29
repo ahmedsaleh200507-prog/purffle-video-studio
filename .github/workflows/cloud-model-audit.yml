@@ -1,6 +1,13 @@
 name: '05 - Test All Text Models'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/cloud_model_router.py'
+      - 'scripts/model_role_audit.py'
+      - 'scripts/science_sources.py'
+      - '.github/workflows/cloud-model-audit.yml'
   push:
     branches: [main]
     paths:
@@ -12,6 +19,7 @@ permissions:
   contents: read
 jobs:
   audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -27,7 +35,11 @@ jobs:
       - name: Verify fallback routing
         run: python -m unittest discover -s tests -p test_cloud_model_router.py
       - name: Live test existing account access
+        if: github.event_name != 'pull_request'
         run: python scripts/cloud_model_audit.py
+      - name: Live distinct model roles on a small bilingual text fixture
+        if: github.event_name == 'pull_request'
+        run: python scripts/model_role_audit.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

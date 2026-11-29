@@ -36,6 +36,10 @@ URLS={"gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/com
       "groq":"https://api.groq.com/openai/v1/chat/completions"}
 KEYS={"gemini":"GEMINI_API_KEY","groq":"GROQ_API_KEY"}
 
+def strict_role_active():
+    role=_ROLE.get()
+    return bool(role and role['exclude'])
+
 class ModelError(RuntimeError):
     def __init__(self,status,detail=""):
         self.status_code=status
