@@ -144,3 +144,45 @@ def test_production_115_bounded_source_repairs(monkeypatch,tmp_path,language,suc
     assert len(set(calls))==len(calls)
     assert "UNSUPPORTED" in feedback[1]
     assert "source fact cards" in feedback[2]
+
+
+@pytest.mark.parametrize("topic,subject",[
+    ("Warum entstehen Polarlichter?", "aurora"),
+    ("Warum entstehen Geysire?", "geyser"),
+    ("Why do octopuses have three hearts?", "octopus")])
+def test_benchmark_bilingual_visible_subjects(topic,subject):
+    from topic_footage import deterministic_stock_shots, related_to_topic
+    from media_first import _grounded_candidates
+    plans=deterministic_stock_shots(topic)
+    assert len(plans)>=3
+    assert all(p["object"]==subject and related_to_topic(topic,p["object"],p["visual_search_query"]) for p in plans)
+    assert any(p["object"]==subject for p in _grounded_candidates(topic))
+
+
+def test_benchmark_reject_synthetic_variants():
+    from hybrid_visual import synthetic_metadata
+    for text in ("animated heart illustration","heart animation","3D rendering","AI-generated ocean","computer generated video"):
+        assert synthetic_metadata(text)
+    assert not synthetic_metadata("octopus underwater camera footage")
+
+
+def test_benchmark_ship_question_requires_physics():
+    from fact_checked_topics import verified_documentary_kind
+    from question_grounding import narration_relevant
+    from topic_footage import is_steel_ship_floating_topic
+    topic="Why do ships float?"
+    assert verified_documentary_kind(topic)=="steel_ship_buoyancy"
+    assert is_steel_ship_floating_topic(topic)
+    assert not narration_relevant(topic,["A ship enters the water during a float out ceremony."])
+    assert narration_relevant(topic,["The displaced water pushes upward with a buoyant force."])
+
+
+def test_benchmark_music_volume_zero_preserves_dry_voice(tmp_path,monkeypatch):
+    from curiosity_soundtrack import mix_soundtrack
+    path=tmp_path/"clip.mp4"
+    path.write_bytes(b"dry")
+    monkeypatch.setenv("PURFFLE_SHORTS_SOUNDTRACK","1")
+    monkeypatch.setenv("MUSIC_VOLUME","0")
+    result=mix_soundtrack(path,10,validator=lambda p:pytest.fail("must not mix"))
+    assert result["state"]=="disabled"
+    assert path.read_bytes()==b"dry"
