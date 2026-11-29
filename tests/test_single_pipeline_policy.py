@@ -1,0 +1,29 @@
+"""Regression for the strict production policy and bounded source replay."""
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+import pytest
+import batch
+
+
+def test_single_pipeline_failure_does_not_call_legacy_recovery(tmp_path,monkeypatch):
+    monkeypatch.setenv("PURFFLE_SINGLE_SHORTS_PIPELINE","1")
+    monkeypatch.setenv("FOOTAGE_USED_PATH",str(tmp_path/"used.json"))
+    # Fail before provider calls or rendering.
+    monkeypatch.setattr(batch,"parse_topic",lambda raw: (_ for _ in ()).throw(ValueError("test_failure")))
+    result=batch.run_job(1,"en|test",tmp_path)
+    assert result["status"]=="failed"
+    assert result["mp4"] is None
+    assert result["publication_ready"] is False
+    assert result["recovery_skipped"]=="single_pipeline_quality_policy"
+
+
+def test_production_default_disables_second_recovery():
+    workflow=Path(".github/workflows/videos.yml").read_text()
+    assert "PURFFLE_SINGLE_SHORTS_PIPELINE: '1'" in workflow
+    assert "env.PURFFLE_SINGLE_SHORTS_PIPELINE != '1'" in workflow
+    assert "human editorial approval not measured" in workflow
+
+
+def test_subject_mismatch_has_correct_diagnostic_category():
+    assert batch._rejection_category("hybrid_subject_contradiction: explicit alternative")=="semantic_mismatch"

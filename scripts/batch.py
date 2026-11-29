@@ -63,7 +63,7 @@ def _rejection_category(reason: str) -> str:
     reason = str(reason).lower()
     categories = (
         ("metadata_rejected", ("scene metadata lacks", "metadata does not describe")),
-        ("semantic_mismatch", ("visual scene mismatch", "visual mismatch")),
+        ("semantic_mismatch", ("visual scene mismatch", "visual mismatch", "hybrid_subject_contradiction")),
         ("insufficient_native_resolution", ("insufficient_native_resolution", "below 720 short side", "requires short side")),
         ("insufficient_duration", ("without looping", "source too short")),
         ("license_rejected", ("incompatible candidate license", "license provenance")),
@@ -350,6 +350,9 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         if job.get('status') != 'ok' or not job.get('mp4') or not Path(job['mp4']).is_file():
             raise RuntimeError('Worker did not provide a validated successful MP4')
         result.update(job)
+        if os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1":
+            result["editorial_review"]="pending_human_review"
+            result["publication_ready"]=False
         # A missing Shorts title must never undo a successfully validated MP4.
         try:
             from youtube_metadata import attach_title_to_video
@@ -368,32 +371,38 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
             '[BILLING_URL_REDACTED]', safe_error)
         result.update(status='failed', error=safe_error[:1400],
                       exception_type=type(exc).__name__, mp4=None)
-        # No more 0/5 MP4 batches simply because Gemini/Groq return 503/429.
-        # Build a REAL fully decodable Shorts MP4 with self-contained 2D
-        # educational scenes and local speech. This is NOT an 8s diagnostic
-        # card or a misleading stock/video verification result.
-        from offline_video import make_video as make_offline_video
-        try:
-            lang, offline_topic = parse_topic(raw)
-            if os.environ.get('PURFFLE_REAL_ONLY_RECOVERY')=='1':
-                from short_recovery import recover_short
-                offline=recover_short(offline_topic,lang,target)
-            else:
-                offline = make_offline_video(
-                    topic=offline_topic, language=lang, mode='short',
-                    output=target/'fallback-video.mp4', root=target)
-            result.update(offline)
-            result.update(language=lang, topic=offline_topic,
-                          source_error=safe_error[:500],
-                          stage='mixed_media_review' if offline.get('status')=='review' else 'offline_complete',
-                          fallback_reason='normal_pipeline_unavailable')
-            print(f"[FALLBACK SHORT] video={index} "
-                  f"path={result['mp4']} mode={result.get('quality_mode')}",
-                  flush=True)
-        except Exception as fallback_exc:
-            # Technical failures (no FFmpeg, disk full) remain true errors.
-            result['offline_error'] = (
-                type(fallback_exc).__name__ + ': ' + str(fallback_exc))[:500]
+        if os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1":
+            # One production path: never spend a second full budget or
+            # turn an unverified alternate render into a success.
+            result.update(recovery_skipped="single_pipeline_quality_policy",
+                          editorial_review="not_available",publication_ready=False)
+        else:
+            # No more 0/5 MP4 batches simply because Gemini/Groq return 503/429.
+            # Build a REAL fully decodable Shorts MP4 with self-contained 2D
+            # educational scenes and local speech. This is NOT an 8s diagnostic
+            # card or a misleading stock/video verification result.
+            from offline_video import make_video as make_offline_video
+            try:
+                lang, offline_topic = parse_topic(raw)
+                if os.environ.get('PURFFLE_REAL_ONLY_RECOVERY')=='1':
+                    from short_recovery import recover_short
+                    offline=recover_short(offline_topic,lang,target)
+                else:
+                    offline = make_offline_video(
+                        topic=offline_topic, language=lang, mode='short',
+                        output=target/'fallback-video.mp4', root=target)
+                result.update(offline)
+                result.update(language=lang, topic=offline_topic,
+                              source_error=safe_error[:500],
+                              stage='mixed_media_review' if offline.get('status')=='review' else 'offline_complete',
+                              fallback_reason='normal_pipeline_unavailable')
+                print(f"[FALLBACK SHORT] video={index} "
+                      f"path={result['mp4']} mode={result.get('quality_mode')}",
+                      flush=True)
+            except Exception as fallback_exc:
+                # Technical failures (no FFmpeg, disk full) remain true errors.
+                result['offline_error'] = (
+                    type(fallback_exc).__name__ + ': ' + str(fallback_exc))[:500]
     finally:
         if result['status'] != 'ok':
             # Do not replace a real film with a diagnostic PREVIEW clip.
@@ -410,7 +419,8 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         # Do this only after the worker/process group has stopped and rendered.
         # A second emergency recovery can reuse verified source files and
         # their hashes instead of downloading them all again.
-        if result.get('mp4') and result['status'] in ('ok','review'):
+        if (result.get('mp4') and result['status'] in ('ok','review')
+                or os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1"):
             shutil.rmtree(ROOT / 'media_cache' / 'downloads', ignore_errors=True)
         result['seconds'] = round(time.monotonic() - started, 1)
         result['log'] = str(log_path)

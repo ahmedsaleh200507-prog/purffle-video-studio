@@ -6,6 +6,8 @@ on:
     paths:
       - 'scripts/hybrid_subject_guard.py'
       - 'scripts/hybrid_subject_audit.py'
+      - 'scripts/media_validation.py'
+      - 'scripts/opening_impact.py'
       - 'scripts/visual_language_review.py'
       - '.github/workflows/hybrid-subject-audit.yml'
 permissions:

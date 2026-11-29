@@ -5,7 +5,7 @@ This test samples the source anew, using a smaller rendition when available;
 it does not claim the exact previously rendered interval or general accuracy.
 """
 import argparse
-import io
+import tempfile
 import json
 import os
 from pathlib import Path
@@ -15,10 +15,10 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import requests
-from PIL import Image
+from opening_impact import _first_frames
 from hybrid_subject_guard import profile_for, review_candidate
 from hybrid_visual import use_hybrid
-from media_validation import SceneMatcher
+from media_validation import SceneMatcher, VideoDownloader
 
 CASES = {
     "cats": [
@@ -43,7 +43,7 @@ def trusted_video(url, domains):
     return url
 
 
-def source_url(provider, identifier):
+def source_urls(provider, identifier):
     if provider=="pixabay":
         key=os.environ.get("PIXABAY_API_KEY")
         if not key:
@@ -57,8 +57,11 @@ def source_url(provider, identifier):
                   if v.get("url") and min(v.get("width",0),v.get("height",0))>=360]
         if not variants:
             raise RuntimeError("no suitable replay rendition")
-        variant=min(variants,key=lambda v:v.get("size") or 10**12)
-        return trusted_video(variant["url"],("pixabay.com","cdn-pixabay.com")),float(hit["duration"])
+        # Try a small rendition first, but never rely on the API duration
+        # or a single CDN variant. All candidates must decode locally.
+        variants.sort(key=lambda v:v.get("size") or 10**12)
+        return list(dict.fromkeys(trusted_video(v["url"],("pixabay.com","cdn-pixabay.com"))
+                                  for v in variants))[:3]
     response=requests.get("https://commons.wikimedia.org/w/api.php",params={
         "action":"query","pageids":identifier,"prop":"imageinfo","iiprop":"url|mime|size","format":"json"},
         headers=HEADERS,timeout=(10,25))
@@ -67,27 +70,50 @@ def source_url(provider, identifier):
     info=response.json()["query"]["pages"][identifier]["imageinfo"][0]
     if not info.get("mime","").startswith("video/"):
         raise ValueError("source is not video")
-    url=trusted_video(info["url"],("wikimedia.org",))
-    probe=subprocess.run(["ffprobe","-v","error","-rw_timeout","12000000",
-        "-user_agent",HEADERS["User-Agent"],"-show_entries","format=duration",
-        "-of","default=noprint_wrappers=1:nokey=1",url],capture_output=True,timeout=30,check=True)
-    return url,float(probe.stdout.strip())
+    return [trusted_video(info["url"],("wikimedia.org",))]
 
 
-def sample(url,duration):
-    if duration<1:
-        raise ValueError("source too short")
-    seconds=min(7.5,duration)
-    frames=[]
-    for t in (.15,max(.2,seconds*.45),max(.3,min(seconds*.85,seconds-.25))):
-        out=subprocess.run(["ffmpeg","-hide_banner","-nostdin","-loglevel","error",
-            "-rw_timeout","12000000","-user_agent",HEADERS["User-Agent"],"-threads","2",
-            "-ss",str(t),"-i",url,"-vf","scale=192:340:force_original_aspect_ratio=increase,crop=192:340,setsar=1",
-            "-frames:v","1","-f","image2pipe","-vcodec","mjpeg","-"],
-            capture_output=True,timeout=35,check=True)
-        with Image.open(io.BytesIO(out.stdout)) as image:
-            frames.append(image.convert("RGB").copy())
+def sample(path):
+    # Match the actual production crop extractor. Probe the local file's
+    # video stream duration instead of trusting provider metadata.
+    probe=subprocess.run(["ffprobe","-v","error","-select_streams","v:0",
+        "-show_entries","stream=duration:format=duration","-of","json",str(path)],
+        capture_output=True,timeout=30,check=True)
+    data=json.loads(probe.stdout)
+    streams=data.get("streams",[])
+    if not streams:
+        raise ValueError("no video stream")
+    values=[]
+    for raw in (streams[0].get("duration"),data.get("format",{}).get("duration")):
+        try:
+            value=float(raw)
+            if 0<value<float("inf"):
+                values.append(value)
+        except (TypeError,ValueError):
+            pass
+    if not values or min(values)<1:
+        raise ValueError("video duration unavailable or too short")
+    seconds=min(7.5,min(values))
+    timestamps=(.15,max(.2,seconds*.45),max(.3,min(seconds*.85,seconds-.25)))
+    frames=_first_frames(path,focus=.5,seconds=timestamps)
+    if len(frames)!=3:
+        raise ValueError("three local video frames not decoded")
     return frames
+
+
+def replay_frames(urls, downloader, attempts):
+    for index,url in enumerate(urls,1):
+        stage="download"
+        try:
+            path=downloader.download(url)
+            stage="decode"
+            frames=sample(path)
+            attempts.append({"rendition":index,"stage":"decoded","bytes":path.stat().st_size,
+                             "sha256":downloader.digest(path),"frame_count":len(frames)})
+            return frames
+        except Exception as exc:
+            attempts.append({"rendition":index,"stage":stage,"error_type":type(exc).__name__})
+    raise RuntimeError("all bounded source renditions failed")
 
 
 def main():
@@ -104,10 +130,20 @@ def main():
             case={"provider":provider,"id":identifier,"historical_label":label,"expected_not_contradicted":expected}
             start=time.monotonic()
             try:
-                url,duration=source_url(provider,identifier)
-                frames=sample(url,duration)
+                case["stage"]="metadata"
+                urls=source_urls(provider,identifier)
+                case["stage"]="download_and_decode"
+                case["attempts"]=[]
+                with tempfile.TemporaryDirectory(prefix="subject-replay-") as directory:
+                    downloader=VideoDownloader(cache_dir=Path(directory),max_bytes=120*1024*1024,
+                        max_cache_bytes=512*1024*1024,total_timeout=60)
+                    frames=replay_frames(urls,downloader,case["attempts"])
+                case["stage"]="inference"
                 verdict,captions=review_candidate(profile,frames,matcher,spec)
-                case.update(guard=verdict,captions=captions,pass_=((verdict["state"]!="contradicted")==expected))
+                # A positive case must actually be corroborated. Uncertain
+                # is not a pass. Negative cases must be explicitly rejected.
+                case.update(stage="evaluated",guard=verdict,captions=captions,
+                            pass_=(verdict["state"]==("corroborated" if expected else "contradicted")))
             except Exception as exc:
                 # Never print a requests/ffmpeg exception (could contain a key or URL).
                 case.update(error_type=type(exc).__name__,pass_=False)
