@@ -58,7 +58,7 @@ def _grounded_candidates(topic, llm=None):
                     action="ambient", location="", time="",
                     visual_search_query="topic")
     curated = thematic_scene_plans(template, topic)
-    from hybrid_visual import active as hybrid_active, seed_plans
+    from hybrid_visual import active as hybrid_active, seed_plans, synthetic_metadata
     if hybrid_active():
         curated = seed_plans(topic) + curated
     # Stock-first search must work even for topics not yet in the curated
@@ -80,6 +80,7 @@ def _grounded_candidates(topic, llm=None):
     curated = [plan for plan in prioritized
                if not (plan["visual_search_query"].lower() in seen_seed
                        or seen_seed.add(plan["visual_search_query"].lower()))]
+    curated = [p for p in curated if not synthetic_metadata(p["visual_search_query"] + " " + p["object"])]
     if seeds:
         # Prevent unrelated pre-curated B-roll from being mistaken for an
         # authoritative causal event. #71 selected 'lightning storm' for
@@ -158,8 +159,8 @@ def _grounded_candidates(topic, llm=None):
         query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()[:100]
         if (not obj or not query or not (1 <= len(obj.split()) <= 3)
                 or not (2 <= len(query.split()) <= 6) or query.lower() in seen
-                or any(x in query.lower() for x in ("animation", "simulation",
-                              "infographic", "reenactment", "rendering"))):
+                or synthetic_metadata(query + " " + obj)
+                or any(x in query.lower() for x in ("infographic", "reenactment"))):
             continue
         # Lexical stemming and stock-domain aliases bridge genuine synonyms
         # ('aurora borealis' vs 'northern lights', 'beaches' vs 'beach').
