@@ -13,6 +13,8 @@ from batch import write_json
 def validate_result(video: Path, metadata: dict, captions: Path, footage_report: Path, voice_report: Path | None = None):
     from media_validation import QualityValidator
     info = QualityValidator().validate(video)
+    from retention_storyboard import validate_short_duration
+    validate_short_duration(info['duration'])
     expected = tuple(int(v) for v in os.environ.get('RESOLUTION', '720x1280').lower().split('x'))
     if len(expected) != 2 or min(expected) < 720:
         raise RuntimeError('RESOLUTION must specify width x height, minimum dimension 720')
