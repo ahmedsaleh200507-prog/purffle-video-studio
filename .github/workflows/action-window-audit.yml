@@ -1,6 +1,8 @@
 name: '11 - Test Action Window and Visual Quality'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -15,6 +17,9 @@ on:
       - 'scripts/retention_storyboard.py'
       - 'scripts/topic_footage.py'
       - 'scripts/science_sources.py'
+      - 'scripts/event_theme_review.py'
+      - 'scripts/visual_director.py'
+      - 'tests/test_event_theme_review.py'
       - 'tests/test_hybrid_visual_first.py'
       - 'tests/test_bounded_candidate_pool.py'
       - 'tests/test_entertaining_curiosity.py'
@@ -36,3 +41,4 @@ jobs:
       - run: python -m compileall -q scripts
       - run: python -m pytest -q tests/test_action_window.py tests/test_106_visual_quality.py
       - run: python -m pytest -q tests/test_hybrid_visual_first.py tests/test_bounded_candidate_pool.py tests/test_entertaining_curiosity.py
+      - run: python -m unittest discover -v -s tests -p test_event_theme_review.py

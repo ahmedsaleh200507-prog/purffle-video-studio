@@ -110,12 +110,14 @@ class CandidatePool:
         self.cap=cap
         self.extra_seconds=extra_seconds
         self.rows=[]
+        self.verified_at=[]
         self.first_at=None
 
     def add(self, score, payload, now):
         if self.first_at is None:
             self.first_at=now
         self.rows.append((score,payload))
+        self.verified_at.append(now)
 
     def should_stop(self, now):
         return (len(self.rows)>=self.cap or
@@ -123,3 +125,20 @@ class CandidatePool:
 
     def best(self):
         return max(self.rows,key=lambda row:row[0]) if self.rows else None
+
+    def comparison_stats(self, now):
+        """Observed cost/gain, including time spent waiting on later batches."""
+        if not self.rows:
+            return {"candidate_count": 0, "stop_reason": "no_verified_candidate",
+                    "extra_comparison_seconds": 0.0}
+        elapsed = max(0., now - self.first_at)
+        reason = ("candidate_cap" if len(self.rows) >= self.cap else
+                  "time_budget" if elapsed >= self.extra_seconds else "batches_exhausted")
+        first = self.rows[0][0]
+        best = self.best()[0]
+        return {"candidate_count": len(self.rows), "stop_reason": reason,
+                "extra_comparison_seconds": round(elapsed, 3),
+                "first_verified_score": first, "winner_score": best,
+                "gain_over_first": round(best - first, 2),
+                "verification_elapsed_seconds": [round(t - self.first_at, 3)
+                                                 for t in self.verified_at]}

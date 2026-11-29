@@ -975,13 +975,15 @@ class StrictVisuals:
         if relaxed and pool.best() is not None:
             winner = pool.best()
             scene["editorial_candidates"] = [
-                {"score": score, "id": payload[0].id, "source": payload[11]}
-                for score, payload in sorted(pool.rows, key=lambda row: row[0], reverse=True)]
+                {"score": score, "id": payload[0].id, "source": payload[11],
+                 "verification_order": order + 1,
+                 "components": payload[6]["editorial_rank"]["components"]}
+                for order, (score, payload) in sorted(enumerate(pool.rows),
+                    key=lambda row: row[1][0], reverse=True)]
             scene["editorial_selection"] = {
                 "policy": "bounded_cross_source_comparison",
-                "candidate_count": len(pool.rows),
+                **pool.comparison_stats(time.monotonic()),
                 "distinct_sources": len({payload[11] for _, payload in pool.rows}),
-                "winner_score": winner[0],
                 "max_extra_comparison_seconds": pool.extra_seconds,
                 "max_verified_candidates": pool.cap,
             }
