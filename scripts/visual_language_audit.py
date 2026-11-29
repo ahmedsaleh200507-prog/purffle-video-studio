@@ -73,6 +73,25 @@ def caption(key, processor, model, image):
         new_ids = ids[:, inputs.input_ids.shape[1]:]
         return processor.batch_decode(new_ids, skip_special_tokens=True)[0].strip()
 
+def caption_frames(processor, model, frames):
+    """One Qwen call with ordered distinct image inputs, not a guessed video.
+    No timing/audio claim: these are sampled frames only.
+    """
+    if len(frames)!=3:
+        raise ValueError("three ordered frames required")
+    content=[{"type":"image"} for _ in frames]
+    content.append({"type":"text","text":
+        "These are three sampled frames of the same video in temporal order. "
+        "Describe the main visible subject and only changes directly visible between these frames. "
+        "If the subject is unclear say so. Do not infer cause, unseen action, or camera authenticity. "
+        "Give one or two short factual sentences."})
+    prompt=processor.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True)
+    inputs=processor(text=[prompt],images=frames,return_tensors="pt")
+    with torch.inference_mode():
+        ids=model.generate(**inputs,max_new_tokens=100,do_sample=False)
+    return processor.batch_decode(ids[:,inputs.input_ids.shape[1]:],skip_special_tokens=True)[0].strip()
+
+
 def validate_lexical_rules():
     """A named car model can express the vehicle category without 'car'."""
     cat_positive, cat_negative = FIXTURES[0][2:]
