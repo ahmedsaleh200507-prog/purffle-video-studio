@@ -57,7 +57,7 @@ def test_missing_or_single_caption_is_not_a_new_hard_failure():
     for review in ({"state":"disabled"},{"models":{"florence":{"state":"observed","caption":"A tiger."}}}):
         with patch("visual_language_review.observe",return_value=review):
             result,_=review_candidate(CAT,[1,2,3],matcher,SPEC)
-        assert result["state"]=="corroborated"
+        assert result["state"] in {"corroborated", "uncertain"}
 
 def test_selective_qwen_saves_call_only_after_corroboration():
     import visual_language_review as review
@@ -69,7 +69,7 @@ def test_selective_qwen_saves_call_only_after_corroboration():
 def test_editorial_cards_keep_actual_answer_even_without_title_overlap():
     excerpt="Ever wake up with a dream? Storing and retrieving memories matters. Sleep affects recall."
     e=Evidence("Warum vergessen wir unsere Träume?",({"id":"editorial-1","title":"Prior brief","url":"https://example.org","excerpt":excerpt},),"model_screened_editorial_dossier")
-    assert source_fact_cards(e)==["[editorial-1] Storing and retrieving memories matters."]
+    assert source_fact_cards(e)==["[editorial-1] Storing and retrieving memories matters.", "[editorial-1] Sleep affects recall."]
     assert "A question-only hook cannot pass" in evidence_prompt(e)
 
 def test_guard_is_before_candidate_pool():

@@ -87,4 +87,6 @@ def review_candidate(profile, frames, matcher, spec):
     contrast["caption_votes"] = votes
     if votes.get("florence") == votes.get("qwen") == "contradicted":
         contrast.update(state="contradicted", reason="two_caption_models_explicit_conflict")
+    elif "contradicted" in votes.values():
+        contrast.update(state="uncertain", reason="single_caption_conflict")
     return contrast, review

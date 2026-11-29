@@ -54,6 +54,11 @@ def rank_candidate(match, quality, opening, metadata):
     sig=proof.get("siglip_shadow_review") or {}
     secondary=(1. if sig.get("agrees") else 0.) if sig.get("state")=="observed" else crop
     relevance=.55*primary+.30*crop+.15*secondary
+    # Prefer independently corroborated subject evidence over an explicit
+    # single-caption conflict without making an optional model a hard gate.
+    guard=match.get("hybrid_subject_guard") or {}
+    if guard.get("reason")=="single_caption_conflict":
+        relevance *= .85
     impact=_unit((opening.get("impact") or 0)/100)
     scale=max(1.,float(quality.get("portrait_crop_scale") or 1))
     native=_unit(1/scale)
