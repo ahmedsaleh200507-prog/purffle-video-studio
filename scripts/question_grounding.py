@@ -7,6 +7,8 @@ _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video ga
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
 _ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven".split())
 _INTENT = (
+    (re.compile(r"\b(?:ships?\s+float|schiffe?\s+schwimm\w*|schwimm\w*\s+schiffe?)\b", re.I),
+     re.compile(r"\b(?:buoyan\w*|displac\w*|density|auftrieb\w*|verdräng\w*|dichte)\b", re.I)),
     (re.compile(r"\b(?:star(?:e|es|ing)|gaze|staring)\b", re.I),
      re.compile(r"\b(?:hear\w*|sound\w*|movement\w*|vision|sens\w*|shadow\w*|noise\w*|attention)\b", re.I)),
     (re.compile(r"\b(?:remember\w*|recogniz\w*|recognis\w*|facial recognition)\b.*\b(?:face\w*|human\w*|people)\b", re.I),
