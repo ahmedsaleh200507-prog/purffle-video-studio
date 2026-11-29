@@ -27,6 +27,21 @@ def _infer(key, frame):
         del model, processor
         gc.collect()
 
+def _infer_sequence(frames):
+    from visual_language_audit import load_engine, caption_frames
+    processor,model=load_engine("qwen")
+    try:
+        images=[]
+        for frame in frames:
+            image=frame.copy()
+            image.thumbnail((384,384))
+            images.append(image)
+        return caption_frames(processor,model,images)
+    finally:
+        del model,processor
+        gc.collect()
+
+
 def observe(frames, subject, query, *, positive_caption=None):
     if not enabled():
         return {"state": "disabled"}
@@ -53,9 +68,16 @@ def observe(frames, subject, query, *, positive_caption=None):
             _COUNTS[key] += 1
             t = time.monotonic()
             try:
-                answer = _infer(key, frames[result["sample_index"]])
+                multi=(key=="qwen" and len(frames)>=3 and
+                       os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1")
+                indices=[0,len(frames)//2,len(frames)-1] if multi else [result["sample_index"]]
+                answer=(_infer_sequence([frames[i] for i in indices]) if multi
+                        else _infer(key,frames[indices[0]]))
                 result["models"][key] = {"state": "observed", "caption": str(answer)[:1000],
+                    "sample_indices":indices,"sample_count":len(indices),
                     "seconds": round(time.monotonic()-t, 2)}
+                if multi:
+                    result["scope"]="ordered sampled frame descriptions; no acceptance or continuous action verdict"
             except Exception as exc:
                 _FAILED.add(key)
                 result["models"][key] = {"state": "unavailable", "error_type": type(exc).__name__,

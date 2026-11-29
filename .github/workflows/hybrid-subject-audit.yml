@@ -9,6 +9,8 @@ on:
       - 'scripts/media_validation.py'
       - 'scripts/opening_impact.py'
       - 'scripts/visual_language_review.py'
+      - 'scripts/visual_language_audit.py'
+      - 'scripts/multiframe_vision_audit.py'
       - '.github/workflows/hybrid-subject-audit.yml'
 permissions:
   contents: read
@@ -43,6 +45,10 @@ jobs:
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: python scripts/hybrid_subject_audit.py --topic ${{ matrix.topic }}
+      - name: Compare Qwen on three ordered frames of real positive and negative clips
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: python scripts/multiframe_vision_audit.py --topic ${{ matrix.topic }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -9,6 +9,20 @@ import json
 import os
 import time
 from types import SimpleNamespace
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+_ROLE = ContextVar('text_model_role', default=None)
+
+@contextmanager
+def model_role(role, *, prefer=None, exclude=()):
+    state={'role':role,'prefer':prefer,'exclude':set(exclude),'accepted':[]}
+    token=_ROLE.set(state)
+    try:
+        yield state
+    finally:
+        _ROLE.reset(token)
+
 
 MODELS=(
     ("gemini","gemini-4-hydrogen"),
@@ -60,6 +74,11 @@ class Router:
 
     def _event(self,model,status):
         self.events.append({"model":model,"status":status})
+        role=_ROLE.get()
+        if role is not None:
+            self.events[-1]["role"]=role["role"]
+            if status=="accepted_json":
+                role["accepted"].append(model)
         print("[TEXT MODEL]",model,status,flush=True)
 
     def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2):
@@ -107,7 +126,12 @@ class Router:
         return content
 
     def complete(self,messages,*,schema=None,max_tokens=4000,temperature=.2):
-        for provider,model in MODELS:
+        role=_ROLE.get()
+        excluded=role["exclude"] if role else set()
+        ordered=sorted(MODELS,key=lambda pair:pair[0]!=role["prefer"]) if role and role["prefer"] else MODELS
+        for provider,model in ordered:
+            if model in excluded:
+                continue
             if not self.keys[provider] or provider in self.blocked or model in self.blocked:
                 continue
             if self.cooldown.get(model,0)>self.clock():
@@ -130,7 +154,7 @@ class Router:
                     self.cooldown[model]=self.clock()+30
                 # Invalid/truncated JSON or unsupported schema falls through
                 # without weakening the schema. No retry of paid-only variants.
-        if self.local:
+        if self.local and 'local-qwen' not in excluded:
             from local_llm import complete_adaptive
             text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                                    temperature=temperature,prefer="quality")
