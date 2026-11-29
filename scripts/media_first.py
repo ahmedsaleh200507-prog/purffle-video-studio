@@ -531,7 +531,7 @@ def footage_prompt(palette) -> str:
         "Each scene corresponds to the indicated real footage. "
         "Do NOT request new shots or more scenes. Write as few spoken words "
         "as needed to tell THIS true story naturally, without padding or forced "
-        "30-second runtime. Every scene must fit its own verified unlooped clip.",
+        "runtime. Do not sacrifice the full answer just to be short. Total video including end padding must be under 60 seconds. Every scene must fit its own verified unlooped clip.",
         "RETENTION PACING: The first scene must begin directly with the real, "
         "specific visual subject — never a greeting, channel intro, generic "
         "question repeated from the title or 'Did you know?'. Start with a "
@@ -555,7 +555,7 @@ def footage_prompt(palette) -> str:
     lines.append(storyboard_writer_brief(len(palette.plans), palette.planned_seconds))
     for index, (plan, clip) in enumerate(zip(palette.plans, palette.items), 1):
         duration = float(getattr(clip, "duration", 12) or 12)
-        max_words = max(10, min(21, int((duration - 1.5) * 2.0)))
+        max_words = max(1, int((min(duration, 58.0) - 1.5) * 2.0))
         from hybrid_visual import active as hybrid_active, observations
         if hybrid_active():
             observed = observations(clip.extra.get("match", {}))
