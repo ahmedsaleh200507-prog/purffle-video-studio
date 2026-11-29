@@ -553,13 +553,10 @@ def main():
             expected_size=(s.width, s.height),
             expected_duration=float(voice_data['duration']) + END_PAD,
             expected_text=expected_text)
-        # Check dry narration first; music cannot hide a silent voice. Mix
-        # only after that gate, keep the verified video stream byte-for-byte,
-        # and retain the dry MP4 if optional audio finishing fails.
-        from curiosity_soundtrack import mix_soundtrack
-        soundtrack = mix_soundtrack(video, full_qa['duration'], validator=lambda path: validate_timeline(
-            path, folder / 'captions.srt', expected_size=(s.width, s.height),
-            expected_duration=float(voice_data['duration']) + END_PAD, expected_text=expected_text))
+        # Narration-only Shorts policy: never mix background music, sound
+        # effects or a procedural audio bed into the validated dry output.
+        soundtrack = {"state": "disabled", "dry_voice_preserved": True,
+                      "policy": "narration_only"}
         full_qa['soundtrack'] = soundtrack
         write_json(target.with_name('soundtrack-report.json'), soundtrack)
         write_json(target.with_name('output-qa.json'), full_qa)
