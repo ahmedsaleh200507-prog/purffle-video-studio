@@ -60,8 +60,12 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
             try:
                 retry_routing = separated or (attempt > 0 and os.getenv("PURFFLE_CLOUD_MODEL_ROUTER") == "1")
                 preference = ("gemini" if attempt % 2 == 0 else "groq") if separated else (("gemini" if attempt % 2 else "groq") if retry_routing else None)
+                # On the final ordinary repair allow a previously successful writer.
+                # A new draft may succeed with corrected evidence even if every
+                # alternate model is rate-limited. Explicit separation mode remains strict.
+                exclusions = authors_used if separated or (retry_routing and attempt < attempt_limit - 1) else ()
                 with model_role("writer",prefer=preference,
-                                exclude=authors_used if retry_routing else ()) as author, use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
+                                exclude=exclusions) as author, use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
                     screenplay,pick,writer=studio.draft(topic,style="facts")
                 author_models=set(author["accepted"])
                 authors_used.update(author_models)
