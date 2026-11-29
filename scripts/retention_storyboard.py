@@ -83,6 +83,12 @@ def editorial_phase_windows(seconds: float = STANDARD_SECONDS) -> list[dict]:
     ]
 
 
+EDITORIAL_PRIORITIES = {
+    "curiosity": 40, "engaging_delivery": 30,
+    "surprising_supported_fact": 20, "necessary_explanatory_detail": 10,
+}
+
+
 def curiosity_writer_brief() -> str:
     return (
         "CURIOSITY-FIRST ENTERTAINMENT SHORT, NOT A LECTURE. Write for a "
@@ -91,9 +97,17 @@ def curiosity_writer_brief() -> str:
         "then just enough information to satisfy the question. This style "
         "applies to nature, strange true events, history, technology, space, "
         "everyday life and human biology, not just scientific mechanisms. "
+        "Editorial priorities: curiosity 40%, engaging delivery 30%, surprising "
+        "supported fact 20%, necessary explanatory detail 10%. These are writing "
+        "preferences, not measured probabilities or eligibility scores. Accuracy "
+        "and answering the question are non-negotiable, not weighted trade-offs. "
         "Pick ONE compelling source-supported detail or contrast as the story's "
-        "center. Consider a few different hooks internally and choose the "
-        "most specific truthful one; do not spend extra model calls on them. "
+        "center. Within this SAME response, consider three openings: a surprising "
+        "true statement, a concrete everyday question, and a personal implication "
+        "or unexpected contrast. Choose the one with the strongest specific "
+        "curiosity gap that the available facts can honestly resolve. Return "
+        "ONLY the final script in the requested JSON schema, not your alternatives. "
+        "Do not spend extra model calls on them. "
         "Start with a concrete surprise, paradox, relatable comparison or "
         "short question that creates genuine curiosity, ideally in five to "
         "eight spoken words. A vivid spoken hypothetical is fine if clearly "
@@ -107,6 +121,17 @@ def curiosity_writer_brief() -> str:
         "Do not list a sequence of textbook facts. Turn the strongest fact "
         "into a miniature story: surprise, useful clue, reveal, memorable "
         "payoff. Deliver useful information early, not empty suspense. "
+        "Write one connected thought, not isolated sentences for individual "
+        "clips. The next sentence should make the previous one more interesting. "
+        "Use a natural turn such as a contrast, a reason, or a consequence, "
+        "where supported. A two-shot story can carry all the beats: opening "
+        "and clue in the first shot, answer and memorable implication in the second. "
+        "Prefer a concrete everyday image in the viewer's mind to abstract definitions. "
+        "Address the viewer directly when natural, not as a mandatory formula. "
+        "Read the draft as if speaking to a friend; replace stiff, formal or "
+        "translated-sounding phrasing with native everyday speech. "
+        "A short relatable question must introduce or accompany a supported fact, "
+        "not occupy an entire scene without substance. "
         "A clearly signaled analogy can help; never turn it into a false "
         "literal claim. For mysteries distinguish established facts from "
         "theories and unknowns. Never invent an event or present a rumor "
@@ -117,6 +142,12 @@ def curiosity_writer_brief() -> str:
         "Do not require extra shots when suitable real footage is scarce. "
         "End on the reveal, consequence, twist or memorable limitation; "
         "no textbook recap, moral lesson, or generic CTA. "
+        "The closing line should leave the viewer with a clear answer and a "
+        "detail worth telling someone else. Do not invent a twist just to "
+        "make an ordinary fact sound extraordinary. "
+        "Before returning JSON, silently ask: Would I want to hear the next "
+        "sentence? Does the ending answer the opening? Can any word be removed "
+        "without losing the meaning or enjoyment? Keep the best compact version. "
         "The sources are for the research team, not for an academic voiceover."
     )
 
@@ -201,9 +232,13 @@ def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, plan
         "last_scene_word_count": len(_words(texts[-1])),
         "narration_word_count": sum(map(lambda x: len(_words(x)), texts)),
         "creative_style": "curiosity_first_social_short",
+        "editorial_priorities": EDITORIAL_PRIORITIES.copy(),
         "editorial_pacing": {"scene_word_counts": [len(_words(t)) for t in texts],
                             "language_goal": "everyday_conversation_not_academic",
                             "story_goal": "one_true_surprise_and_memorable_payoff",
+                            "hook_strategy": "three_internal_alternatives_choose_one",
+                            "narrative_flow": "connected_thoughts_not_fact_list",
+                            "payoff_goal": "clear_answer_worth_retelling",
                             "opening_sentence_words": len(_words(re.split(r"[.!?]", texts[0], maxsplit=1)[0])),
                             "preferred_shot_seconds": [3, 5],
                             "enforcement": "advisory_not_a_new_failure_gate"},

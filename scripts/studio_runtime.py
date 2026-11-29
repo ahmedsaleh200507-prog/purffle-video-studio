@@ -1533,6 +1533,17 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
         palette = active_palette()
         if palette:
             user += "\n\n" + footage_prompt(palette)
+            from hybrid_visual import active as hybrid_active
+            if hybrid_active():
+                user += (
+                    "\n\nCREATIVE PRIORITY FOR THIS VISUAL-FIRST STORY: "
+                    "The clips already exist. The scene search fields are locked to the supplied palette. "
+                    "The spoken hook can be a relatable question, specific supported surprise, "
+                    "or everyday implication; it need not literally describe the opening pixels. "
+                    "Use the footage to support the story, not to invent the facts. "
+                    "Do not describe each shot aloud or write a separate explanation for every clip. "
+                    "Connect the spoken lines into one satisfying story and fit the available seconds."
+                )
         from science_sources import active_evidence, evidence_prompt, review_feedback
         source_feedback = review_feedback()
         if source_feedback:

@@ -52,7 +52,11 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
             except (RuntimeError,ValueError,TypeError) as exc:
                 if str(exc).startswith("science_review_unavailable:"):
                     raise
-                feedback="Write a shorter complete story from the selected footage and factual brief. "+str(exc)[:160]
+                # Retrying an accuracy/timing failure should not turn the
+                # rewrite into a dry source summary or force a new shot.
+                feedback=("Repair only the unsupported or overlong part. Keep the strongest truthful "
+                          "hook, natural spoken rhythm and satisfying answer. Write a compact connected "
+                          "story from the selected footage and factual brief. "+str(exc)[:160])
                 if "unsupported narration scene" in str(exc) and "screenplay" in locals():
                     feedback+=" "+rejected_claim_feedback(report,screenplay)
                 if attempt==1:
