@@ -115,3 +115,10 @@ def test_benchmark_dream_political_rally_and_black_sand_road():
     queries=specific_stock_queries("Warum vergessen wir unsere Träume?",["person","person ambient","person waking up"])
     assert "person" not in queries and "person ambient" not in queries
     assert "person waking up" in queries
+
+
+def test_benchmark_mirror_is_not_a_writing_board():
+    profile=profile_for("Warum beschlägt ein Badezimmerspiegel?")
+    assert profile is not None
+    assert caption_state(profile,"A hand writing the word Bye with a red marker.")=="contradicted"
+    assert caption_state(profile,"A fogged mirror covered in water droplets.")=="corroborated"
