@@ -1,0 +1,117 @@
+name: GBIF CC0 video feasibility audit
+on:
+  push:
+    branches: [test/gbif-cc0-video-source]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Ensure video probe tools
+        run: |
+          command -v ffprobe && command -v ffmpeg
+      - name: Probe public video API and verify actual bytes
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse, ipaddress, socket, subprocess, pathlib, hashlib, tempfile, time
+          ROOT = "https://api.gbif.org/v1"
+          CC0 = {"http://creativecommons.org/publicdomain/zero/1.0/", "https://creativecommons.org/publicdomain/zero/1.0/", "http://creativecommons.org/publicdomain/zero/1.0/legalcode", "https://creativecommons.org/publicdomain/zero/1.0/legalcode", "CC0", "CC0 1.0"}
+          deadline = time.monotonic() + 240
+          report = {"scope": "CC0 individual media only; technical test, not editorial approval", "queries": [], "candidates": [], "download_tests": []}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *a, **kw):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def api(path, params):
+              url = ROOT + path + "?" + urllib.parse.urlencode(params)
+              with opener.open(urllib.request.Request(url, headers={"User-Agent":"Purffle-GBIF-source-audit/1.0"}), timeout=15) as r:
+                  return json.loads(r.read(12*1024*1024))
+          def safe_url(url):
+              p = urllib.parse.urlsplit(url)
+              if p.scheme != "https" or not p.hostname or p.username or p.password or p.port not in (None,443):
+                  return False
+              return all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(p.hostname,443,type=socket.SOCK_STREAM))
+          def download(url, path):
+              if not safe_url(url):
+                  raise ValueError("non-public HTTPS URL")
+              req = urllib.request.Request(url, headers={"User-Agent":"Purffle-GBIF-source-audit/1.0"})
+              with opener.open(req, timeout=15) as response, open(path,"wb") as f:
+                  size=0
+                  while time.monotonic()<deadline:
+                      block=response.read(256*1024)
+                      if not block:
+                          return size
+                      size += len(block)
+                      if size > 100*1024*1024:
+                          raise ValueError("download size limit")
+                      f.write(block)
+              raise TimeoutError("overall limit")
+          seen=set()
+          attempts=0
+          for label,taxon in [("all",None),("birds","Aves"),("insects","Insecta"),("mammals","Mammalia"),("cephalopods","Cephalopoda"),("fish","Actinopterygii")]:
+              if time.monotonic() > deadline or attempts>=4:
+                  break
+              row={"query":label}
+              report["queries"].append(row)
+              try:
+                  params={"mediaType":"MovingImage","license":"CC0_1_0","limit":50}
+                  if taxon:
+                      match=api("/species/match",{"name":taxon})
+                      if not match.get("usageKey") or match.get("matchType")!="EXACT":
+                          row["state"]="unmatched_taxon"
+                          continue
+                      params["taxonKey"]=match["usageKey"]
+                  result=api("/occurrence/search",params)
+                  row["matching_records"]=result.get("count")
+                  row["records_checked"]=len(result.get("results",[]))
+                  for rec in result.get("results",[]):
+                      for media in rec.get("media",[]):
+                          url=media.get("identifier") or ""
+                          lic=str(media.get("license") or "").strip()
+                          if media.get("type")!="MovingImage" or lic not in CC0 or not str(media.get("format","")).lower().startswith("video/") or url in seen:
+                              continue
+                          seen.add(url)
+                          info={"occurrence":rec.get("key"),"dataset":rec.get("datasetKey"),"license":lic,"format":media.get("format"),"host":urllib.parse.urlsplit(url).hostname}
+                          report["candidates"].append(info)
+                          if attempts>=4 or time.monotonic()>deadline:
+                              continue
+                          attempts+=1
+                          proof=dict(info)
+                          report["download_tests"].append(proof)
+                          try:
+                              with tempfile.TemporaryDirectory() as tmp:
+                                  path=pathlib.Path(tmp)/"sample.video"
+                                  proof["bytes"]=download(url,path)
+                                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height,codec_name:format=duration","-of","json",str(path)],timeout=15))
+                                  video=probe["streams"][0]
+                                  duration=float(probe["format"]["duration"])
+                                  proof.update(width=video["width"],height=video["height"],duration=duration)
+                                  hashes=[]
+                                  for frac in (.15,.5,.85):
+                                      raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(duration*frac),"-i",str(path),"-frames:v","1","-vf","scale=160:90","-f","rawvideo","-pix_fmt","rgb24","-"],timeout=20)
+                                      if len(raw)==160*90*3:
+                                          hashes.append(raw)
+                                  motion=0.0
+                                  if len(hashes)==3:
+                                      motion=max(sum(abs(a-b) for a,b in zip(x,y))/len(x) for x,y in zip(hashes,hashes[1:]))
+                                  proof["sample_frame_difference"]=round(motion,3)
+                                  proof["state"]="technical_candidate" if min(video["width"],video["height"])>=720 and duration>=5 and motion>=2 else "technical_rejected"
+                          except Exception as e:
+                              proof["state"]="download_or_probe_failed"
+                              proof["error_type"]=type(e).__name__
+              except Exception as e:
+                  row["state"]="api_failed"
+                  row["error_type"]=type(e).__name__
+          report["technical_candidates"]=sum(x.get("state")=="technical_candidate" for x in report["download_tests"])
+          report["state"]="requires_visual_and_host_terms_review" if report["technical_candidates"] else "no_verified_technical_candidate"
+          pathlib.Path("gbif-video-audit.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gbif-video-audit
+          path: gbif-video-audit.json
