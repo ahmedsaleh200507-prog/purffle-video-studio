@@ -45,4 +45,61 @@ class RouterTests(unittest.TestCase):
     def test_reject_bad_local_schema(self):
         with self.assertRaises(ModelError):
             validate_json('{"wrong":1}',SCHEMA)
+    def test_nvidia_requires_explicit_free_confirmation(self):
+        from cloud_model_router import NVIDIA_MODEL
+        for env in ({"NVIDIA_API_KEY":"test"},{"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"}):
+            r=Router(env)
+            self.assertFalse(r.keys["nvidia"])
+            self.assertNotIn(("nvidia",NVIDIA_MODEL),r.models)
+
+    def test_nvidia_strict_local_validation_and_role_exclusion(self):
+        from cloud_model_router import NVIDIA_MODEL,model_role
+        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        calls=[]
+        def send(url,**kw):
+            calls.append(kw)
+            return response()
+        r=Router(env,send)
+        with model_role("writer") as role:
+            self.assertEqual(json.loads(r.complete(MESSAGES,schema=SCHEMA)),{"answer":"ok"})
+        self.assertEqual(role["accepted"],[NVIDIA_MODEL])
+        self.assertIn("JSON Schema",calls[0]["json"]["messages"][0]["content"])
+        self.assertFalse(calls[0]["allow_redirects"])
+        self.assertEqual(MESSAGES,[{"role":"user","content":"Return JSON answer."}])
+        with model_role("fact_reviewer",exclude=[NVIDIA_MODEL]):
+            with self.assertRaises(RuntimeError):
+                r.complete(MESSAGES,schema=SCHEMA)
+        self.assertEqual(len(calls),1)
+        bad=Router(env,lambda *a,**k:response(content='{"wrong":1}'))
+        with self.assertRaises(RuntimeError):
+            bad.complete(MESSAGES,schema=SCHEMA)
+
+    def test_network_failure_skips_same_provider_temporarily(self):
+        import requests
+        env={"GEMINI_API_KEY":"test","GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"}
+        calls=[]
+        def send(url,**kw):
+            calls.append(url)
+            if "groq" in url:
+                raise requests.Timeout()
+            return response()
+        r=Router(env,send,clock=lambda:0)
+        r.complete(MESSAGES,schema=SCHEMA)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(r.events[0]["status"],"network_unavailable")
+
+    def test_retired_endpoint_not_retried(self):
+        from cloud_model_router import NVIDIA_MODEL
+        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        calls=[]
+        def send(*a,**kw):
+            calls.append(kw)
+            return response(410)
+        r=Router(env,send)
+        for _ in range(2):
+            with self.assertRaises(RuntimeError):
+                r.complete(MESSAGES,schema=SCHEMA)
+        self.assertEqual(len(calls),1)
+        self.assertIn(NVIDIA_MODEL,r.blocked)
+
 if __name__=="__main__":unittest.main()
