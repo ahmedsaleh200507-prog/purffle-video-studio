@@ -40,7 +40,9 @@ def observe(frames, subject, query):
             if key in _FAILED:
                 result["models"][key] = {"state": "unavailable"}
                 continue
-            if _COUNTS[key] >= _LIMITS[key]:
+            from hybrid_visual import active as hybrid_active
+            limit = (3 if key == "florence" else 2) if hybrid_active() else _LIMITS[key]
+            if _COUNTS[key] >= limit:
                 result["models"][key] = {"state": "budget_exhausted"}
                 continue
             _COUNTS[key] += 1

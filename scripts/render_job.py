@@ -77,6 +77,10 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
                 range(1, len(scenes) + 1)):
             raise RuntimeError(
                 'visual_director_sequence_mismatch: spoken scene and verified clip order differ')
+    if report.get('strategy') == 'hybrid_visual_first':
+        if any(not row.get('match', {}).get('crop_subject_proof', {}).get('verified')
+               or not row.get('match', {}).get('editorial_rank') for row in scenes):
+            raise RuntimeError('hybrid_visual_first_missing_actual_crop_proof')
     # Exactly the same bound is checked during candidate selection and
     # FFmpeg segment preparation. Scene reports retain the measured resize.
     from media_validation import portrait_crop_allowed
@@ -162,322 +166,333 @@ def main():
                                      os.environ.get('SCIENCE_REPORT', 'science-report.json'))
                 raise
 
-            stage = 'grounded_script'
-            review_feedback_text = ''
-            review_scene_target = None
-            for attempt in range(3):
-                # The normalizer obtains precise, source-checked facts before
-                # anybody searches for clips. A visual query can never
-                # introduce an unsourced scientific claim into the speech.
-                from visual_director import use_story_scene_target
-                from fact_checked_topics import (verified_documentary_kind,
-                                                 _lightning_repeated_topic)
-                # An existing exact-source three-scene factual variant is
-                # preferable to demanding four independent stock clips.
-                topic = os.environ['VIDEO_TOPIC']
-                verified_kind = verified_documentary_kind(topic)
-                # When the approved source facts fit two short scenes, do
-                # not insist on a third unrelated filler clip. Production
-                # #89 found two genuine HD aurora clips and failed at 2/3.
-                # #91: the five scarce-footage dossiers have complete
-                # concise two-scene factual variants, not a truncated 3-shot
-                # story. Requiring a third stock clip needlessly failed 4/5
-                # of those scenes. Never shorten a topic without an approved
-                # full explanatory script.
-                concise_kinds = {
-                    "mirror_condensation", "iceberg_breakup",
-                    "whale_breaching", "lightning_thunder_delay",
-                    "ocean_glow_bioluminescence",
-                    "black_hole_inside", "dream_forgetting",
-                }
-                fast_wildlife = verified_kind in {"immortal_jellyfish", "penguin_cold_adaptation"}
-                target_count = (4 if fast_wildlife else
-                                2 if verified_kind == "northern_lights_glow"
-                                else 2 if verified_kind in concise_kinds
-                                else 3 if (verified_kind or
-                                           _lightning_repeated_topic(topic))
-                                else review_scene_target)
-                try:
-                    with (use_story_scene_target(target_count),
-                          use_evidence(evidence),
-                          use_review_feedback(review_feedback_text)):
-                        # For fixed, official-source-backed explainers,
-                        # drafting a random Groq script only to overwrite
-                        # every sentence wastes thousands of free tokens.
-                        # Unknown topics still use model drafts and strict
-                        # independent source-quote review.
-                        from official_draft import approved_dossier_draft
-                        cached_draft = approved_dossier_draft(
-                            topic, s.language, evidence,
-                            scene_count=target_count or 3)
-                        if cached_draft is not None:
-                            screenplay, pick, writer = cached_draft
-                            print('[SOURCE DOSSIER] Factual source-reviewed '
-                                  'draft; zero Groq script tokens', flush=True)
-                        else:
-                            screenplay, pick, writer = studio.draft(
-                                topic, style='facts')
-                except (ValueError, TypeError) as draft_error:
-                    # The Groq JSON generator sometimes omits a mandatory
-                    # scene action/key. Never fabricate one or waive the
-                    # six-field visual schema; redraft inside the same
-                    # bounded three-attempt factual/storyboard loop.
-                    if attempt >= 2:
-                        raise
-                    logging.warning(
-                        'Structured script rejected; requesting complete '
-                        'scene fields (%s)', str(draft_error)[:180])
-                    stage = 'grounded_script'
-                    continue
-                try:
-                    from science_fact_guard import validate_unsourced_quantities
-                    validate_unsourced_quantities(
-                        screenplay, os.environ['VIDEO_TOPIC'])
-                    from retention_storyboard import audit_storyboard
-                    storyboard_audit = audit_storyboard(
-                        os.environ['VIDEO_TOPIC'], screenplay, s.language)
-                    stage = 'science_review'
-                    screen_narration(
-                        screenplay, evidence, studio.llm,
-                        path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
-                    break
-                except RuntimeError as script_error:
-                    if evidence.method == 'curated_editor_reviewed':
-                        # A mismatched predefined statement cannot be fixed
-                        # by paying the LLM to invent an alternative: fail
-                        # closed and report the dossier integrity error.
-                        raise
-                    # An unavailable/malformed reviewer is a tool failure,
-                    # not an unsupported factual claim. Another newly written
-                    # storyboard cannot fix that tool and wastes free API
-                    # quota; keep the failure honest and stop immediately.
-                    if str(script_error).startswith('science_review_unavailable:'):
-                        raise
-                    if (str(script_error).startswith(
-                            'science_claim_unverified: unsupported narration scene')):
-                        feedback_path = os.environ.get(
-                            'SCIENCE_REPORT', 'science-report.json')
-                        review_feedback_text = rejected_claim_feedback(
-                            feedback_path, screenplay)
-                        # On a fully unsupported draft, refresh the evidence once
-                        # instead of forcing the same irrelevant source to answer.
-                        if attempt == 0:
-                            try:
-                                report_data = json.loads(Path(feedback_path).read_text(encoding="utf8"))
-                                checks = report_data.get("scene_checks", [])
-                                if not checks or not any(row.get("supported") is True for row in checks):
-                                    alternative_sources = discover_evidence(topic, s.language,
-                                        exclude_urls=[row["url"] for row in evidence.sources])
-                                    evidence = alternative_sources
-                                    review_feedback_text += "\nUse the refreshed references; ignore the previous unrelated source."
-                                    print("[RESEARCH] Replaced unsupported source bundle", flush=True)
-                            except (RuntimeError, OSError, ValueError, KeyError):
-                                print("[RESEARCH] No alternative source bundle; original review remains mandatory", flush=True)
-                        # Use fewer genuinely supported factual statements
-                        # instead of inventing four separate 'facts' when the
-                        # available references can only support two or three.
-                        # Still require a complete answer and independent
-                        # sentence-level source review on every next attempt.
-                        from science_sources import source_revision_scene_count
-                        revision_count = source_revision_scene_count(
-                            feedback_path, screenplay)
-                        if revision_count is not None:
-                            review_scene_target = revision_count
-                        # Preserve why earlier scripts failed. A later 429
-                        # overwrote science-report.json with an empty checks
-                        # list, erasing the exact unsupported scene evidence.
-                        # Keep at most two bounded same-job review snapshots
-                        # in the normal finished/<video> artifact directory.
-                        try:
-                            source_report = Path(feedback_path)
-                            if source_report.is_file():
-                                snapshot = source_report.with_name(
-                                    source_report.stem + f'-attempt-{attempt + 1}'
-                                    + source_report.suffix)
-                                snapshot.write_bytes(source_report.read_bytes())
-                        except OSError:
-                            pass  # Diagnostic archival never bypasses QA.
-                    if attempt >= 2:
-                        # The real V5 #102 proof screened two of four scenes
-                        # as true, then discarded them because the other two
-                        # contained unsourced assertions. Reuse *only* fully
-                        # approved source-checked scenes, with their original
-                        # exact narration and visual intent. Do NOT add a new
-                        # LLM science story. The new concise storyboard must
-                        # pass editorial, numerical, and independent science
-                        # review before any video can be accepted.
-                        if not str(script_error).startswith(
-                                'science_claim_unverified: unsupported narration scene'):
+            from hybrid_visual import enabled as hybrid_enabled
+            if hybrid_enabled(os.environ['VIDEO_TOPIC']):
+                stage = 'hybrid_visual_first'
+                from hybrid_studio import draft_from_verified_footage
+                palette, screenplay, pick, writer, evidence = draft_from_verified_footage(
+                    studio, s, os.environ['VIDEO_TOPIC'], evidence)
+                from retention_storyboard import audit_storyboard
+                from short_recovery import save_reviewed_script
+                script_scene_count = len(screenplay.scenes)
+                save_reviewed_script(screenplay, s.language, os.environ['VIDEO_TOPIC'])
+            else:
+                stage = 'grounded_script'
+                review_feedback_text = ''
+                review_scene_target = None
+                for attempt in range(3):
+                    # The normalizer obtains precise, source-checked facts before
+                    # anybody searches for clips. A visual query can never
+                    # introduce an unsourced scientific claim into the speech.
+                    from visual_director import use_story_scene_target
+                    from fact_checked_topics import (verified_documentary_kind,
+                                                     _lightning_repeated_topic)
+                    # An existing exact-source three-scene factual variant is
+                    # preferable to demanding four independent stock clips.
+                    topic = os.environ['VIDEO_TOPIC']
+                    verified_kind = verified_documentary_kind(topic)
+                    # When the approved source facts fit two short scenes, do
+                    # not insist on a third unrelated filler clip. Production
+                    # #89 found two genuine HD aurora clips and failed at 2/3.
+                    # #91: the five scarce-footage dossiers have complete
+                    # concise two-scene factual variants, not a truncated 3-shot
+                    # story. Requiring a third stock clip needlessly failed 4/5
+                    # of those scenes. Never shorten a topic without an approved
+                    # full explanatory script.
+                    concise_kinds = {
+                        "mirror_condensation", "iceberg_breakup",
+                        "whale_breaching", "lightning_thunder_delay",
+                        "ocean_glow_bioluminescence",
+                        "black_hole_inside", "dream_forgetting",
+                    }
+                    fast_wildlife = verified_kind in {"immortal_jellyfish", "penguin_cold_adaptation"}
+                    target_count = (4 if fast_wildlife else
+                                    2 if verified_kind == "northern_lights_glow"
+                                    else 2 if verified_kind in concise_kinds
+                                    else 3 if (verified_kind or
+                                               _lightning_repeated_topic(topic))
+                                    else review_scene_target)
+                    try:
+                        with (use_story_scene_target(target_count),
+                              use_evidence(evidence),
+                              use_review_feedback(review_feedback_text)):
+                            # For fixed, official-source-backed explainers,
+                            # drafting a random Groq script only to overwrite
+                            # every sentence wastes thousands of free tokens.
+                            # Unknown topics still use model drafts and strict
+                            # independent source-quote review.
+                            from official_draft import approved_dossier_draft
+                            cached_draft = approved_dossier_draft(
+                                topic, s.language, evidence,
+                                scene_count=target_count or 3)
+                            if cached_draft is not None:
+                                screenplay, pick, writer = cached_draft
+                                print('[SOURCE DOSSIER] Factual source-reviewed '
+                                      'draft; zero Groq script tokens', flush=True)
+                            else:
+                                screenplay, pick, writer = studio.draft(
+                                    topic, style='facts')
+                    except (ValueError, TypeError) as draft_error:
+                        # The Groq JSON generator sometimes omits a mandatory
+                        # scene action/key. Never fabricate one or waive the
+                        # six-field visual schema; redraft inside the same
+                        # bounded three-attempt factual/storyboard loop.
+                        if attempt >= 2:
                             raise
-                        from science_salvage import salvage_approved_narration
-                        salvaged = salvage_approved_narration(
-                            screenplay, feedback_path)
-                        if salvaged is None:
-                            raise
-                        print('[SCIENCE RECOVERY] Retain only genuinely '
-                              'source-screened narration scenes; recheck '
-                              'concise storyboard', flush=True)
+                        logging.warning(
+                            'Structured script rejected; requesting complete '
+                            'scene fields (%s)', str(draft_error)[:180])
+                        stage = 'grounded_script'
+                        continue
+                    try:
+                        from science_fact_guard import validate_unsourced_quantities
                         validate_unsourced_quantities(
-                            salvaged, os.environ['VIDEO_TOPIC'])
+                            screenplay, os.environ['VIDEO_TOPIC'])
+                        from retention_storyboard import audit_storyboard
                         storyboard_audit = audit_storyboard(
-                            os.environ['VIDEO_TOPIC'], salvaged, s.language)
+                            os.environ['VIDEO_TOPIC'], screenplay, s.language)
                         stage = 'science_review'
                         screen_narration(
-                            salvaged, evidence, studio.llm,
+                            screenplay, evidence, studio.llm,
                             path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
-                        screenplay = salvaged
                         break
-                    logging.warning(
-                        'Source/factuality/storyboard screen rejected draft (%s); '
-                        'requesting one more source-grounded script',
-                        str(script_error)[:200])
-                    stage = 'grounded_script'
+                    except RuntimeError as script_error:
+                        if evidence.method == 'curated_editor_reviewed':
+                            # A mismatched predefined statement cannot be fixed
+                            # by paying the LLM to invent an alternative: fail
+                            # closed and report the dossier integrity error.
+                            raise
+                        # An unavailable/malformed reviewer is a tool failure,
+                        # not an unsupported factual claim. Another newly written
+                        # storyboard cannot fix that tool and wastes free API
+                        # quota; keep the failure honest and stop immediately.
+                        if str(script_error).startswith('science_review_unavailable:'):
+                            raise
+                        if (str(script_error).startswith(
+                                'science_claim_unverified: unsupported narration scene')):
+                            feedback_path = os.environ.get(
+                                'SCIENCE_REPORT', 'science-report.json')
+                            review_feedback_text = rejected_claim_feedback(
+                                feedback_path, screenplay)
+                            # On a fully unsupported draft, refresh the evidence once
+                            # instead of forcing the same irrelevant source to answer.
+                            if attempt == 0:
+                                try:
+                                    report_data = json.loads(Path(feedback_path).read_text(encoding="utf8"))
+                                    checks = report_data.get("scene_checks", [])
+                                    if not checks or not any(row.get("supported") is True for row in checks):
+                                        alternative_sources = discover_evidence(topic, s.language,
+                                            exclude_urls=[row["url"] for row in evidence.sources])
+                                        evidence = alternative_sources
+                                        review_feedback_text += "\nUse the refreshed references; ignore the previous unrelated source."
+                                        print("[RESEARCH] Replaced unsupported source bundle", flush=True)
+                                except (RuntimeError, OSError, ValueError, KeyError):
+                                    print("[RESEARCH] No alternative source bundle; original review remains mandatory", flush=True)
+                            # Use fewer genuinely supported factual statements
+                            # instead of inventing four separate 'facts' when the
+                            # available references can only support two or three.
+                            # Still require a complete answer and independent
+                            # sentence-level source review on every next attempt.
+                            from science_sources import source_revision_scene_count
+                            revision_count = source_revision_scene_count(
+                                feedback_path, screenplay)
+                            if revision_count is not None:
+                                review_scene_target = revision_count
+                            # Preserve why earlier scripts failed. A later 429
+                            # overwrote science-report.json with an empty checks
+                            # list, erasing the exact unsupported scene evidence.
+                            # Keep at most two bounded same-job review snapshots
+                            # in the normal finished/<video> artifact directory.
+                            try:
+                                source_report = Path(feedback_path)
+                                if source_report.is_file():
+                                    snapshot = source_report.with_name(
+                                        source_report.stem + f'-attempt-{attempt + 1}'
+                                        + source_report.suffix)
+                                    snapshot.write_bytes(source_report.read_bytes())
+                            except OSError:
+                                pass  # Diagnostic archival never bypasses QA.
+                        if attempt >= 2:
+                            # The real V5 #102 proof screened two of four scenes
+                            # as true, then discarded them because the other two
+                            # contained unsourced assertions. Reuse *only* fully
+                            # approved source-checked scenes, with their original
+                            # exact narration and visual intent. Do NOT add a new
+                            # LLM science story. The new concise storyboard must
+                            # pass editorial, numerical, and independent science
+                            # review before any video can be accepted.
+                            if not str(script_error).startswith(
+                                    'science_claim_unverified: unsupported narration scene'):
+                                raise
+                            from science_salvage import salvage_approved_narration
+                            salvaged = salvage_approved_narration(
+                                screenplay, feedback_path)
+                            if salvaged is None:
+                                raise
+                            print('[SCIENCE RECOVERY] Retain only genuinely '
+                                  'source-screened narration scenes; recheck '
+                                  'concise storyboard', flush=True)
+                            validate_unsourced_quantities(
+                                salvaged, os.environ['VIDEO_TOPIC'])
+                            storyboard_audit = audit_storyboard(
+                                os.environ['VIDEO_TOPIC'], salvaged, s.language)
+                            stage = 'science_review'
+                            screen_narration(
+                                salvaged, evidence, studio.llm,
+                                path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
+                            screenplay = salvaged
+                            break
+                        logging.warning(
+                            'Source/factuality/storyboard screen rejected draft (%s); '
+                            'requesting one more source-grounded script',
+                            str(script_error)[:200])
+                        stage = 'grounded_script'
 
-            from short_recovery import save_reviewed_script
-            save_reviewed_script(screenplay, s.language, os.environ['VIDEO_TOPIC'])
-            stage = 'visual_director_preflight'
-            # Script comes first, so the required real-video count is exactly
-            # the number of actual factual sentences. No empty/duplicated
-            # "filler" clips may be inserted to reach an arbitrary target.
-            script_scene_count = len(screenplay.scenes)
-            if not 2 <= script_scene_count <= 6:
-                raise RuntimeError("visual_director_invalid_scene_count")
-            # A real-video preflight may fail because the source library
-            # cannot film one of the draft's literal actions. Give the factual
-            # writer ONE feedback-guided revision, not an unbounded retry.
-            # Restore scene reservations before trying the revised storyboard:
-            # an unsuccessful draft must not consume clips that could serve it.
-            ledger_path = Path(os.environ.get(
-                'FOOTAGE_USED_PATH', 'media_cache/used-media.json'))
-            ledger_before = (ledger_path.read_bytes()
-                             if ledger_path.is_file() else None)
-            try:
+                from short_recovery import save_reviewed_script
+                save_reviewed_script(screenplay, s.language, os.environ['VIDEO_TOPIC'])
+                stage = 'visual_director_preflight'
+                # Script comes first, so the required real-video count is exactly
+                # the number of actual factual sentences. No empty/duplicated
+                # "filler" clips may be inserted to reach an arbitrary target.
+                script_scene_count = len(screenplay.scenes)
+                if not 2 <= script_scene_count <= 6:
+                    raise RuntimeError("visual_director_invalid_scene_count")
+                # A real-video preflight may fail because the source library
+                # cannot film one of the draft's literal actions. Give the factual
+                # writer ONE feedback-guided revision, not an unbounded retry.
+                # Restore scene reservations before trying the revised storyboard:
+                # an unsuccessful draft must not consume clips that could serve it.
+                ledger_path = Path(os.environ.get(
+                    'FOOTAGE_USED_PATH', 'media_cache/used-media.json'))
+                ledger_before = (ledger_path.read_bytes()
+                                 if ledger_path.is_file() else None)
                 try:
-                    palette = prepare_verified_palette(
-                        os.environ['VIDEO_TOPIC'], s, storyboard=screenplay,
-                        min_scenes=script_scene_count, max_scenes=script_scene_count,
-                        clip_seconds=10.0,
-                        **({"shot_budget_seconds": 100, "stop_on_missing": True}
-                           if fast_wildlife and script_scene_count == 4 else {}))
-                except RuntimeError as fast_error:
-                    if not (fast_wildlife and script_scene_count == 4 and
-                            "media_preflight_insufficient_footage" in str(fast_error)):
-                        raise
-                    # A fourth unique real shot is a preference, not a new
-                    # production blocker. Reuse the complete reviewed three-
-                    # scene variant, never remove narration or reuse a clip.
-                    if ledger_before is None:
-                        ledger_path.unlink(missing_ok=True)
-                    else:
-                        ledger_path.parent.mkdir(parents=True, exist_ok=True)
-                        ledger_path.write_bytes(ledger_before)
-                    print("[CURIOSITY PACING] Four-shot search incomplete; retry full three-shot dossier", flush=True)
-                    with use_story_scene_target(3):
-                        screenplay, pick, writer = approved_dossier_draft(
-                            topic, s.language, evidence, scene_count=3)
-                    validate_unsourced_quantities(screenplay, topic)
-                    storyboard_audit = audit_storyboard(topic, screenplay, s.language)
-                    screen_narration(screenplay, evidence, studio.llm,
-                                     path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
-                    save_reviewed_script(screenplay, s.language, topic)
-                    script_scene_count = 3
-                    palette = prepare_verified_palette(
-                        topic, s, storyboard=screenplay,
-                        min_scenes=3, max_scenes=3, clip_seconds=10.0)
-            except RuntimeError as footage_error:
-                if 'media_preflight_insufficient_footage' not in str(footage_error):
-                    raise
-                from media_first import footage_failure_feedback
-                from visual_director import use_footage_feedback
-                report_path = Path(os.environ.get(
-                    'FOOTAGE_REPORT', 'footage-report.json'))
-                failure_report = json.loads(
-                    report_path.read_text(encoding='utf-8'))
-                feedback = footage_failure_feedback(failure_report)
-                if not feedback:
-                    raise
-                def restore_used_media():
-                    # Rejected visual plans must not reserve footage for the
-                    # next attempt. This uses the exact preflight ledger copy.
-                    if ledger_before is None:
-                        ledger_path.unlink(missing_ok=True)
-                    else:
-                        ledger_path.parent.mkdir(parents=True, exist_ok=True)
-                        temporary = ledger_path.with_suffix('.replan')
-                        temporary.write_bytes(ledger_before)
-                        temporary.replace(ledger_path)
-
-                # FIRST fix only the unfilmable VISUAL directions. The
-                # previously source-screened speech stays byte-for-byte
-                # unchanged. This saves Groq tokens and avoids a second
-                # fictitious 'light reflecting like a mirror' explanation.
-                from visible_science_repair import visible_context_repair
-                repaired = visible_context_repair(
-                    screenplay, os.environ['VIDEO_TOPIC'],
-                    failure_report.get('unavailable_scenes', []))
-                restore_used_media()
-                if repaired is not None:
-                    print('[FOOTAGE RECOVERY] Retry camera-filmable sky context '
-                          'WITHOUT rewriting verified narration', flush=True)
-                    stage = 'visible_science_context_repair'
                     try:
                         palette = prepare_verified_palette(
-                            os.environ['VIDEO_TOPIC'], s,
-                            storyboard=repaired,
+                            os.environ['VIDEO_TOPIC'], s, storyboard=screenplay,
+                            min_scenes=script_scene_count, max_scenes=script_scene_count,
+                            clip_seconds=10.0,
+                            **({"shot_budget_seconds": 100, "stop_on_missing": True}
+                               if fast_wildlife and script_scene_count == 4 else {}))
+                    except RuntimeError as fast_error:
+                        if not (fast_wildlife and script_scene_count == 4 and
+                                "media_preflight_insufficient_footage" in str(fast_error)):
+                            raise
+                        # A fourth unique real shot is a preference, not a new
+                        # production blocker. Reuse the complete reviewed three-
+                        # scene variant, never remove narration or reuse a clip.
+                        if ledger_before is None:
+                            ledger_path.unlink(missing_ok=True)
+                        else:
+                            ledger_path.parent.mkdir(parents=True, exist_ok=True)
+                            ledger_path.write_bytes(ledger_before)
+                        print("[CURIOSITY PACING] Four-shot search incomplete; retry full three-shot dossier", flush=True)
+                        with use_story_scene_target(3):
+                            screenplay, pick, writer = approved_dossier_draft(
+                                topic, s.language, evidence, scene_count=3)
+                        validate_unsourced_quantities(screenplay, topic)
+                        storyboard_audit = audit_storyboard(topic, screenplay, s.language)
+                        screen_narration(screenplay, evidence, studio.llm,
+                                         path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
+                        save_reviewed_script(screenplay, s.language, topic)
+                        script_scene_count = 3
+                        palette = prepare_verified_palette(
+                            topic, s, storyboard=screenplay,
+                            min_scenes=3, max_scenes=3, clip_seconds=10.0)
+                except RuntimeError as footage_error:
+                    if 'media_preflight_insufficient_footage' not in str(footage_error):
+                        raise
+                    from media_first import footage_failure_feedback
+                    from visual_director import use_footage_feedback
+                    report_path = Path(os.environ.get(
+                        'FOOTAGE_REPORT', 'footage-report.json'))
+                    failure_report = json.loads(
+                        report_path.read_text(encoding='utf-8'))
+                    feedback = footage_failure_feedback(failure_report)
+                    if not feedback:
+                        raise
+                    def restore_used_media():
+                        # Rejected visual plans must not reserve footage for the
+                        # next attempt. This uses the exact preflight ledger copy.
+                        if ledger_before is None:
+                            ledger_path.unlink(missing_ok=True)
+                        else:
+                            ledger_path.parent.mkdir(parents=True, exist_ok=True)
+                            temporary = ledger_path.with_suffix('.replan')
+                            temporary.write_bytes(ledger_before)
+                            temporary.replace(ledger_path)
+
+                    # FIRST fix only the unfilmable VISUAL directions. The
+                    # previously source-screened speech stays byte-for-byte
+                    # unchanged. This saves Groq tokens and avoids a second
+                    # fictitious 'light reflecting like a mirror' explanation.
+                    from visible_science_repair import visible_context_repair
+                    repaired = visible_context_repair(
+                        screenplay, os.environ['VIDEO_TOPIC'],
+                        failure_report.get('unavailable_scenes', []))
+                    restore_used_media()
+                    if repaired is not None:
+                        print('[FOOTAGE RECOVERY] Retry camera-filmable sky context '
+                              'WITHOUT rewriting verified narration', flush=True)
+                        stage = 'visible_science_context_repair'
+                        try:
+                            palette = prepare_verified_palette(
+                                os.environ['VIDEO_TOPIC'], s,
+                                storyboard=repaired,
+                                min_scenes=script_scene_count,
+                                max_scenes=script_scene_count,
+                                clip_seconds=10.0)
+                        except RuntimeError as context_error:
+                            if 'media_preflight_insufficient_footage' not in str(context_error):
+                                raise
+                            # A failed visual-only attempt cannot block the
+                            # source-grounded narrative fallback from using
+                            # potentially suitable previously tested stock.
+                            restore_used_media()
+                            repaired = None
+                    if repaired is not None:
+                        screenplay = repaired
+                    else:
+                        # An approved fixed-science dossier must not be rewritten
+                        # with untrusted model claims merely to obtain footage.
+                        # Subject/license/CLIP gates still fail closed.
+                        if evidence.method == 'curated_editor_reviewed':
+                            raise
+                        print('[FOOTAGE RECOVERY] One source-grounded storyboard '
+                              'revision after failed visual preflight', flush=True)
+                        stage = 'grounded_visual_replan'
+                        with (use_story_scene_target(script_scene_count),
+                              use_evidence(evidence), use_footage_feedback(feedback)):
+                            alternative, alt_pick, alt_writer = studio.draft(
+                                os.environ['VIDEO_TOPIC'], style='facts')
+                        if len(alternative.scenes) != script_scene_count:
+                            raise RuntimeError(
+                                'visual_replan_scene_count_mismatch')
+                        if all(
+                            str(a.visual_search_query).casefold() ==
+                            str(b.visual_search_query).casefold()
+                            for a, b in zip(alternative.scenes, screenplay.scenes)
+                        ):
+                            raise RuntimeError(
+                                'visual_replan_repeated_unavailable_queries')
+                        # A new factual script still needs independent source
+                        # screening. Visual-only repair above never changes speech.
+                        validate_unsourced_quantities(
+                            alternative, os.environ['VIDEO_TOPIC'])
+                        storyboard_audit = audit_storyboard(
+                            os.environ['VIDEO_TOPIC'], alternative, s.language)
+                        stage = 'science_review'
+                        screen_narration(
+                            alternative, evidence, studio.llm,
+                            path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
+                        save_reviewed_script(alternative, s.language, os.environ['VIDEO_TOPIC'])
+                        stage = 'visual_director_preflight'
+                        palette = prepare_verified_palette(
+                            os.environ['VIDEO_TOPIC'], s, storyboard=alternative,
                             min_scenes=script_scene_count,
                             max_scenes=script_scene_count,
                             clip_seconds=10.0)
-                    except RuntimeError as context_error:
-                        if 'media_preflight_insufficient_footage' not in str(context_error):
-                            raise
-                        # A failed visual-only attempt cannot block the
-                        # source-grounded narrative fallback from using
-                        # potentially suitable previously tested stock.
-                        restore_used_media()
-                        repaired = None
-                if repaired is not None:
-                    screenplay = repaired
-                else:
-                    # An approved fixed-science dossier must not be rewritten
-                    # with untrusted model claims merely to obtain footage.
-                    # Subject/license/CLIP gates still fail closed.
-                    if evidence.method == 'curated_editor_reviewed':
-                        raise
-                    print('[FOOTAGE RECOVERY] One source-grounded storyboard '
-                          'revision after failed visual preflight', flush=True)
-                    stage = 'grounded_visual_replan'
-                    with (use_story_scene_target(script_scene_count),
-                          use_evidence(evidence), use_footage_feedback(feedback)):
-                        alternative, alt_pick, alt_writer = studio.draft(
-                            os.environ['VIDEO_TOPIC'], style='facts')
-                    if len(alternative.scenes) != script_scene_count:
-                        raise RuntimeError(
-                            'visual_replan_scene_count_mismatch')
-                    if all(
-                        str(a.visual_search_query).casefold() ==
-                        str(b.visual_search_query).casefold()
-                        for a, b in zip(alternative.scenes, screenplay.scenes)
-                    ):
-                        raise RuntimeError(
-                            'visual_replan_repeated_unavailable_queries')
-                    # A new factual script still needs independent source
-                    # screening. Visual-only repair above never changes speech.
-                    validate_unsourced_quantities(
-                        alternative, os.environ['VIDEO_TOPIC'])
-                    storyboard_audit = audit_storyboard(
-                        os.environ['VIDEO_TOPIC'], alternative, s.language)
-                    stage = 'science_review'
-                    screen_narration(
-                        alternative, evidence, studio.llm,
-                        path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
-                    save_reviewed_script(alternative, s.language, os.environ['VIDEO_TOPIC'])
-                    stage = 'visual_director_preflight'
-                    palette = prepare_verified_palette(
-                        os.environ['VIDEO_TOPIC'], s, storyboard=alternative,
-                        min_scenes=script_scene_count,
-                        max_scenes=script_scene_count,
-                        clip_seconds=10.0)
-                    screenplay, pick, writer = alternative, alt_pick, alt_writer
+                        screenplay, pick, writer = alternative, alt_pick, alt_writer
             validate_narration_timing(palette, screenplay, s.language)
             from retention_storyboard import choose_duration_seconds, save_storyboard_report
             fact_count = len(getattr(evidence, 'sources', []) or [])

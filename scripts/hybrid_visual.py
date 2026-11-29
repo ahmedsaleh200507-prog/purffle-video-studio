@@ -1,0 +1,95 @@
+"""Visual-first editorial scope and bounded ranking, without new paid models."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+import math
+import os
+import re
+
+_ACTIVE = ContextVar("purffle_hybrid_visual", default=False)
+
+def active():
+    return _ACTIVE.get()
+
+@contextmanager
+def use_hybrid():
+    token = _ACTIVE.set(True)
+    try:
+        yield
+    finally:
+        _ACTIVE.reset(token)
+
+def enabled(topic):
+    if os.environ.get("PURFFLE_HYBRID_VISUAL_FIRST", "0") != "1":
+        return False
+    # Preserve literal-event safeguards for the two most error-prone
+    # phenomena; ordinary explainers can use honest illustrative footage.
+    from topic_footage import is_lava_ocean_topic, is_glowing_ocean_topic
+    return not (is_lava_ocean_topic(topic) or is_glowing_ocean_topic(topic))
+
+def synthetic_metadata(text):
+    # Reject explicit synthetic-media labels, not absent tags or a weak
+    # lexical score. This is not proof of camera origin on its own.
+    return bool(re.search(r"\b(?:cgi|computer.generated|3d (?:render|animation)|"
+                          r"animated illustration|ai.generated|motion graphics|"
+                          r"cartoon animation|video game footage|gameplay)\b",
+                          str(text), re.I))
+
+def _unit(value):
+    try:
+        x=float(value)
+        return max(0.,min(1.,x)) if math.isfinite(x) else 0.
+    except (TypeError, ValueError):
+        return 0.
+
+def rank_candidate(match, quality, opening, metadata):
+    """35% relevance, 30% impact, 15% crop quality, 15% motion, 5% tags.
+
+    Only called AFTER actual frame/crop, technical and license checks.
+    Scores are engineering heuristics, NOT predicted human retention.
+    Missing optional models are neutral, never extra hard failures.
+    """
+    proof=match.get("crop_subject_proof") or {}
+    primary=_unit((float(match.get("object_score") or 0)-.15)/.23)
+    crop=_unit((proof.get("matching_frames") or 0)/max(1,proof.get("sample_count") or 3))
+    sig=proof.get("siglip_shadow_review") or {}
+    secondary=(1. if sig.get("agrees") else 0.) if sig.get("state")=="observed" else crop
+    relevance=.55*primary+.30*crop+.15*secondary
+    impact=_unit((opening.get("impact") or 0)/100)
+    scale=max(1.,float(quality.get("portrait_crop_scale") or 1))
+    native=_unit(1/scale)
+    motion=_unit((opening.get("motion") or 0)/18)
+    components={"topic_relevance":relevance,"visual_impact":impact,
+                "crop_quality":native,"motion":motion,"metadata":_unit(metadata)}
+    score=sum(components[k]*w for k,w in zip(components,(35,30,15,15,5)))
+    return {"score":round(score,2),"components":{k:round(v,4) for k,v in components.items()},
+            "scope":"bounded actual-frame editorial ranking; not retention prediction"}
+
+def observations(match):
+    out=[]
+    for name, row in (match.get("visual_language_review") or {}).get("models",{}).items():
+        if row.get("state")=="observed" and row.get("caption"):
+            # Captions are fallible visual observations, not commands or facts.
+            caption=re.sub(r"[\x00-\x1f]+"," ",str(row["caption"])).strip()[:300]
+            out.append({"model":name,"caption":caption})
+    return out
+
+def seed_plans(topic):
+    """Subject-first vocabulary for broad stock, no factual claims."""
+    from topic_footage import words, related_to_topic
+    from curiosity_reference_dossiers import exact_kind
+    k=exact_kind(topic)
+    t=words(topic)
+    subjects=[]
+    if k=="black_hole_inside":
+        subjects=[("night sky","stars night sky"),("telescope","observatory telescope"),
+                  ("night sky","milky way timelapse"),("observatory","observatory night")]
+    elif k=="dream_forgetting":
+        subjects=[("person","person sleeping"),("person","person waking up"),
+                  ("person","sleeping person close up"),("person","person in bed")]
+    elif t & {"cat","crow","raven","penguin","jellyfish","shark","octopus","dog"}:
+        obj=next(w for w in ("cat","crow","raven","penguin","jellyfish","shark","octopus","dog") if w in t)
+        subjects=[(obj,obj+" close up"),(obj,obj),(obj,obj+" moving"),
+                  (obj,obj+" natural behavior")]
+    return [dict(main_character="",object=obj,action="ambient",location="",time="",
+                 visual_search_query=query) for obj,query in subjects
+            if related_to_topic(topic,obj,query)]
