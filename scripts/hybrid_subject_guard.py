@@ -1,0 +1,92 @@
+"""Narrow, multi-frame subject checks for observed Hybrid false positives.
+
+No extra model dependency. Scores are comparative, not calibrated probabilities.
+Optional single-frame captions can corroborate a clear conflict, never certify motion.
+"""
+import re
+import math
+
+PROFILES = {
+    "cat_staring": {
+        "positive": ("A real video frame of a domestic pet cat.",
+                     "A house cat or kitten looking around."),
+        "negative": ("A wild tiger with striped fur.",
+                     "A lion or other large wild feline.",
+                     "A leopard, jaguar or cheetah in the wild."),
+        "caption_positive": r"\b(?:cat|cats|kitten|kittens|feline pet)\b",
+        "caption_negative": r"\b(?:tigers?|lions?|leopards?|jaguars?|cheetahs?|cougars?|pumas?|panthers?|lynx|big cats?)\b",
+    },
+    "dream_forgetting": {
+        "positive": ("A real person sleeping or resting with eyes closed in bed.",
+                     "A person waking from sleep in bed, opening eyes or stretching."),
+        "negative": ("A person exercising with gym equipment or lifting weights.",
+                     "A person working at a desk or walking outdoors.",
+                     "An awake person sitting in a gym or office."),
+        "caption_positive": r"\b(?:sleep\w*|asleep|waking|wake up|bed|bedroom|nap(?:ping)?)\b",
+        "caption_negative": r"\b(?:gym|exercise\w*|workout|weightlifting|leg press|treadmill|office|working at a desk)\b",
+    },
+}
+
+
+def profile_for(topic):
+    from curiosity_reference_dossiers import exact_kind
+    return PROFILES.get(exact_kind(topic))
+
+
+def caption_state(profile, text):
+    text = str(text).casefold()
+    # Mixed or negated descriptions are ambiguous, not grounds to reject.
+    if re.search(r"\b(?:not|no|without|unlike|looks like|possibly|perhaps|might)\b", text):
+        return "uncertain"
+    yes = bool(re.search(profile["caption_positive"], text))
+    no = bool(re.search(profile["caption_negative"], text))
+    if no and (not yes or "big cat" in text):
+        return "contradicted"
+    return "corroborated" if yes and not no else "uncertain"
+
+
+def contrast_review(profile, frames, scorer):
+    if len(frames) < 3:
+        raise ValueError("hybrid subject check requires three decoded crop frames")
+    positives, negatives = profile["positive"], profile["negative"]
+    captions = [*positives, *negatives]
+    rows = scorer(frames, captions)
+    if len(rows) != len(frames) or any(len(row) != len(captions) for row in rows):
+        raise ValueError("hybrid subject score shape invalid")
+    margins = []
+    for row in rows:
+        scores = [float(s) for s in row]
+        if not all(math.isfinite(s) for s in scores):
+            raise ValueError("hybrid subject score is non-finite")
+        margins.append(max(scores[:len(positives)]) - max(scores[len(positives):]))
+    majority = len(rows)//2 + 1
+    conflict = sum(m <= -.015 for m in margins)
+    support = sum(m >= .004 for m in margins)
+    state = ("contradicted" if conflict >= majority else
+             "corroborated" if support >= majority else "uncertain")
+    return {"state": state, "margins": [round(m, 5) for m in margins],
+            "supporting_frames": support, "contradicting_frames": conflict,
+            "reason": "multi_frame_explicit_alternative" if state=="contradicted" else "sampled_contrast",
+            "scope": "uncalibrated cropped frame comparisons, not action or origin proof"}
+
+
+def review_candidate(profile, frames, matcher, spec):
+    contrast = contrast_review(profile, frames, matcher._similarities)
+    if contrast["state"] == "contradicted":
+        return contrast, {"state": "not_needed_clip_contradiction"}
+    from visual_language_review import observe
+    try:
+        positive = (lambda text: caption_state(profile, text) == "corroborated")
+        review = observe(frames, spec.object, spec.visual_search_query,
+            positive_caption=positive if contrast["state"]=="corroborated" else None)
+    except Exception as exc:
+        review = {"state": "unavailable", "error_type": type(exc).__name__}
+    votes = {name: caption_state(profile, row.get("caption", ""))
+             for name, row in review.get("models", {}).items()
+             if row.get("state") == "observed"}
+    contrast["caption_votes"] = votes
+    if votes.get("florence") == votes.get("qwen") == "contradicted":
+        contrast.update(state="contradicted", reason="two_caption_models_explicit_conflict")
+    elif "contradicted" in votes.values():
+        contrast.update(state="uncertain", reason="single_caption_conflict")
+    return contrast, review

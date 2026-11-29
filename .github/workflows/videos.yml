@@ -123,6 +123,7 @@ jobs:
       PURFFLE_AUTO_720_FALLBACK: '1'
       # Relax absolute similarity, not subject-vs-negative or motion checks.
       PURFFLE_CLIP_THRESHOLD: '0.20'
+      PURFFLE_SINGLE_SHORTS_PIPELINE: '1'  # one reviewed render path; failed remains failed
       PURFFLE_REAL_ONLY_RECOVERY: '1'
       PURFFLE_VERIFIED_PHOTO_ONLY: '1'
       FPS: '30'
@@ -284,8 +285,8 @@ jobs:
         env:
           PURFFLE_STRICT: '1'
         run: python scripts/batch.py
-      - name: Recover verified real media after production errors
-        if: always() && steps.selected.outputs.render == 'true'
+      - name: Legacy recovery (disabled in single-pipeline Shorts mode)
+        if: always() && steps.selected.outputs.render == 'true' && env.PURFFLE_SINGLE_SHORTS_PIPELINE != '1'
         env:
           SLOT_TOPIC: ${{ inputs[matrix.input] }}
           SLOT_INDEX: ${{ matrix.slot }}
@@ -433,7 +434,7 @@ jobs:
               raise SystemExit('No video topics were supplied')
           ok = sum(row.get('status') == 'ok' for row in results)
           review = sum(row.get('status') == 'review' for row in results)
-          print(f'[BATCH FINAL] verified={ok} review={review} failed={len(results)-ok-review} requested={len(results)}')
+          print(f'[BATCH FINAL] machine_checked={ok} review={review} failed={len(results)-ok-review} requested={len(results)}; human editorial approval not measured')
           if ok != len(results):
               raise SystemExit('Some videos failed; download the ZIP to see which ones')
           PY

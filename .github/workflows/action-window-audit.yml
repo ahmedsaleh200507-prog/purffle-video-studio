@@ -1,20 +1,34 @@
 name: '11 - Test Action Window and Visual Quality'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths:
       - 'scripts/action_window.py'
+      - 'scripts/batch.py'
+      - 'scripts/render_job.py'
+      - 'scripts/output_qa.py'
+      - 'tests/test_single_pipeline_policy.py'
+      - '.github/workflows/videos.yml'
       - 'scripts/studio_runtime.py'
       - 'scripts/visual_crop_integrity.py'
       - 'tests/test_action_window.py'
       - 'tests/test_106_visual_quality.py'
       - 'scripts/hybrid_visual.py'
+      - 'scripts/hybrid_subject_guard.py'
+      - 'scripts/visual_language_review.py'
+      - 'tests/test_hybrid_subject_guard.py'
+      - 'tests/test_visual_language_review.py'
       - 'scripts/hybrid_studio.py'
       - 'scripts/media_first.py'
       - 'scripts/retention_storyboard.py'
       - 'scripts/topic_footage.py'
       - 'scripts/science_sources.py'
+      - 'scripts/event_theme_review.py'
+      - 'scripts/visual_director.py'
+      - 'tests/test_event_theme_review.py'
       - 'tests/test_hybrid_visual_first.py'
       - 'tests/test_bounded_candidate_pool.py'
       - 'tests/test_entertaining_curiosity.py'
@@ -32,7 +46,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install 'Pillow>=10.1,<14' 'pytest>=8,<10'
+      - run: pip install 'Pillow>=10.1,<14' 'pytest>=8,<10' requests PyYAML
+      - name: Ensure real FFmpeg output QA can run
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg
+          fi
+          command -v ffmpeg
+          command -v ffprobe
       - run: python -m compileall -q scripts
       - run: python -m pytest -q tests/test_action_window.py tests/test_106_visual_quality.py
       - run: python -m pytest -q tests/test_hybrid_visual_first.py tests/test_bounded_candidate_pool.py tests/test_entertaining_curiosity.py
+      - run: python -m unittest discover -v -s tests -p test_event_theme_review.py
+      - run: python -m pytest -q tests/test_hybrid_subject_guard.py tests/test_visual_language_review.py
+      - run: python -m pytest -q tests/test_single_pipeline_policy.py
+      - name: Existing production and full-timeline output regressions
+        env:
+          PURFFLE_SINGLE_SHORTS_PIPELINE: '1'
+        run: python -m pytest -q tests/test_batch.py tests/test_batch_path_scope.py tests/test_batch_root_causes.py tests/test_batch80_failure_regressions.py tests/test_output_validation.py tests/test_v4_output_qa.py tests/test_production91_footage_recovery.py tests/test_v4_recovery.py

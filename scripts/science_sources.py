@@ -496,6 +496,18 @@ def source_fact_cards(bundle: Evidence, limit=6):
     Ranking only locates source text for the author. It is NOT a scientific
     reliability score or a replacement for independent claim screening.
     """
+    if bundle.method == "model_screened_editorial_dossier":
+        # This is already a narrow brief for the exact question. Lexical
+        # overlap with the title can hide the actual answer, especially DE.
+        cards = []
+        for source in bundle.sources:
+            for raw in re.split(r"(?<=[.!?])\s+", str(source.get("excerpt", ""))[:4000]):
+                line = re.sub(r"\s+", " ", raw).strip()
+                if 20 <= len(line) <= 300 and not line.endswith("?"):
+                    card = f"[{source['id']}] {line}"
+                    if card not in cards:
+                        cards.append(card)
+        return cards[:limit]
     topic_terms = {token for token in words(bundle.topic)
                    if len(token) > 3 and token not in _STOP}
     candidates = []
@@ -572,7 +584,10 @@ def evidence_prompt(bundle: Evidence) -> str:
             "Base each factual narration sentence on only ONE explicitly supported "
             "fact card or a single literal passage below. Paraphrase in everyday speech; "
             "do not read the encyclopedia aloud. A question or clear hypothetical "
-            "may set up the supported fact in the same scene. Do not manufacture intermediate causal steps, visual "
+            "may set up the supported fact in the same scene. Every scene, including the hook, "
+            "must contain at least one directly supported factual statement with a literal passage "
+            "of at least 20 characters available to the reviewer. A question-only hook cannot pass. "
+            "Do not manufacture intermediate causal steps, visual "
             "metaphors treated as physics, reflected-light claims, timings, "
             "sunsets, measurements or named discoveries unless the card states "
             "them explicitly. A shorter correct explanation is better than "

@@ -27,7 +27,7 @@ def _infer(key, frame):
         del model, processor
         gc.collect()
 
-def observe(frames, subject, query):
+def observe(frames, subject, query, *, positive_caption=None):
     if not enabled():
         return {"state": "disabled"}
     if not frames:
@@ -37,6 +37,11 @@ def observe(frames, subject, query):
               "models": {}, "scope": "single sampled frame captions; no acceptance or action verdict"}
     with _LOCK:
         for key in ("florence", "qwen"):
+            if key == "qwen" and positive_caption is not None:
+                first = result["models"].get("florence", {})
+                if first.get("state") == "observed" and positive_caption(first.get("caption", "")):
+                    result["models"][key] = {"state": "not_needed_corroborated"}
+                    continue
             if key in _FAILED:
                 result["models"][key] = {"state": "unavailable"}
                 continue

@@ -58,7 +58,10 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
                           "hook, natural spoken rhythm and satisfying answer. Write a compact connected "
                           "story from the selected footage and factual brief. "+str(exc)[:160])
                 if "unsupported narration scene" in str(exc) and "screenplay" in locals():
-                    feedback+=" "+rejected_claim_feedback(report,screenplay)
+                    # Put the concrete rejected/approved facts first so the
+                    # bounded feedback context cannot truncate the important part.
+                    repair = rejected_claim_feedback(report,screenplay)
+                    feedback = (repair + " " + feedback).strip() if repair else feedback
                 if attempt==1:
                     raise
     raise RuntimeError("hybrid_visual_first_script_unavailable")

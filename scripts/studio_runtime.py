@@ -63,6 +63,22 @@ def _atomic_json(path, data):
     temp.replace(path)
 
 
+def require_opening_before_commit(match, *, required):
+    """Fixed-order real scenes must retain a successful opening gate.
+
+    Hybrid palettes select their opening across the verified set before the
+    screenplay is drafted; an individual candidate need not be the opener.
+    """
+    if not required:
+        return
+    proof = match.get("opening_preflight", {})
+    score = proof.get("chosen_score")
+    if (proof.get("state") != "selected" or isinstance(score, bool)
+            or not isinstance(score, (int, float)) or not math.isfinite(score)
+            or score < 24.0):
+        raise ValueError("opening_quality_unverified: missing passed candidate opening check")
+
+
 def _native_portrait_scale(quality, target_width, target_height):
     """Actual crop-to-output scale from measured dimensions (no metadata trust)."""
     width, height = int(quality["width"]), int(quality["height"])
@@ -400,7 +416,7 @@ class StrictVisuals:
             except Exception as exc:
                 scene["verified_library_error"]=type(exc).__name__
         def commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase):
-            if relaxed:
+            if relaxed and "hybrid_subject_guard" not in match:
                 # Spend the slow Florence/Qwen budget on the winning clip
                 # rather than its discarded alternative. Their descriptions
                 # inform the writer; unavailable captions never block footage.
@@ -415,6 +431,8 @@ class StrictVisuals:
             attribution = license_info.get("attribution") or item.credit
             if not attribution:
                 raise ValueError("Missing license provenance/attribution")
+            require_opening_before_commit(match, required=(
+                idx == 0 and isinstance(self.matcher, SceneMatcher) and not relaxed))
             self.credits.add(attribution)
             self.used_hashes.add(actual_digest)
             self._remember(item, url_key, digest)
@@ -898,6 +916,16 @@ class StrictVisuals:
                                 derived.unlink(missing_ok=True)
                             dynamic_review={"state":"static_fallback","error_type":type(exc).__name__}
                     match["dynamic_crop"]=dynamic_review
+                    if relaxed and isinstance(self.matcher, SceneMatcher):
+                        from hybrid_subject_guard import profile_for, review_candidate
+                        profile = profile_for(topic)
+                        if profile:
+                            final_frames = frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
+                            match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
+                                profile, final_frames, self.matcher, spec)
+                            if match["hybrid_subject_guard"]["state"] == "contradicted":
+                                raise ValueError("hybrid_subject_contradiction: " +
+                                    match["hybrid_subject_guard"]["reason"])
                     if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
                             and isinstance(self.matcher,SceneMatcher)):
                         try:
@@ -975,13 +1003,15 @@ class StrictVisuals:
         if relaxed and pool.best() is not None:
             winner = pool.best()
             scene["editorial_candidates"] = [
-                {"score": score, "id": payload[0].id, "source": payload[11]}
-                for score, payload in sorted(pool.rows, key=lambda row: row[0], reverse=True)]
+                {"score": score, "id": payload[0].id, "source": payload[11],
+                 "verification_order": order + 1,
+                 "components": payload[6]["editorial_rank"]["components"]}
+                for order, (score, payload) in sorted(enumerate(pool.rows),
+                    key=lambda row: row[1][0], reverse=True)]
             scene["editorial_selection"] = {
                 "policy": "bounded_cross_source_comparison",
-                "candidate_count": len(pool.rows),
+                **pool.comparison_stats(time.monotonic()),
                 "distinct_sources": len({payload[11] for _, payload in pool.rows}),
-                "winner_score": winner[0],
                 "max_extra_comparison_seconds": pool.extra_seconds,
                 "max_verified_candidates": pool.cap,
             }
@@ -1552,7 +1582,9 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
                 "draft contained the unsupported claim(s) below. Never repeat "
                 "those claims unless a supplied independent source excerpt "
                 "explicitly supports them. Replace them with different, "
-                "simple, source-supported scientific facts, keep the full "
+                "simple, source-supported facts. Preserve the meaning of already "
+                "supported scenes; change only what failed. Use a question as a hook "
+                "only alongside a source-backed statement in that same scene. Keep the full "
                 "answer to the requested topic, and do not invent new "
                 "measurements, experiments or causal claims.\n"
                 + source_feedback)
