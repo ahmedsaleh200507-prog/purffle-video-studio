@@ -191,8 +191,14 @@ def test_archive_rechecks_metadata_license_and_picks_largest():
         {"metadata": {"licenseurl": "http://creativecommons.org/publicdomain/zero/1.0/", "title": "Ocean"},
          "files": [{"name": "ocean_720.mp4", "width": "1280", "height": "720", "size": "100"},
                    {"name": "ocean.webm", "width": "3840", "height": "2160", "size": "200"}]},
-        {"metadata": {"licenseurl": "https://example.org/reserved"}, "files": [{"name": "bad.mp4"}]}]
+        {"metadata": {"licenseurl": "https://example.org/reserved"}, "files": [{"name": "bad.mp4"}]},
+        # HD-first search found fewer than four candidates; the broad fallback
+        # may repeat IDs, which must not trigger duplicate metadata requests.
+        {"response": {"docs": [{"identifier": "valid"}, {"identifier": "copyrighted"}]}}]
     items = reg.search("archive-video", "ocean")
+    assert reg.client.get.call_count == 4
+    assert 'format:"HD MPEG4"' in reg.client.get.call_args_list[0].kwargs["params"]["q"]
+    assert 'format:"HD MPEG4"' not in reg.client.get.call_args_list[3].kwargs["params"]["q"]
     assert len(items) == 1 and items[0].url.endswith("ocean.webm")
     assert items[0].height == 2160
     assert "licenseurl:\"https://creativecommons.org/publicdomain/zero/1.0/\"" in reg.client.get.call_args_list[0].kwargs["params"]["q"]
@@ -329,7 +335,8 @@ def test_nps_only_approved_broll_with_original_4k_video(monkeypatch):
     assert args == ("https://developer.nps.gov/api/v1/multimedia/videos",)
     assert kwargs["headers"] == {"X-Api-Key": "fake-key"}
     assert kwargs["params"]["q"] == "ocean waves"
-    assert kwargs["params"]["limit"] <= 20
+    assert kwargs["params"]["limit"] == 50
+    assert kwargs["params"]["start"] == 0
 
 
 @pytest.mark.parametrize("overrides", [
