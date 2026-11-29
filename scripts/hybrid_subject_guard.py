@@ -7,6 +7,15 @@ import re
 import math
 
 PROFILES = {
+    "black_sand": {
+        "positive": ("A real beach covered in fine black volcanic sand.",
+                     "Ocean waves washing onto a dark black sandy shore."),
+        "negative": ("A beach covered in rounded pebbles and stones rather than sand.",
+                     "A pale beige or golden sandy beach.",
+                     "A rocky coastline without a visible black sand beach."),
+        "caption_positive": r"\b(?:black sand|dark sand|black sandy|dark sandy|black volcanic sand)\b",
+        "caption_negative": r"\b(?:pebbles?|golden sand|white sand|beige sand|rocky coast|rounded stones)\b",
+    },
     "cat_staring": {
         "positive": ("A real video frame of a domestic pet cat.",
                      "A house cat or kitten looking around."),
@@ -30,6 +39,9 @@ PROFILES = {
 
 def profile_for(topic):
     from curiosity_reference_dossiers import exact_kind
+    from topic_footage import is_black_sand_topic
+    if is_black_sand_topic(topic):
+        return PROFILES["black_sand"]
     return PROFILES.get(exact_kind(topic))
 
 
