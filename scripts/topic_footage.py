@@ -184,6 +184,13 @@ def lava_subject_in_metadata(metadata: str) -> bool:
     return bool(words(text) & {"lava", "volcano", "volcanoes", "volcanic", "eruption", "magma"})
 
 
+def is_black_sand_topic(topic: str) -> bool:
+    """Specific visible qualifier must survive stock search in both languages."""
+    t = words(topic)
+    return ("sand" in t and ("black" in t or any(w.startswith("schwarz") for w in t))) or any(
+        w.startswith("schwarzsand") for w in t)
+
+
 def is_glowing_ocean_topic(topic: str) -> bool:
     """Only ocean/sea bioluminescence, not ordinary waves or reflections."""
     t = words(topic)
@@ -199,7 +206,8 @@ def bioluminescence_visible_in_metadata(metadata: str) -> bool:
     return any(term in value for term in (
         "bioluminescen", "bioluminescent", "glowing plankton",
         "glowing ocean", "glowing sea", "blue glowing waves",
-        "blue glowing water", "plankton glow", "ocean glowing",
+        "blue glowing water", "plankton glow", "sea sparkle", "noctiluca",
+        "glowing dinoflagellate", "ocean glowing",
         "sea glowing"))
 
 
@@ -394,6 +402,8 @@ def deterministic_stock_shots(topic: str):
             ("ocean", "bioluminescence glowing sea"),
             ("ocean", "glowing plankton ocean"),
             ("ocean", "blue glowing waves beach"),
+            ("ocean", "noctiluca sea sparkle"),
+            ("ocean", "bioluminescent dinoflagellates"),
         ]
     elif "northern" in t and ("light" in t or "aurora" in t):
         choices = [
@@ -474,7 +484,7 @@ def deterministic_stock_shots(topic: str):
             ("turtle", "sea turtle close up"),
             ("turtle", "marine turtle diving"),
         ]
-    elif "black" in t and "sand" in t:
+    elif is_black_sand_topic(topic):
         choices = [
             ("sand", "black sand beach"),
             ("sand", "black volcanic sand"),
