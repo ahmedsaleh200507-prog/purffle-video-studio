@@ -22,7 +22,7 @@ STOP = frozenset(
 # This is a *vocabulary* for general documentary subjects, not a permission
 # to synthesize generic filler unrelated to the user's topic.
 ALIASES = {
-    "aurora": {"aurora", "borealis", "northern", "light", "lights", "polar"},
+    "aurora": {"aurora", "borealis", "northern", "light", "lights", "polar", "polarlichter", "polarlicht", "nordlichter", "nordlicht"},
     "beach": {"beach", "beaches", "shore", "coast", "coastline"},
     "sand": {"sand", "sandy", "volcanic"},
     "hurricane": {"hurricane", "cyclone", "typhoon", "tropical", "storm",
@@ -73,6 +73,10 @@ FILMABLE_SUBJECTS = frozenset("""
 # topic-grounded LLM proposals, never random filler.
 GERMAN_FILMABLE = {
     "bus": "bus", "busse": "bus",
+    "polarlichter": "aurora", "polarlicht": "aurora", "nordlichter": "aurora", "nordlicht": "aurora",
+    "geysire": "geyser", "geysir": "geyser", "geyser": "geyser",
+    "oktopus": "octopus", "oktopusse": "octopus", "krake": "octopus", "kraken": "octopus",
+    "schiff": "ship", "schiffe": "ship",
     "badezimmerspiegel": "mirror", "spiegel": "mirror",
     "dusche": "shower", "duschen": "shower",
     "biene": "bee", "bienen": "bee",
@@ -101,7 +105,9 @@ def words(value: str) -> set[str]:
     for word in re.findall(r"[a-zäöüß]+", str(value).lower()):
         if len(word) < 3:
             continue
-        if word == "buses":
+        if word in {"octopuses", "octopi"}:
+            word = "octopus"
+        elif word == "buses":
             word = "bus"
         elif word.endswith("ies") and len(word) > 5:
             word = word[:-3] + "y"
@@ -222,7 +228,12 @@ def specific_stock_queries(topic, queries):
                     or "black volcanic sand" in q.casefold()]
         filtered.extend(("black sand beach", "black volcanic sand", "black sand waves"))
     else:
-        return queries
+        from curiosity_reference_dossiers import exact_kind
+        if exact_kind(topic) == "dream_forgetting":
+            filtered = [q for q in queries if words(q) & {"sleep", "sleeping", "bed", "waking", "asleep"}]
+            filtered.extend(("person sleeping in bed", "person waking up in bed", "sleeping person close up"))
+        else:
+            return queries
     return list(dict.fromkeys(filtered))
 
 
@@ -317,7 +328,7 @@ def opening_subject_prompts(topic: str):
                 "Daytime sea waves and reflections from the cloudy sky.",
             ),
         }
-    if ("northern" in t and "light" in t) or "aurora" in t:
+    if ("northern" in t and "light" in t) or t & {"aurora", "polarlichter", "polarlicht", "nordlichter", "nordlicht"}:
         return {
             "subject": "visible_aurora",
             "positive": "Bright green colorful aurora borealis curtains clearly moving across the dark night sky.",
@@ -420,7 +431,7 @@ def deterministic_stock_shots(topic: str):
             ("ocean", "noctiluca sea sparkle"),
             ("ocean", "bioluminescent dinoflagellates"),
         ]
-    elif "northern" in t and ("light" in t or "aurora" in t):
+    elif ("northern" in t and "light" in t) or t & {"aurora", "polarlichter", "polarlicht", "nordlichter", "nordlicht"}:
         choices = [
             ("aurora", "aurora borealis"),
             ("aurora", "northern lights timelapse"),
@@ -428,6 +439,12 @@ def deterministic_stock_shots(topic: str):
             ("aurora", "aurora over mountains"),
             ("aurora", "green northern lights"),
         ]
+    elif t & {"geyser", "geysir", "geysire"}:
+        choices = [("geyser", q) for q in ("geyser erupting", "geyser steam water",
+                   "geothermal geyser", "geyser eruption close up")]
+    elif t & {"octopus", "oktopus", "oktopusse", "krake", "kraken"}:
+        choices = [("octopus", q) for q in ("octopus underwater", "octopus swimming",
+                   "octopus tentacles close up", "octopus on ocean floor")]
     elif "lightning" in t and "thunder" in t:
         # Filmable lightning, not random generic storm scenery or an
         # impossible visual representation of the speed of sound.
