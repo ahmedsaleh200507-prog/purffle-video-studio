@@ -79,7 +79,7 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
                 range(1, len(scenes) + 1)):
             raise RuntimeError(
                 'visual_director_sequence_mismatch: spoken scene and verified clip order differ')
-    if report.get('strategy') == 'hybrid_visual_first':
+    if report.get('strategy') in ('hybrid_visual_first', 'theme_script_first'):
         if any(not row.get('match', {}).get('crop_subject_proof', {}).get('verified')
                or not row.get('match', {}).get('editorial_rank') for row in scenes):
             raise RuntimeError('hybrid_visual_first_missing_actual_crop_proof')

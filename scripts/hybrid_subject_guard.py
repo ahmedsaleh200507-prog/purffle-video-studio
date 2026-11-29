@@ -7,6 +7,24 @@ import re
 import math
 
 PROFILES = {
+    'ocean_glow': {
+        'positive': ('Real blue bioluminescent plankton visibly glowing in dark seawater.', 'Real blue luminous waves on a beach at night.'),
+        'negative': ('Ordinary ocean waves in daylight.', 'Dark ocean waves with no visible blue light.', 'A blue lit swimming pool or blue reflected artificial light.'),
+        'caption_positive': r'\b(?:bioluminescen\w*|glowing waves|glowing water|glowing plankton)\b',
+        'caption_negative': r'\b(?:daylight|sunlit|swimming pool|artificial light)\b',
+    },
+    'lava_ocean': {
+        'positive': ('Real molten lava flowing into the sea at the coastline with steam.', 'A volcanic coastline with flowing hot red lava and seawater.'),
+        'negative': ('Ocean waves on dark rocks with no molten lava.', 'An inland volcano with no sea or coastline.', 'A lava lamp or animated lava.'),
+        'caption_positive': r'\b(?:lava|molten rock)\b',
+        'caption_negative': r'\b(?:lava lamp|animation|inland volcano)\b',
+    },
+    'aurora': {
+        'positive': ('Real bright green aurora borealis curtains in a night sky.', 'Real luminous northern lights bands across the stars.'),
+        'negative': ('A normal starry night sky without aurora.', 'A sunset or sunrise over mountains.', 'Artificial neon lights or colored clouds.'),
+        'caption_positive': r'\b(?:aurora|northern lights)\b',
+        'caption_negative': r'\b(?:sunset|sunrise|neon light|artificial light)\b',
+    },
     'octopus': {
         'positive': ('A real octopus underwater with eight flexible arms and suckers.', 'A real octopus crawling over the ocean floor.'),
         'negative': ('A fish with fins and scales.', 'A cuttlefish with an elongated body and lateral fins.', 'A squid swimming with long tentacles and fins.'),
@@ -60,8 +78,14 @@ PROFILES = {
 
 def profile_for(topic):
     from curiosity_reference_dossiers import exact_kind
-    from topic_footage import is_black_sand_topic, words
+    from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
     terms = words(topic)
+    if is_glowing_ocean_topic(topic):
+        return PROFILES['ocean_glow']
+    if is_lava_ocean_topic(topic):
+        return PROFILES['lava_ocean']
+    if ('northern' in terms and 'light' in terms) or terms & {'aurora','polarlicht','polarlichter','nordlicht','nordlichter'}:
+        return PROFILES['aurora']
     if terms & {'octopus','oktopus','oktopusse','krake','kraken'}:
         return PROFILES['octopus']
     if terms & {'geyser','geysir','geysire'}:

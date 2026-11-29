@@ -929,7 +929,7 @@ class StrictVisuals:
                             from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             from hybrid_subject_guard import PROFILES
-                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser'))
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora'))
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
                                     (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
                                     ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
@@ -959,7 +959,8 @@ class StrictVisuals:
                     # intros here, then try the next genuine moving clip.
                     # Use the exact same scoring/semantic/lava gate as the
                     # final preflight; never lower the editorial threshold.
-                    if idx == 0 and isinstance(self.matcher, SceneMatcher) and not relaxed:
+                    from theme_story import active as theme_active
+                    if idx == 0 and isinstance(self.matcher, SceneMatcher) and (not relaxed or theme_active()):
                         from opening_impact import prioritize_opening
                         opening_candidate = prioritize_opening(
                             topic, [item], [data], [{

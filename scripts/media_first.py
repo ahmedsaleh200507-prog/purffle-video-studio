@@ -291,7 +291,9 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         if len(scenes) != min_scenes:
             raise ValueError("visual_director_count_mismatch: no script scene may be silently lost")
         options = []
-        common = _grounded_candidates(topic, llm) if theme_storyboard else []
+        common = _grounded_candidates(topic) if theme_storyboard else []
+        if theme_storyboard and not common:
+            common = _grounded_candidates(topic, llm)
         for index, scene in enumerate(scenes, 1):
             if theme_storyboard:
                 from theme_story import theme_candidates
@@ -379,7 +381,7 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
             # strict per-source rate limits and download/crop/license gates.
             # Give each theme alias a fair share of the overall block budget.
             remaining_aliases = len(queries) - queries.index(query)
-            visuals._shot_deadline = (min(shot_budget_deadline, time.monotonic() + max(15, (shot_budget_deadline-time.monotonic())/remaining_aliases))
+            visuals._shot_deadline = (min(shot_budget_deadline, time.monotonic() + max(15, min(85, (shot_budget_deadline-time.monotonic()) - 15*(remaining_aliases-1))))
                                       if theme_storyboard else shot_budget_deadline)
             start = len(visuals.report["scenes"])
             try:
@@ -410,8 +412,8 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         if director_mode and not selected:
             attempts.append({
                 "scene": slot, "status": "unavailable",
-                "reason": "No verified real video satisfies this spoken scene's "
-                          "action, license, portrait crop and motion rules."})
+                "reason": ("No verified topic-related clip fits the narration block's duration and visual quality rules."
+                           if theme_storyboard else "No verified real video satisfies this spoken scene's action, license, portrait crop and motion rules.")})
             if stop_on_missing:
                 break
     # Rank the ACTUAL first 1.2 seconds across all accepted real clips.
