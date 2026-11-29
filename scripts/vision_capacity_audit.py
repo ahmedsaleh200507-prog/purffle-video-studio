@@ -16,7 +16,7 @@ from visual_language_audit import load_engine,caption_frames,MODELS
 
 CANDIDATE=("Qwen/Qwen3-VL-4B-Instruct","ebb281ec70b05090aa6165b016eac8ec08e71b17")
 LABELS={"domestic cat":r"\b(?:domestic cat|house cat|kitten|tabby|cat)\b",
-        "tiger":r"\btigers?\b","lion":r"\blions?\b"}
+        "tiger":r"\btigers?\b","lion":r"\b(?:lions?|lioness(?:es)?)\b"}
 def classify(caption):
     # Specific wild cats take precedence over generic "cat". Ambiguous
     # descriptions abstain; labels are historical, not human annotation.
@@ -43,6 +43,9 @@ def main():
     parser.add_argument("--model",choices=("qwen","qwen4b"),required=True)
     args=parser.parse_args()
     MODELS["qwen4b"]=CANDIDATE
+    for phrase,expected in (("white lioness","lion"),("two lionesses","lion"),("tiger","tiger"),("tabby cat","domestic cat"),("tiger and lioness","uncertain")):
+        if classify(phrase)!=expected:
+            raise RuntimeError("animal label regression")
     torch.set_num_threads(2)
     out=Path("vision-capacity-audit")
     out.mkdir(exist_ok=True)

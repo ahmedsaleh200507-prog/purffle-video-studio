@@ -16,3 +16,12 @@ https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct/tree/ebb281ec70b05090aa6165b016
 8B is deferred until measured runner capacity; Molmo2 official model card
 uses trust_remote_code=True, requiring separate code review and runtime
 isolation before execution. No arbitrary remote code or paid compute.
+
+## Result of run 46275347552
+
+Both models explicitly identified tiger, house cat, and lioness on identical
+source hashes. The initial lexical matcher omitted lioness; corrected with
+regression cases. Manual label-only rescoring is 3/3 each, not proof of
+motion description accuracy. Qwen 2B: 66.10s total, 4.63 GiB peak RSS;
+4B: 121.52s, 8.97 GiB. Keep 2B for the current CPU pipeline. Do not add
+4B/8B to production without demonstrated improvement on harder fixtures.
