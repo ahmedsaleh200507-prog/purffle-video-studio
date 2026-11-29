@@ -54,7 +54,7 @@ _DE_INTROS = (
 )
 _BAD_ENDINGS = (
     "like and subscribe", "subscribe to", "hit the bell",
-    "follow for more", "comment below", "share this video",
+    "follow for more", "comment below", "share this video", "share with", "send this to", "tell your friends",
     "stay tuned", "watch part two", "don't forget to like",
     "like das video", "abonniere", "kommentiere unten",
     "folgt mir", "vergesst nicht zu abonnieren",

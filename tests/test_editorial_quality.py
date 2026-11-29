@@ -1,0 +1,75 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+import pytest
+from editorial_quality import assess,DIMENSIONS
+from science_sources import Evidence,_validate_model_scene_checks
+from question_grounding import narration_relevant, reference_relevant
+from theme_story import draft_theme_story
+
+def story(*lines):
+    return SimpleNamespace(scenes=[SimpleNamespace(narration=line) for line in lines])
+
+def good():
+    return {"scores":{key:10 for key in DIMENSIONS},"exact_question_answered":True,
+            "has_concrete_supported_surprise":True,"no_unsupported_or_misleading_claims":True,"revision":""}
+
+def test_one_weak_dimension_cannot_be_averaged_away():
+    result=good()
+    result["scores"]["curiosity"]=6
+    result["revision"]="Replace the textbook opening with a concrete surprise."
+    llm=Mock()
+    llm.complete_json.return_value=result
+    review=assess(llm,"Why?", "en",story("Test words"),Evidence("Why?",(),"model_screened_reference"))
+    assert review["state"]=="revision_required"
+
+def test_exciting_but_wrong_answer_cannot_pass():
+    result=good()
+    result["exact_question_answered"]=False
+    llm=Mock()
+    llm.complete_json.return_value=result
+    assert assess(llm,"Why?", "en",story("Test words"),Evidence("Why?",(),"model_screened_reference"))["state"]=="revision_required"
+
+def test_bad_json_is_not_an_approval():
+    llm=Mock()
+    llm.complete_json.return_value={"scores":{"hook":10}}
+    assert assess(llm,"Why?", "en",story("Test words"),Evidence("Why?",(),"model_screened_reference"))["state"]=="unavailable"
+
+def test_real_mantis_failure_requires_light_outcome():
+    question="How Can a Mantis Shrimp Produce a Flash of Light Underwater?"
+    old=["Mantis shrimp strikes are so fast they trigger the collapse of bubbles in the water, which releases a burst of energy.",
+         "This extreme process is called cavitation, and it produces stress waves that could easily shatter their own limbs.",
+         "To survive these forces, the shrimp has a built-in shield in its exoskeleton that filters out damaging energy waves.",
+         "This armor lets the shrimp strike again and again, utilizing a spring-loaded mechanism that creates these powerful underwater impacts."]
+    assert not narration_relevant(question,old)
+    assert not reference_relevant(question,"Mantis shrimp armor","Mantis shrimp use armor to withstand cavitation bubbles.")
+    assert narration_relevant(question,["A mantis shrimp strike creates vapor bubbles. Their collapse can produce light."])
+
+def test_actual_ant_universal_claim_not_supported_by_partial_quote():
+    quote="The fungus grows from the ant's head and releases spores."
+    evidence=Evidence("ants",({"id":"s","excerpt":quote},),"model_screened_reference")
+    checks=[dict(scene=1,source_id="s",quote=quote,supported=True,reason="Source supports spore release.")]
+    assert not _validate_model_scene_checks(checks,story("Spores infect every ant that walks below.").scenes,evidence)[0]["supported"]
+
+@pytest.mark.parametrize("unavailable",[False,True])
+def test_quality_repair_or_stop_before_footage(monkeypatch,tmp_path,unavailable):
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science-report.json"))
+    draft=story("The animal has an unusual mechanism.","This fact provides a complete explanation.")
+    calls=[]
+    studio=SimpleNamespace(llm=Mock(),draft=lambda *a,**kw:(calls.append("draft") or (draft,None,None)))
+    evidence=Evidence("test",(),"model_screened_reference")
+    palette=SimpleNamespace(items=[SimpleNamespace(duration=20)]*2)
+    fail={"state":"unavailable"} if unavailable else {"state":"revision_required","scores":{"hook":6},"revision":"Improve the hook"}
+    ok={"state":"passed"}
+    with patch("editorial_quality.assess",side_effect=[fail,ok]),patch("science_sources.screen_narration"),patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"),patch("media_first.prepare_verified_palette",return_value=palette) as search:
+        if unavailable:
+            with pytest.raises(RuntimeError,match="editorial_quality_unavailable"):
+                draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence)
+            search.assert_not_called()
+            assert calls==["draft"]
+        else:
+            draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence)
+            search.assert_called_once()
+            assert calls==["draft","draft"]
+            report=json.loads((tmp_path/"editorial-quality-report.json").read_text())
+            assert report["state"]=="passed" and report["selected_attempt"]==2

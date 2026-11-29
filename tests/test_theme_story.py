@@ -36,7 +36,7 @@ def test_draft_and_science_precede_footage(monkeypatch,tmp_path):
         calls.append("footage")
         assert kw["storyboard"] is story and kw["theme_storyboard"] is True
         return palette
-    with patch("science_sources.screen_narration",side_effect=lambda *a,**kw:calls.append("science")), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette",side_effect=footage):
+    with patch("editorial_quality.assess",return_value={"state":"passed"}), patch("science_sources.screen_narration",side_effect=lambda *a,**kw:calls.append("science")), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette",side_effect=footage):
         result=draft_theme_story(studio,SimpleNamespace(language="en"),"octopus",evidence)
     assert calls==["draft","science","footage"]
     assert result[1] is story

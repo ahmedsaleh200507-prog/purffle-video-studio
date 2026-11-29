@@ -538,7 +538,8 @@ def source_fact_cards(bundle: Evidence, limit=6):
             # The first ranked retrieved article is typically more relevant,
             # but only literal excerpt content, not our ranking, is usable.
             rank = 4 * topic_overlap + title_overlap + (2 if source_rank == 0 else 0)
-            rank += curiosity_fact_bonus(line)
+            from question_grounding import answer_signal
+            rank += curiosity_fact_bonus(line) + 8 * answer_signal(bundle.topic,line)
             candidates.append((rank, source_rank, order, str(source["id"]), line))
     candidates.sort(key=lambda row: (-row[0], row[1], row[2]))
     result, seen = [], set()
@@ -662,7 +663,7 @@ def _validate_model_scene_checks(checks, scenes, bundle):
             source is not None and 20 <= len(quote) <= 300
             and _normalize_quote(quote) in _normalize_quote(source.get("excerpt", "")))
         narration = str(scenes[i - 1].narration).casefold()
-        absolutes = re.findall(r"\b(always|never|only|immer|niemals|nur)\b", narration)
+        absolutes = re.findall(r"\b(always|never|only|every|forever|immer|niemals|nur|jede[nrms]?|für immer)\b", narration)
         if absolutes and not all(word in quote.casefold() for word in absolutes):
             anchored = False
         accepted.append({

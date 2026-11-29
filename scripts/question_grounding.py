@@ -73,7 +73,8 @@ def answer_signal(topic, text):
     if family == "fungal_ant":
         return int(bool(re.search(r"manipulat\w*|behavio[u]?r\w*|muscle\w*|mandibl\w*|climb\w*|biting|verhalten|muskel\w*", text, re.I)))
     if family == "mantis_light":
-        return int(bool(re.search(r"cavitat\w*|kavitation|bubble\w*|blasen|sonoluminescen\w*", text, re.I)))
+        # The requested outcome is light, not merely an impact or a shell.
+        return int(bool(re.search(r"cavitat\w*|kavitation|bubble\w*|blasen|sonoluminescen\w*", text, re.I) and re.search(r"\b(?:light|flash\w*|licht\w*|blitz\w*|sonoluminescen\w*)\b", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):

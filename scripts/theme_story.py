@@ -62,14 +62,19 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     from media_first import prepare_verified_palette, validate_narration_timing
     from hybrid_visual import use_hybrid
     from short_recovery import save_reviewed_script
+    from editorial_quality import assess, WRITER_BRIEF
+    from batch import write_json
+    from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
     report = os.environ.get("SCIENCE_REPORT", "science-report.json")
-    feedback = ""
+    feedback = WRITER_BRIEF
+    quality_path = Path(report).with_name('editorial-quality-report.json')
+    quality_attempts = []
     refreshed = False
     for attempt in range(3):
         screenplay = None
         try:
-            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer"):
+            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer") as writer_role:
                 screenplay, pick, writer = studio.draft(topic, style="facts")
             validate_unsourced_quantities(screenplay, topic)
             audit_storyboard(topic, screenplay, settings.language)
@@ -77,16 +82,33 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
             with model_role("fact_reviewer"):
                 screen_narration(screenplay, evidence, studio.llm, path=report)
+            # Quality is mandatory even if a factual script already passed.
+            # Prefer another model where the router exposes writer identity.
+            with model_role("creative_reviewer",exclude=set(writer_role["accepted"])) as editor_role:
+                quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
+            quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
+                           editor_models=sorted(set(editor_role["accepted"])))
+            quality_attempts.append(quality)
+            write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
+                                     "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
+            if quality["state"]=="unavailable":
+                raise RuntimeError("editorial_quality_unavailable: no valid quality assessment")
+            if quality["state"]!="passed":
+                weak=", ".join(f"{k}={v}/10" for k,v in quality["scores"].items() if v<9)
+                raise RuntimeError("editorial_quality_rejected: "+weak+"; "+quality["revision"])
+            print("[EDITORIAL QUALITY] Excellent script passed every dimension before footage search",flush=True)
             break
         except (RuntimeError, ValueError, TypeError) as exc:
-            if attempt == 2 or str(exc).startswith("science_review_unavailable:"):
+            if attempt == 2 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
                 raise
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
-            feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
+            if str(exc).startswith("editorial_quality_rejected:"):
+                feedback = WRITER_BRIEF + " Revise the previous draft using this editorial diagnosis: " + str(exc)[:650]
+            else:
+                feedback = (WRITER_BRIEF + " " + repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
             if not refreshed and "unsupported narration scene" in str(exc) and evidence.method == "model_screened_reference":
                 refreshed=True
                 import json
-                from pathlib import Path
                 try:
                     checks=json.loads(Path(report).read_text(encoding="utf-8")).get("scene_checks",[])
                 except (OSError,ValueError,TypeError):

@@ -164,7 +164,7 @@ def university_sources(client, topic, *, exclude_urls=()):
         relevant.sort(key=lambda row: 0 if re.search(r"\blight\b",row,re.I) and "bubble" in row.lower() else 1)
         excerpt=" ".join(relevant)[:3100]
         title="Mechanics of Movement: Mantis Shrimp — Duke University Patek Lab"
-        if len(excerpt)<180 or not reference_relevant(topic,title,excerpt):
+        if len(excerpt)<100 or not reference_relevant(topic,title,excerpt):
             return []
         return [{"id":"university-1","title":title,"url":url,"tier":"university_research",
                  "excerpt":excerpt,"license":"Source publication terms; use as reference only"}]

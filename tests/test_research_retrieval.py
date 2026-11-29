@@ -57,7 +57,7 @@ def test_full_failure_refreshes_reference_before_redraft(monkeypatch,tmp_path):
             report.write_text(json.dumps({"scene_checks":[{"scene":1,"supported":False,"reason":"wrong source"}]}))
             raise RuntimeError("science_claim_unverified: unsupported narration scene")
     palette=SimpleNamespace(items=[SimpleNamespace(duration=30)]*2)
-    with patch("science_sources.screen_narration",side_effect=review),patch("science_sources.discover_evidence",return_value=new) as research,patch("science_sources.rejected_claim_feedback",return_value="repair"),patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"),patch("media_first.prepare_verified_palette",return_value=palette):
+    with patch("editorial_quality.assess",return_value={"state":"passed"}),patch("science_sources.screen_narration",side_effect=review),patch("science_sources.discover_evidence",return_value=new) as research,patch("science_sources.rejected_claim_feedback",return_value="repair"),patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"),patch("media_first.prepare_verified_palette",return_value=palette):
         draft_theme_story(studio,SimpleNamespace(language="en"),ANT,old)
     research.assert_called_once_with(ANT,"en",exclude_urls=["https://old.example"])
     assert calls==["draft","https://old.example","draft","https://new.example"]
