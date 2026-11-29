@@ -1461,6 +1461,8 @@ def install():
 
     def build_prompt(*args, **kwargs):
         system, user = original_prompt(*args, **kwargs)
+        from retention_storyboard import flexible_duration_prompt
+        user = flexible_duration_prompt(user)
         user += """\n\nSTRICT REAL-FOOTAGE PLAN (these rules replace earlier visual-query/image instructions):
 Every scene MUST additionally contain strings main_character, object, action, location,
 time, visual_search_query. These values are ALWAYS English.
