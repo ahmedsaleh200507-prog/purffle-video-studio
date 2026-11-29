@@ -27,3 +27,10 @@ def test_production_default_disables_second_recovery():
 
 def test_subject_mismatch_has_correct_diagnostic_category():
     assert batch._rejection_category("hybrid_subject_contradiction: explicit alternative")=="semantic_mismatch"
+
+
+def test_shorts_render_path_keeps_narration_only():
+    source=Path("scripts/render_job.py").read_text()
+    assert "mix_soundtrack(" not in source
+    assert '"policy": "narration_only"' in source
+    assert "music_volume=0, sound_effects=False" in source
