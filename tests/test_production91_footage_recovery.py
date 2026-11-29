@@ -152,12 +152,43 @@ def test_failed_first_scene_never_masquerades_as_second_scene_opening(
     assert report["opening_review"]["state"] == "not_selected_incomplete_storyboard"
 
 
+@pytest.mark.parametrize("proof", [
+    {}, {"state":"failed","chosen_score":90},
+    {"state":"selected","chosen_score":23.99},
+    {"state":"selected","chosen_score":float("nan")},
+    {"state":"selected","chosen_score":True},
+    {"state":"selected"},
+])
+def test_fixed_order_opening_missing_or_failed_proof_cannot_commit(proof):
+    from studio_runtime import require_opening_before_commit
+    with pytest.raises(ValueError, match="opening_quality_unverified"):
+        require_opening_before_commit({"opening_preflight":proof}, required=True)
+
+
+def test_fixed_order_opening_pass_and_nonopening_candidates():
+    from studio_runtime import require_opening_before_commit
+    require_opening_before_commit({"opening_preflight":{"state":"selected","chosen_score":24.0}}, required=True)
+    require_opening_before_commit({}, required=False)
+
+
 def test_candidate_opening_gate_runs_before_accepted_clip_is_committed():
-    from pathlib import Path
-    source = (Path(__file__).resolve().parents[1] /
-              "scripts" / "studio_runtime.py").read_text()
-    selection = source.index("opening_candidate = prioritize_opening(")
-    committed = source.index("self._remember(item, url_key, digest)")
-    assert selection < committed
-    assert "if idx == 0 and isinstance(self.matcher, SceneMatcher)" in source
-    assert "max_candidates" in source
+    # The commit helper is *defined* before the loop but called after the
+    # candidate gate. Check executable call sites, not definition text order.
+    import ast
+    import inspect
+    import textwrap
+    from studio_runtime import StrictVisuals
+    tree = ast.parse(textwrap.dedent(inspect.getsource(StrictVisuals.for_scene)))
+    root = tree.body[0]
+    helper = next(n for n in root.body if isinstance(n,ast.FunctionDef) and n.name=="commit_candidate")
+    calls = lambda node, name: [n for n in ast.walk(node) if isinstance(n,ast.Call)
+        and ((isinstance(n.func,ast.Name) and n.func.id==name)
+             or (isinstance(n.func,ast.Attribute) and n.func.attr==name))]
+    gate = calls(root,"prioritize_opening")
+    commits = calls(root,"commit_candidate")
+    assert len(gate)==1 and len(commits)==2
+    assert all(gate[0].lineno < n.lineno for n in commits)
+    proof_check = calls(helper,"require_opening_before_commit")
+    ledger = calls(helper,"_remember")
+    assert len(proof_check)==len(ledger)==1
+    assert proof_check[0].lineno < ledger[0].lineno

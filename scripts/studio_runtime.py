@@ -63,6 +63,22 @@ def _atomic_json(path, data):
     temp.replace(path)
 
 
+def require_opening_before_commit(match, *, required):
+    """Fixed-order real scenes must retain a successful opening gate.
+
+    Hybrid palettes select their opening across the verified set before the
+    screenplay is drafted; an individual candidate need not be the opener.
+    """
+    if not required:
+        return
+    proof = match.get("opening_preflight", {})
+    score = proof.get("chosen_score")
+    if (proof.get("state") != "selected" or isinstance(score, bool)
+            or not isinstance(score, (int, float)) or not math.isfinite(score)
+            or score < 24.0):
+        raise ValueError("opening_quality_unverified: missing passed candidate opening check")
+
+
 def _native_portrait_scale(quality, target_width, target_height):
     """Actual crop-to-output scale from measured dimensions (no metadata trust)."""
     width, height = int(quality["width"]), int(quality["height"])
@@ -415,6 +431,8 @@ class StrictVisuals:
             attribution = license_info.get("attribution") or item.credit
             if not attribution:
                 raise ValueError("Missing license provenance/attribution")
+            require_opening_before_commit(match, required=(
+                idx == 0 and isinstance(self.matcher, SceneMatcher) and not relaxed))
             self.credits.add(attribution)
             self.used_hashes.add(actual_digest)
             self._remember(item, url_key, digest)
