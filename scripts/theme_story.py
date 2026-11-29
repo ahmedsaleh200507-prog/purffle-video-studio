@@ -62,7 +62,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     from media_first import prepare_verified_palette, validate_narration_timing
     from hybrid_visual import use_hybrid
     from short_recovery import save_reviewed_script
-    from editorial_quality import assess
+    from editorial_quality import assess, MIN_SCORE
     from batch import write_json
     from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
@@ -94,9 +94,9 @@ def draft_theme_story(studio, settings, topic, original_evidence):
             if quality["state"]=="unavailable":
                 raise RuntimeError("editorial_quality_unavailable: no valid quality assessment")
             if quality["state"]!="passed":
-                weak=", ".join(f"{k}={v}/10" for k,v in quality["scores"].items() if v<9)
+                weak=", ".join(f"{k}={v}/10" for k,v in quality["scores"].items() if v<MIN_SCORE)
                 raise RuntimeError("editorial_quality_rejected: "+weak+"; "+quality["revision"])
-            print("[EDITORIAL QUALITY] Excellent script passed every dimension before footage search",flush=True)
+            print("[EDITORIAL QUALITY] Script scored 10/10 on every editorial dimension before footage search",flush=True)
             break
         except (RuntimeError, ValueError, TypeError) as exc:
             if attempt == 2 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
