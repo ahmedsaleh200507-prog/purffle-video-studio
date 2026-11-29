@@ -275,7 +275,8 @@ def explosive_volcano_last_shot_prompts():
 def is_steel_ship_floating_topic(topic: str) -> bool:
     """Narrow scope: a flotation explainer, not shipwrecks or submarines."""
     terms = words(topic)
-    return (bool(terms & {"steel", "stahl", "stahlschiff"})
+    return ((bool(terms & {"steel", "stahl", "stahlschiff"}) or
+             bool(re.fullmatch(r"\s*(?:why do ships float|how do ships float|warum schwimmen schiffe|wie schwimmen schiffe)\s*[?!.]?\s*", str(topic).casefold())))
             and bool(terms & {"ship", "schiff", "stahlschiff"})
             and bool(terms & {"float", "floating", "floats", "schwimmen", "schwimmt"})
             and not terms & {"submarine", "wreck", "sink", "sinking", "capsize"})
