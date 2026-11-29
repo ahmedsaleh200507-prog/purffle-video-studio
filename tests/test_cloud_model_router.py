@@ -102,4 +102,13 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertIn(NVIDIA_MODEL,r.blocked)
 
+    def test_experimental_shortlist_excludes_repeated_weak_candidates(self):
+        from cloud_model_router import model_order
+        experimental=model_order({"PURFFLE_RELIABLE_MODEL_PROFILE":"1"})
+        self.assertNotIn(("gemini","gemini-4-hydrogen"),experimental)
+        self.assertNotIn(("groq","openai/gpt-oss-20b"),experimental)
+        self.assertIn(("gemini","gemini-3.6-flash"),experimental)
+        self.assertIn(("groq","openai/gpt-oss-120b"),experimental)
+        self.assertEqual(model_order({}),MODELS)
+
 if __name__=="__main__":unittest.main()

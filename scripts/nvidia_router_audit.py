@@ -44,7 +44,7 @@ def main():
                 row["attempts"].append(detail)
                 prompt=FACT+" Write in "+("German" if lang=="de" else "English")+". Answer: "+title+". Each scene must include a supported factual statement. Avoid invented examples. Preserve all qualifications, especially 'can' or 'may'; do not turn a possible benefit into a certainty. Use native everyday speech."
                 if attempt:
-                    prompt+=" Previous draft was rejected by the independent evidence gate. Write a genuinely revised draft, not a verbatim repeat. Previous draft: "+json.dumps(row["attempts"][0]["narration"],ensure_ascii=False)
+                    prompt+=" Previous draft was rejected by the independent evidence gate. Write a genuinely revised draft, not a verbatim repeat. Previous draft and source check: "+json.dumps({"narration":row["attempts"][0]["narration"],"checks":row["attempts"][0].get("scene_checks",[])},ensure_ascii=False)
                 with model_role("writer",prefer="nvidia") as author:
                     raw=llm.complete_json("Write two linked, concise, natural spoken scenes using only the supplied factual brief.",prompt,SCHEMA)
                 detail.update(writer_models=author["accepted"],narration=[s["narration"] for s in raw["scenes"]])
@@ -62,6 +62,11 @@ def main():
                             screen_narration(script,evidence,llm,path=review_path)
                         finally:
                             detail["fact_reviewer_models"]=reviewer["accepted"]
+                            if review_path.exists():
+                                diagnostic=json.loads(review_path.read_text())
+                                detail["review_state"]=diagnostic.get("state")
+                                detail["scene_checks"]=diagnostic.get("scene_checks",[])
+                                detail["review_error"]=diagnostic.get("error","")
                     if not reviewer["accepted"] or NVIDIA_MODEL in reviewer["accepted"]:
                         raise RuntimeError("independent_review_unverified")
                     detail["state"]="source_screened"

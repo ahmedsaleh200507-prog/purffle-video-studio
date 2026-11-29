@@ -13,3 +13,17 @@ needed for already confirmed NVIDIA; no paid fallback. Existing production
 workflows unchanged. Live router audit on two languages must pass before
 activation; multi-topic human editorial review still required.
 No voice, soundtrack, captions, editing or video production changes.
+
+## Four-topic evidence and cross-language review
+
+Run 46274217726: GPT-OSS 120B, Gemini Flash-Lite and NVIDIA Ultra each
+returned schema-valid output for 4/4 topics; Qwen 3.8 3/4; GPT-OSS 20B 3/4
+with unsupported additions, Lightning 2/4. OpenRouter Ultra is a duplicate
+model family, slower and produced unsupported dream claims; no admission.
+Hydrogen and Gemini 3.8 repeatedly unavailable; do not infer quality from
+transport. Experimental profile omits Hydrogen and GPT-OSS 20B; keeps
+3.6 Flash, which independently succeeded in model role audits. Baseline
+profile is unchanged. Live NVIDIA router audit failed German review twice;
+clarify original-language literal quotations, log scene-level decisions and
+feed rejected checks into one bounded rewrite. No relaxation of source or
+schema validation. Exact cause of earlier rejection not established.

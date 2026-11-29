@@ -897,6 +897,11 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "Every factual mechanism and scientific assertion still requires "
         "explicit support. Return JSON only. If supported, quote a short "
         "verbatim excerpt from the provided source (at least 20 characters). "
+        "Copy the quote in the source's original language, even when the narration "
+        "is German and the source is English. Never translate, summarize or "
+        "reconstruct the quote; copy a contiguous passage exactly. Explain the "
+        "verdict separately in reason. Assess cross-language factual meaning, "
+        "not whether the narration uses the same language as the reference. "
         "Do NOT fabricate citations or text. Reject unsupported claims. "
         "Reject even source-supported trivia if it does not help answer the original "
         "user question; a different sense of a word is not the same subject.")

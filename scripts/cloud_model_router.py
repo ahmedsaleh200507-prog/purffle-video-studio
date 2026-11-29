@@ -47,9 +47,10 @@ def model_order(env):
             ("gemini","gemini-3.1-flash-lite")]
     if env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")=="1":
         models.insert(1,("nvidia",NVIDIA_MODEL))
-    # Retain intermittently available models only after the working shortlist.
-    models.extend([("gemini","gemini-4-hydrogen"),("gemini","gemini-3.6-flash"),
-                   ("groq","openai/gpt-oss-20b")])
+    # Gemini 3.6 has a separately observed successful live response.
+    # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
+    # details in the shared test. Exclude both from the experimental profile.
+    models.append(("gemini","gemini-3.6-flash"))
     return tuple(models)
 
 def strict_role_active():
