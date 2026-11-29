@@ -679,8 +679,9 @@ def verified_documentary_kind(topic: str) -> str | None:
         return "lightning_thunder_delay"
     # Recognize only the ordinary bathroom-mirror explanation, not unrelated
     # uses of a mirror or unrelated fog/weather topics.
-    if (tokens & {"steel", "stahl", "stahlschiffe", "stahlschiff"}
-        and tokens & {"ship", "ships", "schiff", "schiffe", "stahlschiffe", "stahlschiff"}
+    if (tokens & {"ship", "ships", "schiff", "schiffe", "stahlschiffe", "stahlschiff"}
+        and (tokens & {"steel", "stahl", "stahlschiffe", "stahlschiff"} or
+             re.fullmatch(r"\s*(?:why do ships float|how do ships float|warum schwimmen schiffe|wie schwimmen schiffe)\s*[?!.]?\s*", raw))
         and tokens & {"float", "floats", "floating", "swim", "swims",
                       "schwimmt", "schwimmen", "schwimmt", "schwimmend"}
         and not tokens & {"submarine", "submarines", "u-boot", "u-boats",
