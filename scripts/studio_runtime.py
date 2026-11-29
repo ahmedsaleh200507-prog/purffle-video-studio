@@ -391,7 +391,8 @@ class StrictVisuals:
         from scene_relevance import search_queries
         from geography_policy import scene_requirement, scoped_queries, require_geography
         required_regions = scene_requirement(raw_plan,topic)
-        queries = scoped_queries(search_queries(data,director_contract),required_regions)
+        from topic_footage import specific_stock_queries
+        queries = scoped_queries(specific_stock_queries(topic, search_queries(data,director_contract)),required_regions)
         scene["required_regions"] = required_regions
         scene["search_queries"] = queries
         # A fair first round prevents the first provider exhausting all aliases
