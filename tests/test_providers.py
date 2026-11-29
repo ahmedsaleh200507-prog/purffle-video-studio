@@ -63,7 +63,7 @@ def test_attribution_required_for_by():
     assert not LicenseValidator.validate(info)
 
 
-@pytest.mark.parametrize("source", ["pixabay", "pexels", "europeana-video", "coverr-video"])
+@pytest.mark.parametrize("source", ["pixabay", "europeana-video", "coverr-video"])
 def test_missing_keys_do_not_call_api(source):
     reg = registry()
     assert reg.search(source, "street") == []
@@ -112,22 +112,28 @@ def test_pixabay_selects_real_4k_instead_of_medium(monkeypatch):
 
 
 def test_footage_search_inspects_more_candidates_per_single_api_call(monkeypatch):
-    """#86: do not stop at Pexels 15 / Pixabay 20 first often-offtopic hits."""
+    """#86: do not stop at Pixabay 20 first often-offtopic hits."""
     monkeypatch.setenv("PIXABAY_API_KEY", "test-secret")
-    monkeypatch.setenv("PEXELS_API_KEY", "test-secret")
     reg = registry({"hits": []})
     assert reg.search("pixabay", "volcano eruption") == []
     args = reg.client.get.call_args.kwargs
     assert args["params"]["per_page"] == 60
     assert reg.client.get.call_count == 1
 
-    reg.client.get.reset_mock()
-    reg.client.get.return_value = {"videos": []}
-    assert reg.search("pexels", "volcano eruption") == []
-    args = reg.client.get.call_args.kwargs
-    assert args["params"]["per_page"] == 50
-    assert reg.client.get.call_count == 1
-    assert args["params"]["size"] == "large"
+
+def test_removed_provider_cannot_search_or_pass_license_even_with_old_key(monkeypatch):
+    monkeypatch.setenv("PEXELS_API_KEY", "legacy-key")
+    reg = registry()
+    assert "pexels" not in reg.providers
+    assert "pexels" not in reg.enabled
+    assert all(row["provider"] != "pexels" for row in reg.health())
+    assert reg.search("pexels", "ocean") == []
+    reg.client.get.assert_not_called()
+    assert reg.events[-1]["status"] == "unsupported"
+    assert not LicenseValidator.validate({
+        "id": "PEXELS", "url": "https://www.pexels.com/license/",
+        "creator": "test", "source_page": "https://www.pexels.com/video/test/"
+    })
 
 
 def test_nasa_selects_orig_leaves_resolution_unknown():

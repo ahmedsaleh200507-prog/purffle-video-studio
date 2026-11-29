@@ -49,7 +49,7 @@ FFprobe, boyut/FPS/ses/süre, kaynak hareket/CLIP ve ilk saniyelerin kalite kont
 
 ## Secrets ve kaynak durumu
 
-`GROQ_API_KEY` / `GEMINI_API_KEY` mevcut ücretsiz kotalı senaryo servisleri içindir. Stok Secrets: `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `NPS_API_KEY`, `EUROPEANA_API_KEY`, `COVERR_API_KEY` (yoksa `COVER2`). Eksik/geçersiz/kotası dolmuş kaynak diğerlerini durdurmaz. Anahtar değerleri rapora yazılmaz.
+`GROQ_API_KEY` / `GEMINI_API_KEY` mevcut ücretsiz kotalı senaryo servisleri içindir. Stok Secrets: `PIXABAY_API_KEY`, `NPS_API_KEY`, `EUROPEANA_API_KEY`, `COVERR_API_KEY` (yoksa `COVER2`). Eksik/geçersiz/kotası dolmuş kaynak diğerlerini durdurmaz. Anahtar değerleri rapora yazılmaz.
 
 Wikimedia, NASA, Internet Archive, USGS ve Free Nature Stock anahtarsız adaptörlere sahiptir. Coverr resmi ücretsiz API adaptörü vardır; indirme sayımı PATCH isteği zorunludur. Vecteezy ücretsiz lisans/atıf koşulları nedeniyle kapalıdır. Shorts `PURFFLE_NO_ATTRIBUTION=1` ile atıf gerektiren varlıkları filtreler. Lisansın API'de listelenmesi tüm üçüncü kişi haklarını garanti etmez.
 

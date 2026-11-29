@@ -13,7 +13,6 @@ from portrait_layout import plan_portrait, validate_center_sample
 
 QUERIES = {
     "pixabay": ["ocean waves", "forest", "volcano"],
-    "pexels": ["ocean waves", "forest", "volcano"],
     "wikimedia-video": ["volcano eruption", "ocean waves", "forest"],
     "nasa-video": ["sun solar activity", "earth from space", "moon"],
     "archive-video": ["Yellowstone volcano", "volcano eruption", "ocean waves", "nature"],

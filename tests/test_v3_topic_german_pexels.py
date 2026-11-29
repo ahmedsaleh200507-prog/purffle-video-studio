@@ -1,4 +1,4 @@
-"""Offline V3 regression: new filmable topics, German science, current Pexels API."""
+"""Offline V3 regression: new filmable topics, German science."""
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -75,23 +75,10 @@ class Item:
         return (self.source, self.id)
 
 
-def test_pexels_search_uses_non_deprecated_v1_video_api_and_both_orientations(monkeypatch):
+def test_removed_provider_ignores_legacy_credentials(monkeypatch):
     monkeypatch.setenv("PEXELS_API_KEY", "dummy-test-key")
     client = Mock()
-    client.get.return_value = {"videos": [{
-        "id": 88, "url": "https://www.pexels.com/video/lava-88/",
-        "user": {"name": "Photographer"}, "duration": 12,
-        "video_files": [{
-            "link": "https://videos.pexels.com/lava.mp4",
-            "width": 3840, "height": 2160, "file_type": "video/mp4"
-        }]
-    }]}
     reg = ProviderRegistry(Item, client=client)
-    result = reg.search("pexels", "volcano lava")
-    assert len(result) == 1
-    assert result[0].extra["license"]["id"] == "PEXELS"
-    args, kwargs = client.get.call_args
-    assert args[0] == "https://api.pexels.com/v1/videos/search"
-    assert kwargs["params"]["query"] == "volcano lava"
-    assert "orientation" not in kwargs["params"]
-    assert kwargs["headers"] == {"Authorization": "dummy-test-key"}
+    assert reg.search("pexels", "volcano lava") == []
+    client.get.assert_not_called()
+    assert "pexels" not in reg.enabled
