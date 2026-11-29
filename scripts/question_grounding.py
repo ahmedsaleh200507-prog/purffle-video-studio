@@ -66,24 +66,24 @@ def wildlife_dossier(data, kind, language, count):
     if kind == "immortal_jellyfish":
         title = "Können Quallen ewig leben?" if de else "Can Jellyfish Live Forever?"
         lines = (
-            ["Eine winzige Quallenart kann ihren Lebenszyklus zurückdrehen.",
-             "Bei Stress kann die unsterbliche Qualle in ein früheres Entwicklungsstadium zurückkehren und erneut heranwachsen.",
-             "Unverwundbar ist sie nicht. Sie kann noch immer von Fressfeinden getötet werden."] if de else
-            ["Getting older is not always a one-way trip. One tiny jellyfish can reverse its life cycle.",
-             "Under stress, it can return to a polyp, then grow into a jellyfish again.",
-             "But there is a catch. It can still be eaten. Immortal does not mean invincible."])
+            ["Eine winzige Qualle kann ihr Leben quasi zurückspulen.",
+             "Bei Stress kann sie zu einer früheren Lebensform zurückkehren und wieder zur Qualle heranwachsen.",
+             "Aber wenn ein anderes Tier sie frisst, ist das Spiel vorbei."] if de else
+            ["What if you could grow young again? One tiny jellyfish can reverse its life cycle.",
+             "Under stress, it can go back to an early stage of life and grow into a jellyfish again.",
+             "Sounds like a superpower. But if another animal eats it, game over."])
         obj = "jellyfish"
         queries = ["jellyfish underwater close up", "Turritopsis dohrnii jellyfish", "jellyfish swimming underwater"]
         description = "The life cycle of Turritopsis dohrnii. Jellyfish footage may be illustrative; it does not identify the species or show the reversal."
     else:
         title = "Warum frieren Pinguine nicht?" if de else "Why Do Penguins Never Freeze?"
         lines = (
-            ["Kaiserpinguine überstehen sogar die eisige Kälte des antarktischen Winters.",
-             "Dichte Federn und eine Fettschicht halten die Körperwärme zurück.",
-             "Bei extremer Kälte rücken Kaiserpinguine eng zusammen und wechseln ihre Positionen, damit auch die äußeren Tiere sich aufwärmen können."] if de else
-            ["A penguin faces bitter cold. How does it keep its body warm?",
-             "Dense feathers and body fat slow heat loss. But emperor penguins have another trick.",
-             "They huddle together and take turns moving toward the warmer middle. The group helps them survive the cold."])
+            ["Kaiserpinguine haben einen Trick gegen die eisige Kälte.",
+             "Dicke Federn und Körperfett halten die Wärme im Körper.",
+             "Bei eisiger Kälte bilden sie eine Gruppe wie eine lebende Decke. Die Tiere wechseln ihre Plätze, damit auch die am Rand sich aufwärmen können."] if de else
+            ["How do emperor penguins survive bitter cold? They have a clever team trick.",
+             "Thick feathers and body fat help keep heat inside. When it gets really cold, they crowd together like a living blanket.",
+             "The penguins change places, giving those on the chilly outside a turn in the warmer middle."])
         obj = "penguin"
         queries = ["emperor penguins snow colony", "emperor penguin feathers close up", "emperor penguin huddle group snow"]
         description = "Cold adaptations of emperor penguins. Related penguin footage may illustrate the subject rather than a specific colony."
@@ -92,24 +92,25 @@ def wildlife_dossier(data, kind, language, count):
         queries = [queries[0], queries[2]]
     elif count == 4:
         if kind == "immortal_jellyfish":
-            lines = (["Eine winzige Quallenart kann ihren Lebenszyklus zurückdrehen.",
-                      "Bei Stress kann sie in ein früheres Entwicklungsstadium zurückkehren.",
-                      "Aus diesem Polypenstadium können sich wieder Quallen entwickeln.",
-                      "Unverwundbar ist sie nicht. Sie kann noch immer von Fressfeinden getötet werden."] if de else
-                     ["One tiny jellyfish can turn back its biological clock.",
-                      "Under stress, it can return to an earlier stage called a polyp.",
-                      "Then it can develop into a jellyfish all over again.",
-                      "But immortality has a catch. It can still be eaten by predators."])
+            lines = (["Eine winzige Qualle kann ihr Leben quasi zurückspulen.",
+                      "Bei Stress kann sie zu einer frühen Lebensform zurückkehren.",
+                      "Daraus kann wieder eine Qualle heranwachsen, als würde sie neu anfangen.",
+                      "Aber wenn ein anderes Tier sie frisst, ist das Spiel vorbei."] if de else
+                     ["What if growing old could be reversed? One tiny jellyfish can do it.",
+                      "Under stress, it can return to an early stage of life.",
+                      "Then it can grow into a jellyfish all over again.",
+                      "But if another animal eats it, game over. Immortal does not mean invincible."])
         else:
-            lines = (["Kaiserpinguine überstehen die eisige Kälte des antarktischen Winters.",
-                      "Dichte Federn isolieren den Körper gegen die Kälte.",
-                      "Eine Fettschicht hilft ebenfalls, Körperwärme zu bewahren.",
-                      "Bei extremer Kälte rücken Kaiserpinguine eng zusammen und wechseln ihre Positionen."] if de else
-                     ["Emperor penguins face a brutal winter. How do they stay warm?",
-                      "Their dense feathers help trap heat against the cold.",
-                      "Body fat slows heat loss too. But there is another trick.",
-                      "They huddle together and take turns moving toward the warmer middle."])
-        queries = [queries[0], queries[1], obj + " close up", queries[2]]
+            lines = (["Kaiserpinguine haben einen cleveren Trick gegen eisige Kälte.",
+                      "Dicke Federn und Körperfett halten die Wärme im Körper.",
+                      "Bei eisiger Kälte drängen sie sich zusammen wie eine lebende Decke.",
+                      "Sie wechseln ihre Plätze, damit auch die Pinguine am kalten Rand sich aufwärmen können."] if de else
+                     ["Emperor penguins have a clever trick for surviving bitter cold.",
+                      "Thick feathers and body fat help keep heat inside.",
+                      "When it gets really cold, they crowd together like a living blanket.",
+                      "They change places, so even the penguins on the chilly outside get a chance to warm up."])
+        queries = [queries[0], queries[1],
+                   "penguins huddling together" if obj == "penguin" else obj + " close up", queries[2]]
     elif count not in (None, 3):
         raise ValueError("wildlife dossier requires two to four scenes")
     return {**data, "title": title, "hook_text": title, "description": description,

@@ -499,9 +499,9 @@ def footage_prompt(palette) -> str:
         "question repeated from the title or 'Did you know?'. Start with an "
         "accurate observation, then build curiosity naturally. The second "
         "scene must deliver a substantive new fact, not empty suspense. "
-        "Each middle scene progresses the explanation with fresh information. "
+        "Each middle scene advances the central surprise, not a list of technical facts. "
         "The last scene clearly answers the topic and closes with a relevant "
-        "fact, not 'like/comment/subscribe'. The facts must match the official "
+        "fact, not 'like/comment/subscribe'. Use conversational everyday words. The facts must match the official "
         "sources or independently screened references; do not invent drama "
         "or state that illustrative footage is proof of an event.",
         "Every scene MUST remain scientifically truthful, without fake places, "
