@@ -68,3 +68,31 @@ def test_hybrid_only_compares_screened_drafts_and_keeps_winner_proof(tmp_path,mo
     assert result[1] is drafts[expected-1]
     assert json.loads(path.read_text())["draft"]==expected
     assert json.loads((tmp_path/"creative-director-report.json").read_text())["selected_draft_attempt"]==expected
+
+
+def test_complete_explanation_wins_over_flashier_incomplete_draft():
+    def review(*args):
+        return {"ratings":[
+            {"candidate":1, **{k:98 for k in EDITORIAL_PRIORITIES},
+             "necessary_explanatory_detail":35},
+            {"candidate":2, **{k:75 for k in EDITORIAL_PRIORITIES},
+             "necessary_explanatory_detail":90}]}
+    result=choose(SimpleNamespace(complete_json=review),"Why do ships float?","en",
+        [script("Huge ships float. Amazing!"),script("The hull displaces water, which pushes upwards.")])
+    assert result["candidates"][0]["weighted_score"] > result["candidates"][1]["weighted_score"]
+    assert result["selected"] == 2
+    assert result["selection_policy"] == "complete_answer_first_then_weighted_creativity"
+
+
+def test_single_scene_fallback_retains_complete_story_context(monkeypatch):
+    import science_sources
+    prompts=[]
+    def review(llm,system,prompt,schema):
+        prompts.append(prompt)
+        return {"supported":True,"source_id":"1","quote":"source excerpt","reason":"supported"}
+    monkeypatch.setattr(science_sources,"_strict_science_review_json",review)
+    scenes=script("First factual clue.","Final causal explanation.").scenes
+    rows=science_sources._review_scenes_individually(None,"Review","Sources",scenes,["1"])
+    assert len(rows)==2
+    assert all("First factual clue." in p and "Final causal explanation." in p for p in prompts)
+    assert "COMPLETE STORY resolves the original question" in prompts[-1]
