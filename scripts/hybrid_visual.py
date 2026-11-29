@@ -90,6 +90,9 @@ def seed_plans(topic):
     elif k=="dream_forgetting":
         subjects=[("person","person sleeping"),("person","person waking up"),
                   ("person","sleeping person close up"),("person","person in bed")]
+    elif k=="cat_staring":
+        subjects=[("cat","domestic cat staring close up"),("cat","pet cat looking around"),
+                  ("cat","domestic cat ears moving"),("cat","house cat indoors")]
     elif t & {"cat","crow","raven","penguin","jellyfish","shark","octopus","dog"}:
         obj=next(w for w in ("cat","crow","raven","penguin","jellyfish","shark","octopus","dog") if w in t)
         subjects=[(obj,obj+" close up"),(obj,obj),(obj,obj+" moving"),

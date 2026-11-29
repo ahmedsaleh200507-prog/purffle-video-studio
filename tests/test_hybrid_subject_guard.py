@@ -1,0 +1,78 @@
+"""Offline regression for targeted subject guards; no inference accuracy claim."""
+from types import SimpleNamespace
+from unittest.mock import patch
+import pytest
+from hybrid_subject_guard import profile_for, caption_state, contrast_review, review_candidate
+from hybrid_visual import use_hybrid, seed_plans
+from science_sources import Evidence, source_fact_cards, evidence_prompt
+
+CAT=profile_for("Why Do Cats Stare at Nothing?")
+SLEEP=profile_for("Warum vergessen wir unsere Träume?")
+SPEC=SimpleNamespace(object="cat",visual_search_query="pet cat")
+
+@pytest.mark.parametrize("profile,text,state",[
+    (CAT,"A tiger lying in a forest.","contradicted"),
+    (CAT,"A lion in the grass.","contradicted"),
+    (CAT,"A white cat standing on a piano.","corroborated"),
+    (CAT,"A cat and a tiger.","uncertain"),
+    (CAT,"Not a tiger, a domestic cat.","uncertain"),
+    (SLEEP,"A man using gym equipment.","contradicted"),
+    (SLEEP,"A newborn baby sleeping in a stroller.","corroborated"),
+    (SLEEP,"A woman in a bed.","corroborated"),
+    (SLEEP,"A person.","uncertain")])
+def test_caption_conflicts(profile,text,state):
+    assert caption_state(profile,text)==state
+
+def test_profiles_are_narrow_and_bilingual():
+    assert profile_for("Warum starren Katzen ins Leere?")==CAT
+    assert profile_for("Why Do We Forget Our Dreams?")==SLEEP
+    assert profile_for("How do lions hunt?") is None
+    assert all("cat" in p["visual_search_query"] for p in seed_plans("Why Do Cats Stare at Nothing?"))
+    assert any("domestic cat" in p["visual_search_query"] for p in seed_plans("Why Do Cats Stare at Nothing?"))
+
+def test_multi_frame_contrast_rejects_majority_wrong_not_single_frame():
+    wrong=[.22,.21,.31,.20,.20]
+    good=[.32,.29,.20,.21,.21]
+    assert contrast_review(CAT,[1,2,3],lambda f,c:[wrong,wrong,good])["state"]=="contradicted"
+    assert contrast_review(CAT,[1,2,3],lambda f,c:[good,good,wrong])["state"]=="corroborated"
+    near=[.24,.23,.24,.23,.20]
+    assert contrast_review(CAT,[1,2,3],lambda f,c:[near]*3)["state"]=="uncertain"
+
+def test_bad_scores_fail_closed():
+    with pytest.raises(ValueError):
+        contrast_review(CAT,[1,2,3],lambda f,c:[[float("nan")]*5]*3)
+    with pytest.raises(ValueError):
+        contrast_review(CAT,[1],lambda f,c:[])
+
+def test_two_caption_models_can_reject_clips_before_pool():
+    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29,.2,.2,.2]]*3)
+    review={"models":{"florence":{"state":"observed","caption":"A tiger."},
+                      "qwen":{"state":"observed","caption":"A tiger in a forest."}}}
+    with patch("visual_language_review.observe",return_value=review):
+        result,_=review_candidate(CAT,[1,2,3],matcher,SPEC)
+    assert result["reason"]=="two_caption_models_explicit_conflict"
+
+def test_missing_or_single_caption_is_not_a_new_hard_failure():
+    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29,.2,.2,.2]]*3)
+    for review in ({"state":"disabled"},{"models":{"florence":{"state":"observed","caption":"A tiger."}}}):
+        with patch("visual_language_review.observe",return_value=review):
+            result,_=review_candidate(CAT,[1,2,3],matcher,SPEC)
+        assert result["state"]=="corroborated"
+
+def test_selective_qwen_saves_call_only_after_corroboration():
+    import visual_language_review as review
+    with use_hybrid(), patch.dict("os.environ",{"PURFFLE_VLM_SHADOW":"1"}), patch.object(review,"_COUNTS",{"florence":0,"qwen":0}), patch.object(review,"_FAILED",set()), patch.object(review,"_infer",return_value="A domestic cat.") as infer:
+        output=review.observe([1,2,3],"cat","cat",positive_caption=lambda text:caption_state(CAT,text)=="corroborated")
+        assert output["models"]["qwen"]["state"]=="not_needed_corroborated"
+        assert infer.call_count==1
+
+def test_editorial_cards_keep_actual_answer_even_without_title_overlap():
+    excerpt="Ever wake up with a dream? Storing and retrieving memories matters. Sleep affects recall."
+    e=Evidence("Warum vergessen wir unsere Träume?",({"id":"editorial-1","title":"Prior brief","url":"https://example.org","excerpt":excerpt},),"model_screened_editorial_dossier")
+    assert source_fact_cards(e)==["[editorial-1] Storing and retrieving memories matters."]
+    assert "A question-only hook cannot pass" in evidence_prompt(e)
+
+def test_guard_is_before_candidate_pool():
+    from pathlib import Path
+    source=Path("scripts/studio_runtime.py").read_text()
+    assert source.index('match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(')<source.index("pool.add(")
