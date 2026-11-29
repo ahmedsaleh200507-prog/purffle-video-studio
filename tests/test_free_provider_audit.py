@@ -42,3 +42,28 @@ def test_local_schema_validation():
 
 def test_image_price_must_be_explicit():
     assert not free_catalog([{"id":MODEL,"pricing":{"prompt":"0","completion":"0"}}],MODEL,vision=True)
+
+
+def test_lightning_reasoning_budget_and_single_truncation_retry():
+    from free_provider_audit import request,TEXT_SCHEMA,text_case
+    calls=[]
+    def send(url,**kw):
+        calls.append(dict(kw["json"]))
+        finish="length" if len(calls)==1 else "stop"
+        value={"en":["one","two"],"de":["eins","zwei"]}
+        return SimpleNamespace(status_code=200,json=lambda:{"choices":[{"finish_reason":finish,"message":{"content":json.dumps(value)}}]})
+    request("nvidia","nvidia/nemotron-3.5-lightning-30b-a3b",text_case(),TEXT_SCHEMA,
+            env={"NVIDIA_API_KEY":"test","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"},post=send)
+    assert len(calls)==2
+    assert calls[0]["reasoning_budget"]==384
+    assert calls[0]["max_tokens"]==1600
+    assert calls[1]["max_tokens"]==3200
+
+def test_rate_limit_is_not_retried():
+    calls=[]
+    def send(*a,**kw):
+        calls.append(kw)
+        return SimpleNamespace(status_code=429)
+    with pytest.raises(RuntimeError,match="http_429"):
+        request("openrouter",MODEL,text_case(),TEXT_SCHEMA,env=ENV,rows=ROWS,post=send)
+    assert len(calls)==1

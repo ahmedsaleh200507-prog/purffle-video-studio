@@ -45,3 +45,7 @@ No new provider automatically enters cloud_model_router.
 ## NVIDIA key refresh
 
 Initial run 46269919217 returned HTTP 410 for Nemotron 3 Super and NVIDIA-hosted Gemma 4, while Nemotron 3 Ultra returned structurally valid bilingual JSON. Removed these two retired test IDs from the NVIDIA text allowlist; added the Nemotron 3.5 Lightning endpoint visibly listed in the user's Build catalogue. PR rerun is NVIDIA-only; manual dispatch can select any provider. Free prototype confirmation remains mandatory. New API key validity and model endpoint support must be demonstrated by the next live run. Vision upload still requires separate fixture approval.
+
+## All-provider retest
+
+NVIDIA Lightning now uses its documented reasoning_budget parameter (384) and max_tokens 1600. An explicit length finish permits exactly one retry with a bounded larger token budget; HTTP 429 or other HTTP errors do not retry. All-provider PR diagnostic restored. No new provider automatically admitted. External visual transmission still requires repository owner fixture approval, unchanged.

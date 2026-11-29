@@ -98,6 +98,9 @@ def request(provider,model,messages,schema,*,env=None,post=None,rows=None,image=
              "response_format":{"type":"json_object"}}
     if provider=="groq":
         payload["reasoning_effort"]="low"
+    if provider=="nvidia" and model=="nvidia/nemotron-3.5-lightning-30b-a3b":
+        # NVIDIA documents a separate internal reasoning budget.
+        payload.update(reasoning_budget=384,max_tokens=1600)
     if provider=="openrouter":
         payload["provider"]={"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0,"image":0,"request":0}}
     native=provider=="cloudflare" and image is not None
@@ -109,28 +112,37 @@ def request(provider,model,messages,schema,*,env=None,post=None,rows=None,image=
             # Native vision endpoint accepts a prompt plus image bytes.
             payload={"prompt":messages[-1]["content"][-1]["text"],"image":list(base64.b64decode(data_uri(image).split(",",1)[1])),
                      "max_tokens":250}
-    try:
-        response=sender(url,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
-                        json=payload,timeout=(10,75),allow_redirects=False)
-    except (requests.RequestException,OSError,TimeoutError):
-        raise AuditError("network_unavailable") from None
-    if response.status_code!=200:
-        raise AuditError("http_"+str(response.status_code))
-    try:
-        body=response.json()
-        if native:
-            content=body["result"]["response"]
-        else:
-            choice=body["choices"][0]
-            if choice.get("finish_reason")!="stop":
-                raise AuditError("incomplete_response")
-            content=choice["message"]["content"]
-        parsed=validate_json(content,schema)
-        return parsed
-    except AuditError:
-        raise
-    except Exception:
-        raise AuditError("invalid_json_or_schema") from None
+    # One bounded retry only for explicit output truncation, not rate limits,
+    # auth, network failures, or unsupported/retired endpoints.
+    for attempt in range(2):
+        try:
+            response=sender(url,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
+                            json=payload,timeout=(10,75),allow_redirects=False)
+        except (requests.RequestException,OSError,TimeoutError):
+            raise AuditError("network_unavailable") from None
+        if response.status_code!=200:
+            raise AuditError("http_"+str(response.status_code))
+        try:
+            body=response.json()
+            if native:
+                content=body["result"]["response"]
+            else:
+                choice=body["choices"][0]
+                finish=choice.get("finish_reason")
+                if finish=="length" and attempt==0:
+                    payload={**payload,"max_tokens":min(3200,payload["max_tokens"]*2)}
+                    print("[AUDIT RETRY]",provider,model,"output_length",flush=True)
+                    continue
+                if finish!="stop":
+                    safe_reason=finish if finish in ("length","content_filter","tool_calls","error") else "unknown"
+                    raise AuditError("incomplete_response_"+safe_reason)
+                content=choice["message"]["content"]
+            return validate_json(content,schema)
+        except AuditError:
+            raise
+        except Exception:
+            raise AuditError("invalid_json_or_schema") from None
+    raise AuditError("incomplete_response_length")
 
 def text_case():
     # Same bounded factual brief for all providers; not a live source quotation.

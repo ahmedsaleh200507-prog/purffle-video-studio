@@ -70,7 +70,7 @@ jobs:
           fi
       - run: python scripts/free_provider_audit.py --mode ${{ matrix.mode }} --provider "$AUDIT_PROVIDER"
         env:
-          AUDIT_PROVIDER: ${{ github.event_name == 'pull_request' && 'nvidia' || inputs.provider || 'all' }}
+          AUDIT_PROVIDER: ${{ inputs.provider || 'all' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
