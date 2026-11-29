@@ -38,30 +38,61 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
         palette=prepare_verified_palette(topic,settings,studio.llm,
             min_scenes=2,max_scenes=2 if compact else 3,clip_seconds=7.5,
             shot_budget_seconds=95)
+        from creative_director import enabled as compare_enabled, choose
+        from batch import write_json
+        from production_checkpoint import read
+        compare=compare_enabled()
+        accepted=[]
         feedback=""
         for attempt in range(2):
+            screenplay=None
+            review_path=(report.with_name(report.stem+f"-creative-{attempt+1}"+report.suffix)
+                         if compare else report)
             try:
                 with use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
                     screenplay,pick,writer=studio.draft(topic,style="facts")
                 validate_unsourced_quantities(screenplay,topic)
                 audit_storyboard(topic,screenplay,settings.language)
                 validate_narration_timing(palette,screenplay,settings.language)
-                screen_narration(screenplay,evidence,studio.llm,path=report)
+                screen_narration(screenplay,evidence,studio.llm,path=review_path)
                 print("[HYBRID STUDIO] Fresh script on independently screened real footage",flush=True)
-                return palette,screenplay,pick,writer,evidence
+                if not compare:
+                    return palette,screenplay,pick,writer,evidence
+                accepted.append((screenplay,pick,writer,review_path,attempt+1))
+                feedback=("Create a genuinely different compact hook and story angle "
+                          "using the same verified footage and supported facts. "
+                          "Do not introduce new factual claims or lengthen the script.")
             except (RuntimeError,ValueError,TypeError) as exc:
+                if compare:
+                    # Preserve the last rejected evidence when no draft passes.
+                    failed=read(review_path)
+                    if failed is not None and not accepted:
+                        write_json(report,failed)
+                if accepted:
+                    break
                 if str(exc).startswith("science_review_unavailable:"):
                     raise
-                # Retrying an accuracy/timing failure should not turn the
-                # rewrite into a dry source summary or force a new shot.
                 feedback=("Repair only the unsupported or overlong part. Keep the strongest truthful "
                           "hook, natural spoken rhythm and satisfying answer. Write a compact connected "
                           "story from the selected footage and factual brief. "+str(exc)[:160])
-                if "unsupported narration scene" in str(exc) and "screenplay" in locals():
-                    # Put the concrete rejected/approved facts first so the
-                    # bounded feedback context cannot truncate the important part.
-                    repair = rejected_claim_feedback(report,screenplay)
+                if "unsupported narration scene" in str(exc) and screenplay is not None:
+                    repair = rejected_claim_feedback(review_path,screenplay)
                     feedback = (repair + " " + feedback).strip() if repair else feedback
                 if attempt==1:
                     raise
+        if accepted:
+            comparison=choose(studio.llm,topic,settings.language,[row[0] for row in accepted])
+            winner=accepted[comparison["selected"]-1]
+            for row,record in zip(comparison["candidates"],accepted):
+                row["draft_attempt"]=record[4]
+            comparison["selected_draft_attempt"]=winner[4]
+            # The canonical science report must describe the selected script,
+            # not whichever draft happened to run last.
+            proof=read(winner[3])
+            if proof is None:
+                raise RuntimeError("creative_comparison_missing_winner_science_report")
+            write_json(report,proof)
+            write_json(report.with_name("creative-director-report.json"),comparison)
+            screenplay,pick,writer=winner[:3]
+            return palette,screenplay,pick,writer,evidence
     raise RuntimeError("hybrid_visual_first_script_unavailable")
