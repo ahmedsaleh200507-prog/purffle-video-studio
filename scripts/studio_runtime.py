@@ -343,7 +343,7 @@ class StrictVisuals:
                 data["action"] = "swimming" if subject.lower() in ("dolphin", "whale", "shark", "turtle") else "moving"
                 data["visual_search_query"] = (subject + " " + data["action"])[:120]
                 print(f"[STOCK-FIRST] scene={idx+1} abstract query simplified to {data['visual_search_query']!r}", flush=True)
-        from hybrid_visual import active as hybrid_active, synthetic_metadata, rank_candidate
+        from hybrid_visual import active as hybrid_active, synthetic_metadata, rank_candidate, CandidatePool
         relaxed = hybrid_active() and director_contract is None
         spec = SceneSpec.from_dict(data)
         scene = {"index": idx + 1, "plan": data, "required_seconds": need,
@@ -455,10 +455,16 @@ class StrictVisuals:
                   f"license={license_info.get('id')}", flush=True)
             return item
 
+        pool = CandidatePool()
+        protected_hashes = set()
+        protected_paths = set()
+        pooled_keys = set()
+        pooled_urls = set()
         for source, candidates, orientation_phase, phase_deadline in batches:
+            if relaxed and pool.should_stop(time.monotonic()):
+                break
             print(f"[SOURCE CHECK] {source}: {len(candidates)} candidates scene={idx+1} phase={orientation_phase}", flush=True)
             ranked = []
-            eligible = []
             for item in candidates:
                 rejection_key = (spec.object, spec.action,
                                  json.dumps(director_contract, sort_keys=True), item.key)
@@ -466,6 +472,8 @@ class StrictVisuals:
                     continue
                 parts = urlsplit(item.url)
                 url_key = parts.netloc.lower() + parts.path
+                if relaxed and (item.key in pooled_keys or url_key in pooled_urls):
+                    continue
                 technical_reason = self._technical_rejections.get(item.key) or self._technical_rejections.get(url_key)
                 if technical_reason:
                     scene['rejections'].append({'source': source, 'id': item.id,
@@ -605,6 +613,8 @@ class StrictVisuals:
             # candidates must still pass actual video and crop inference.
             subject_only_attempts = 0
             for score, item, url_key in ranked[:max_candidates]:
+                if relaxed and pool.should_stop(time.monotonic()):
+                    break
                 if item.extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check":
                     if subject_only_attempts >= 2:
                         continue
@@ -648,7 +658,7 @@ class StrictVisuals:
                         deferred.append((source,item))
                         continue
                     digest = self.downloader.digest(path)
-                    if digest in self.used_hashes:
+                    if digest in self.used_hashes or (relaxed and digest in protected_hashes):
                         raise ValueError("duplicate content hash")
                     # Source durations are measured by FFprobe. A 10.060s
                     # genuine clip covers a 10.000s narration scene; the old
@@ -932,14 +942,15 @@ class StrictVisuals:
                         match["editorial_rank"] = rank_candidate(match, quality, impact, score)
                         if not (license_info.get("attribution") or item.credit):
                             raise ValueError("Missing license provenance/attribution")
-                        eligible.append((match["editorial_rank"]["score"],
-                                         (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)))
-                        # Compare up to two fully screened clips per provider
-                        # batch. Do not reject an already good clip if a second
-                        # candidate or optional model is unavailable.
-                        if len(eligible) >= 2:
-                            break
-                        continue
+                        payload = (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
+                        pool.add(match["editorial_rank"]["score"], payload, time.monotonic())
+                        protected_hashes.update((digest, actual_digest))
+                        protected_paths.add(Path(path).resolve())
+                        pooled_keys.add(item.key)
+                        pooled_urls.add(url_key)
+                        # Give the next provider/query batch a chance; the
+                        # first good clip stays safe in this bounded pool.
+                        break
                     return commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                 except Exception as exc:
                     self._rejected_candidates.add((spec.object, spec.action,
@@ -947,7 +958,8 @@ class StrictVisuals:
                     # A rejected 4K file must not accumulate until it fills the CI disk.
                     # Preserve anything referenced by accepted footage, including a
                     # duplicate hash reached through another URL.
-                    if path is not None and digest is not None and digest not in self.used_hashes:
+                    if (path is not None and digest is not None and digest not in self.used_hashes
+                            and digest not in protected_hashes and Path(path).resolve() not in protected_paths):
                         try:
                             Path(path).unlink(missing_ok=True)
                             Path(path).with_suffix(".json").unlink(missing_ok=True)
@@ -957,12 +969,23 @@ class StrictVisuals:
                     scene["rejections"].append({"source": source, "id": item.id,
                                                 "reason": reason, "stage": "download_quality_or_visual"})
                     print(f"[REJECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} reason={reason}", flush=True)
-            if eligible:
-                eligible.sort(key=lambda entry: entry[0], reverse=True)
-                scene["editorial_candidates"] = [{"score": entry[0], "id": entry[1][0].id}
-                                                for entry in eligible]
-                return commit_candidate(*eligible[0][1])
+            if relaxed and pool.should_stop(time.monotonic()):
+                break
             self._save()
+        if relaxed and pool.best() is not None:
+            winner = pool.best()
+            scene["editorial_candidates"] = [
+                {"score": score, "id": payload[0].id, "source": payload[11]}
+                for score, payload in sorted(pool.rows, key=lambda row: row[0], reverse=True)]
+            scene["editorial_selection"] = {
+                "policy": "bounded_cross_source_comparison",
+                "candidate_count": len(pool.rows),
+                "distinct_sources": len({payload[11] for _, payload in pool.rows}),
+                "winner_score": winner[0],
+                "max_extra_comparison_seconds": pool.extra_seconds,
+                "max_verified_candidates": pool.cap,
+            }
+            return commit_candidate(*winner[1])
         scene["status"] = "failed"
         self.report["state"] = "failed"
         self.report["error"] = f"No verified real video for scene {idx+1}"

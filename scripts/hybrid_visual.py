@@ -93,3 +93,29 @@ def seed_plans(topic):
     return [dict(main_character="",object=obj,action="ambient",location="",time="",
                  visual_search_query=query) for obj,query in subjects
             if related_to_topic(topic,obj,query)]
+
+
+class CandidatePool:
+    """Compare a few already verified clips across batches, not entire archives.
+
+    A valid clip remains available even if later searches fail. Time and
+    candidate caps control EXTRA comparison only, not the first successful
+    search. They are preferences, never new eligibility gates.
+    """
+    def __init__(self, *, cap=3, extra_seconds=18.0):
+        self.cap=cap
+        self.extra_seconds=extra_seconds
+        self.rows=[]
+        self.first_at=None
+
+    def add(self, score, payload, now):
+        if self.first_at is None:
+            self.first_at=now
+        self.rows.append((score,payload))
+
+    def should_stop(self, now):
+        return (len(self.rows)>=self.cap or
+                (self.first_at is not None and now-self.first_at>=self.extra_seconds))
+
+    def best(self):
+        return max(self.rows,key=lambda row:row[0]) if self.rows else None
