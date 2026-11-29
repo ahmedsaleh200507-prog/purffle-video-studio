@@ -1,0 +1,95 @@
+"""Script-first, topic-level real footage planning; no automatic topic selection."""
+from contextvars import ContextVar
+from contextlib import contextmanager
+import os
+import re
+
+_ACTIVE = ContextVar("theme_script_first", default=False)
+
+def active():
+    return _ACTIVE.get()
+
+@contextmanager
+def use_theme():
+    token = _ACTIVE.set(True)
+    try:
+        yield
+    finally:
+        _ACTIVE.reset(token)
+
+def enabled():
+    return os.getenv("PURFFLE_THEME_SCRIPT_FIRST", "1") == "1"
+
+def theme_candidates(topic, scene, common, index):
+    """A visual hint is optional, never a demand to film the spoken mechanism."""
+    from topic_footage import related_to_topic, is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic
+    from hybrid_visual import synthetic_metadata
+    from studio_runtime import SCENE_FIELDS
+    # For visible qualifiers, preserve the audited specific query vocabulary.
+    specific = is_black_sand_topic(topic) or is_glowing_ocean_topic(topic) or is_lava_ocean_topic(topic)
+    hints = []
+    if not specific:
+        obj = str(getattr(scene, "object", "") or "").strip()
+        query = str(getattr(scene, "visual_search_query", "") or "").strip()
+        if (obj and query and related_to_topic(topic, obj, query)
+                and not synthetic_metadata(obj + " " + query)
+                and not re.search(r"\b(?:microscopic|molecules?|photons?|neurons?|diagram|reenactment|simulation)\b", query, re.I)):
+            hints.append(dict(main_character="",object=obj,action="ambient",location="",time="",visual_search_query=query))
+    ordered = common[index % len(common):] + common[:index % len(common)] if common else []
+    # Topic-grounded deterministic queries are the primary fallback, not literal narration.
+    seen=set()
+    result=[]
+    for row in hints + ordered:
+        query=row["visual_search_query"].casefold()
+        if query in seen:
+            continue
+        seen.add(query)
+        result.append({**{k:str(row.get(k,"") or "") for k in SCENE_FIELDS},
+                       "action":"ambient"})
+    return result[:4]
+
+def estimate_story_seconds(screenplay, language):
+    from media_first import scene_footage_seconds
+    return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
+
+def draft_theme_story(studio, settings, topic, original_evidence):
+    from hybrid_studio import editorial_evidence
+    from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback
+    from science_fact_guard import validate_unsourced_quantities
+    from retention_storyboard import audit_storyboard
+    from cloud_model_router import model_role
+    from visual_director import use_story_scene_target
+    from media_first import prepare_verified_palette, validate_narration_timing
+    from hybrid_visual import use_hybrid
+    from short_recovery import save_reviewed_script
+    evidence = editorial_evidence(topic, settings.language, original_evidence)
+    report = os.environ.get("SCIENCE_REPORT", "science-report.json")
+    feedback = ""
+    for attempt in range(3):
+        screenplay = None
+        try:
+            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer"):
+                screenplay, pick, writer = studio.draft(topic, style="facts")
+            validate_unsourced_quantities(screenplay, topic)
+            audit_storyboard(topic, screenplay, settings.language)
+            if estimate_story_seconds(screenplay, settings.language) >= 59:
+                raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
+            with model_role("fact_reviewer"):
+                screen_narration(screenplay, evidence, studio.llm, path=report)
+            break
+        except (RuntimeError, ValueError, TypeError) as exc:
+            if attempt == 2 or str(exc).startswith("science_review_unavailable:"):
+                raise
+            repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
+            feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
+    save_reviewed_script(screenplay, settings.language, topic)
+    print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
+    # Keep the approved speech exactly as written. Search broad topic-related
+    # real shots in narrative-block order, for their own required duration.
+    count = len(screenplay.scenes)
+    with use_theme(), use_hybrid():
+        palette = prepare_verified_palette(topic, settings, studio.llm, storyboard=screenplay,
+            min_scenes=count, max_scenes=count, theme_storyboard=True,
+            shot_budget_seconds=130, stop_on_missing=True)
+    validate_narration_timing(palette, screenplay, settings.language)
+    return palette, screenplay, pick, writer, evidence

@@ -7,6 +7,18 @@ import re
 import math
 
 PROFILES = {
+    'octopus': {
+        'positive': ('A real octopus underwater with eight flexible arms and suckers.', 'A real octopus crawling over the ocean floor.'),
+        'negative': ('A fish with fins and scales.', 'A cuttlefish with an elongated body and lateral fins.', 'A squid swimming with long tentacles and fins.'),
+        'caption_positive': r'\b(?:octopus|octopuses)\b',
+        'caption_negative': r'\b(?:fish|cuttlefish|squid)\b',
+    },
+    'geyser': {
+        'positive': ('A natural geothermal geyser shooting hot water and steam from the ground.', 'A steaming natural geyser pool at a geothermal site.'),
+        'negative': ('Rain droplets on a window or glass.', 'A waterfall or ordinary river.', 'A manmade fountain or sprinkler.'),
+        'caption_positive': r'\b(?:geyser|geothermal vent|geothermal pool)\b',
+        'caption_negative': r'\b(?:rain|window|glass|waterfall|sprinkler|manmade fountain)\b',
+    },
     "mirror_condensation": {
         "positive": ("A real fogged bathroom mirror covered in condensation droplets.",
                      "A real bathroom mirror with visible steam or a hand wiping condensation."),
@@ -48,7 +60,12 @@ PROFILES = {
 
 def profile_for(topic):
     from curiosity_reference_dossiers import exact_kind
-    from topic_footage import is_black_sand_topic
+    from topic_footage import is_black_sand_topic, words
+    terms = words(topic)
+    if terms & {'octopus','oktopus','oktopusse','krake','kraken'}:
+        return PROFILES['octopus']
+    if terms & {'geyser','geysir','geysire'}:
+        return PROFILES['geyser']
     if is_black_sand_topic(topic):
         return PROFILES["black_sand"]
     from fact_checked_topics import verified_documentary_kind

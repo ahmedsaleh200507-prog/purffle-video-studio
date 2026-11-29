@@ -928,7 +928,10 @@ class StrictVisuals:
                             from curiosity_reference_dossiers import exact_kind
                             from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
+                            from hybrid_subject_guard import PROFILES
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser'))
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
+                                    (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
                                     ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
@@ -1426,7 +1429,8 @@ def install():
         requested_scene_count = (
             len(palette.plans) if palette else story_scene_target())
         from hybrid_visual import active as hybrid_active
-        if not (palette and hybrid_active()):
+        from theme_story import active as theme_active
+        if not (palette and hybrid_active()) and not theme_active():
             data = ground_lightning_explainer(
                 data, subject, language,
                 scene_count=requested_scene_count)
@@ -1545,6 +1549,16 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
 """
         from retention_storyboard import curiosity_writer_brief
         user += "\n\n" + curiosity_writer_brief()
+        from theme_story import active as theme_active
+        if theme_active():
+            user += ('\n\nSCRIPT FIRST — OVERRIDES stock-first and literal sentence-to-shot instructions above. '
+                     'The user supplied the topic: never choose or change it. Write the complete source-supported '
+                     'spoken story FIRST. Use 2–6 natural narrative blocks, not one scene per sentence; '
+                     'each block may contain multiple sentences. Do not tailor facts or length to imagined footage. '
+                     'The story should genuinely surprise and satisfy the viewer in natural English or German. '
+                     'Provide the required visual fields only as broad, topic-relevant real camera B-roll hints. '
+                     'The search will happen AFTER factual approval. Ordinary related subjects suffice for invisible mechanisms. '
+                     'No fixed word count or runtime; final video including end padding must stay below 60 seconds.')
         from visual_director import story_scene_target
         target_scenes = story_scene_target()
         if target_scenes is not None:

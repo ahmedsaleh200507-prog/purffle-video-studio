@@ -169,7 +169,14 @@ def main():
                 raise
 
             from hybrid_visual import enabled as hybrid_enabled
-            if hybrid_enabled(os.environ['VIDEO_TOPIC']):
+            from theme_story import enabled as theme_enabled, draft_theme_story
+            if theme_enabled():
+                stage = 'theme_script_first'
+                palette, screenplay, pick, writer, evidence = draft_theme_story(
+                    studio, s, os.environ['VIDEO_TOPIC'], evidence)
+                from retention_storyboard import audit_storyboard
+                script_scene_count = len(screenplay.scenes)
+            elif hybrid_enabled(os.environ['VIDEO_TOPIC']):
                 stage = 'hybrid_visual_first'
                 from hybrid_studio import draft_from_verified_footage
                 palette, screenplay, pick, writer, evidence = draft_from_verified_footage(

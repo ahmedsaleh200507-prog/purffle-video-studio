@@ -645,6 +645,10 @@ def _validate_model_scene_checks(checks, scenes, bundle):
         source = source_by_id.get(item.get("source_id"))
         quote = str(item.get("quote") or "").strip()
         supported = item.get("supported") is True
+        # A positive verdict cannot override its own explicit unsupported-claim explanation.
+        reason = str(item.get('reason') or '').casefold()
+        if re.search(r'\b(?:not (?:explicitly |directly |fully )?(?:supported|stated|mentioned|established|verified|found)|unsupported claim|not in (?:the |any )?(?:source|excerpt|reference)|contradicts the source|nicht (?:belegt|gestützt|erwähnt)|unbelegt)\b', reason):
+            supported = False
         anchored = (
             source is not None and 20 <= len(quote) <= 300
             and _normalize_quote(quote) in _normalize_quote(source.get("excerpt", "")))
