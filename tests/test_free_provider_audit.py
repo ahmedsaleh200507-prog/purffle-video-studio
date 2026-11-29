@@ -67,3 +67,26 @@ def test_rate_limit_is_not_retried():
     with pytest.raises(RuntimeError,match="http_429"):
         request("openrouter",MODEL,text_case(),TEXT_SCHEMA,env=ENV,rows=ROWS,post=send)
     assert len(calls)==1
+
+
+@pytest.mark.parametrize("topic",["cats","crows","dreams","blackholes"])
+def test_shared_dossier_fixture(topic):
+    from free_provider_audit import TOPICS
+    messages=text_case(topic)
+    assert all(title in messages[-1]["content"] for title in TOPICS[topic])
+    assert "existing reviewed factual briefs" in messages[-1]["content"]
+
+def test_structural_rejection_is_not_transport_failure():
+    from free_provider_audit import shortlist_state
+    rows=[{"topic":t,"state":"received_valid_json","structural_screen_passed":False}
+          for t in ("cats","crows")]
+    assert shortlist_state(rows,("cats","crows"))=="repeated_structure_failure"
+    rows[1]["state"]="http_503"
+    assert shortlist_state(rows,("cats","crows"))=="availability_or_schema_incomplete"
+    assert shortlist_state(rows,("cats","crows","dreams"))=="coverage_incomplete"
+
+def test_no_quality_admission_from_json_alone():
+    from free_provider_audit import shortlist_state
+    rows=[{"topic":t,"state":"received_valid_json","structural_screen_passed":True}
+          for t in ("cats","crows")]
+    assert shortlist_state(rows,("cats","crows"))=="ready_for_source_and_human_review"

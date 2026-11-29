@@ -37,7 +37,12 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        mode: [text, vision]
+        include:
+          - {mode: text, topic: cats}
+          - {mode: text, topic: crows}
+          - {mode: text, topic: dreams}
+          - {mode: text, topic: blackholes}
+          - {mode: vision, topic: cats}
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -68,12 +73,12 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq ffmpeg
           fi
-      - run: python scripts/free_provider_audit.py --mode ${{ matrix.mode }} --provider "$AUDIT_PROVIDER"
+      - run: python scripts/free_provider_audit.py --mode ${{ matrix.mode }} --topic ${{ matrix.topic }} --provider "$AUDIT_PROVIDER"
         env:
           AUDIT_PROVIDER: ${{ inputs.provider || 'all' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: free-provider-${{ matrix.mode }}
+          name: free-provider-${{ matrix.mode }}-${{ matrix.topic }}
           path: free-provider-audit/
           if-no-files-found: warn

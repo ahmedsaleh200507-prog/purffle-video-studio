@@ -49,3 +49,7 @@ Initial run 46269919217 returned HTTP 410 for Nemotron 3 Super and NVIDIA-hosted
 ## All-provider retest
 
 NVIDIA Lightning now uses its documented reasoning_budget parameter (384) and max_tokens 1600. An explicit length finish permits exactly one retry with a bounded larger token budget; HTTP 429 or other HTTP errors do not retry. All-provider PR diagnostic restored. No new provider automatically admitted. External visual transmission still requires repository owner fixture approval, unchanged.
+
+## Multi-topic screening
+
+Four shared bilingual tests (cats, crows, dreams, black holes) use the existing reviewed dossier. Length range 7–20 words per scene to avoid forcing awkward grammar. Two repeated structural failures mark an endpoint as an elimination candidate; missing keys, 429, 503, and malformed/absent replies do not prove inferior creative ability. All returned scripts still require independent source and human quality review. No automatic model admission or removal from main; review the actual outputs first. Prior run 46273704801: 7/12 endpoints returned valid JSON, six passed the old structural check, and manual inspection found invented details and grammar errors even among structural passes. Vision still blocked by explicit fixture approval. No production changes.

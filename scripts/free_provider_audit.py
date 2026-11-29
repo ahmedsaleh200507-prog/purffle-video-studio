@@ -144,25 +144,52 @@ def request(provider,model,messages,schema,*,env=None,post=None,rows=None,image=
             raise AuditError("invalid_json_or_schema") from None
     raise AuditError("incomplete_response_length")
 
-def text_case():
-    # Same bounded factual brief for all providers; not a live source quotation.
-    fact="Cats can hear some faint sounds humans cannot hear. Cats may notice small movements that people overlook. Such sounds or movements may draw a cat's attention."
-    return [{"role":"system","content":"Return only JSON matching the given format. "+curiosity_writer_brief()},
-        {"role":"user","content":"Use only this supplied factual brief: "+fact+
-         '\\nQuestion: Why do cats stare at nothing? Write two connected scenes per language, 7–12 words each, native everyday EN and DE, one supported fact per scene. Format {"en":["scene 1","scene 2"],"de":["scene 1","scene 2"]}. No unsupported mechanism or invented detail.'}]
+# Use existing reviewed dossiers rather than invent a new reference set.
+TOPICS={
+    "cats":("Why Do Cats Stare at Nothing?","Warum starren Katzen ins Leere?"),
+    "crows":("Why Do Crows Remember Human Faces?","Warum merken sich Krähen menschliche Gesichter?"),
+    "dreams":("Why Do We Forget Our Dreams?","Warum vergessen wir unsere Träume?"),
+    "blackholes":("What Happens Inside a Black Hole?","Was passiert in einem schwarzen Loch?"),
+}
 
-def structural_screen(result):
-    for lang,topic in (("en","Why Do Cats Stare at Nothing?"),("de","Warum starren Katzen ins Leere?")):
+def text_case(topic="cats"):
+    from curiosity_reference_dossiers import dossier,exact_kind
+    en,de=TOPICS[topic]
+    brief={lang:[row["narration"] for row in dossier({},exact_kind(en),lang,3)["scenes"]]
+           for lang in ("en","de")}
+    return [{"role":"system","content":"Return only JSON matching the given format. "+curiosity_writer_brief()},
+        {"role":"user","content":"Questions: "+en+" / "+de+"\\nUse only these existing reviewed factual briefs: "+
+         json.dumps(brief,ensure_ascii=False)+
+         '\\nWrite two connected scenes per language, 7–20 words each, native everyday EN and DE. Include a supported statement in each scene and a satisfying answer. Preserve uncertainty. No invented examples or unsupported mechanisms. Format {"en":["scene 1","scene 2"],"de":["scene 1","scene 2"]}.'}]
+
+def structural_screen(result,topic="cats"):
+    for lang,title in zip(("en","de"),TOPICS[topic]):
         texts=result[lang]
-        if any(not 7<=len(t.split())<=12 for t in texts):
+        if any(not 7<=len(t.split())<=20 for t in texts):
             return False
         script=SimpleNamespace(scenes=[SimpleNamespace(narration=t) for t in texts])
         try:
-            validate_unsourced_quantities(script,topic)
-            audit_storyboard(topic,script,lang)
-        except RuntimeError:
+            validate_unsourced_quantities(script,title)
+            audit_storyboard(title,script,lang)
+        except (RuntimeError,ValueError):
             return False
     return True
+
+def shortlist_state(rows,expected_topics):
+    """Quality admission stays manual. Transport and shape never certify content."""
+    by_topic={r.get("topic"):r for r in rows if r.get("topic")}
+    if any(t not in by_topic for t in expected_topics):
+        return "coverage_incomplete"
+    attempts=[by_topic[t] for t in expected_topics]
+    replies=[r for r in attempts if r.get("state")=="received_valid_json"]
+    failed=sum(r.get("structural_screen_passed") is False for r in replies)
+    if failed>=2:
+        return "repeated_structure_failure"
+    if len(replies)!=len(expected_topics):
+        return "availability_or_schema_incomplete"
+    if failed:
+        return "structure_inconsistent"
+    return "ready_for_source_and_human_review"
 
 def contact_sheet(frames):
     from PIL import Image
@@ -199,11 +226,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--mode",choices=("text","vision"),required=True)
     p.add_argument("--provider",choices=("all",*KEYS),default="all")
+    p.add_argument("--topic",choices=tuple(TOPICS),default="cats")
     args=p.parse_args()
     models=TEXT_MODELS if args.mode=="text" else VISION_MODELS
     if args.provider!="all":
         models={args.provider:models[args.provider]}
-    report={"mode":args.mode,"scope":"isolated equal-input provider diagnostic; not a production gate, independent fact check or human approval","cases":[]}
+    report={"mode":args.mode,"scope":"isolated equal-input provider diagnostic; not a production gate, independent fact check or human approval","cases":[],"topic":args.topic if args.mode=="text" else None}
     eligible=[k for k in models if eligibility(k,os.environ)=="eligible"]
     if args.mode=="vision" and os.getenv("PURFFLE_PUBLIC_ANIMAL_FIXTURES_APPROVED")!="1":
         eligible=[]
@@ -233,11 +261,11 @@ def main():
                 row={"provider":provider,"model":model,"fixture":identifier,"state":"started"}
                 start=time.monotonic()
                 try:
-                    value=request(provider,model,text_case() if image is None else vision_messages(image),
+                    value=request(provider,model,text_case(args.topic) if image is None else vision_messages(image),
                                   TEXT_SCHEMA if image is None else VISION_SCHEMA,rows=rows,image=image)
                     row.update(state="received_valid_json",result=value)
                     if image is None:
-                        row["structural_screen_passed"]=structural_screen(value)
+                        row["structural_screen_passed"]=structural_screen(value,args.topic)
                         row["human_and_source_review"]="pending"
                     else:
                         row.update(expected=expected,subject_match=value["subject"]==expected,source_attempts=attempts)
@@ -251,7 +279,10 @@ def main():
     report["state"]="diagnostic_complete" if report["live_replies"] else "no_live_results"
     out=Path("free-provider-audit")
     out.mkdir(exist_ok=True)
-    (out/(args.mode+".json")).write_text(json.dumps(report,ensure_ascii=False,indent=2))
+    for row in report["cases"]:
+        row["topic"]=report["topic"]
+    filename=("text-"+args.topic if args.mode=="text" else "vision")+".json"
+    (out/filename).write_text(json.dumps(report,ensure_ascii=False,indent=2))
     print(json.dumps(report,ensure_ascii=False),flush=True)
     # Missing/disabled accounts are explicit, never a successful model result.
     return 0
