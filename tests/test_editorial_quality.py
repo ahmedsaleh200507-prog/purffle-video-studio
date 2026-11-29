@@ -80,3 +80,46 @@ def test_quality_repair_or_stop_before_footage(monkeypatch,tmp_path,unavailable)
             assert "Improve the hook" in feedbacks[1] and "The animal has an unusual mechanism." in feedbacks[1]
             report=json.loads((tmp_path/"editorial-quality-report.json").read_text())
             assert report["state"]=="passed" and report["selected_attempt"]==2
+
+
+@pytest.mark.parametrize("dimension", DIMENSIONS)
+def test_nine_out_of_ten_never_passes(dimension):
+    result = good()
+    result["scores"][dimension] = 9
+    result["revision"] = "Improve " + dimension
+    llm = Mock()
+    llm.complete_json.return_value = result
+    review = assess(llm, "Why?", "en", story("Test words"),
+                    Evidence("Why?", (), "model_screened_reference"))
+    assert review["state"] == "revision_required"
+    assert review["minimum_each"] == 10
+    assert review["scores"][dimension] == 9
+
+def test_every_dimension_ten_and_all_flags_required():
+    llm = Mock()
+    llm.complete_json.return_value = good()
+    review = assess(llm, "Why?", "en", story("Test words"),
+                    Evidence("Why?", (), "model_screened_reference"))
+    assert review["state"] == "passed"
+    assert review["minimum_each"] == 10
+    assert all(score == 10 for score in review["scores"].values())
+
+def test_three_nine_point_drafts_never_start_footage(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science-report.json"))
+    draft = story("The animal has an unusual mechanism.", "This fact provides a complete explanation.")
+    studio = SimpleNamespace(llm=Mock(), draft=Mock(return_value=(draft, None, None)))
+    evidence = Evidence("test", (), "model_screened_reference")
+    result = good()
+    result["scores"]["curiosity"] = 9
+    result["revision"] = "Strengthen the curiosity gap without hype."
+    studio.llm.complete_json.return_value = result
+    with patch("science_sources.screen_narration"), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script") as save, patch("media_first.prepare_verified_palette") as search:
+        with pytest.raises(RuntimeError, match="curiosity=9/10"):
+            draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence)
+        assert studio.draft.call_count == 3
+        search.assert_not_called()
+        save.assert_not_called()
+    report = json.loads((tmp_path / "editorial-quality-report.json").read_text())
+    assert report["state"] == "revision_required"
+    assert report["selected_attempt"] is None
+    assert len(report["attempts"]) == 3
