@@ -12,9 +12,9 @@ PROFILES = {
                      "Ocean waves washing onto a dark black sandy shore."),
         "negative": ("A beach covered in rounded pebbles and stones rather than sand.",
                      "A pale beige or golden sandy beach.",
-                     "A rocky coastline without a visible black sand beach."),
+                     "A rocky coastline without a visible black sand beach.",),
         "caption_positive": r"\b(?:black sand|dark sand|black sandy|dark sandy|black volcanic sand)\b",
-        "caption_negative": r"\b(?:pebbles?|golden sand|white sand|beige sand|rocky coast|rounded stones)\b",
+        "caption_negative": r"\b(?:pebbles?|golden sand|white sand|beige sand|rocky coast|rounded stones|coastal road|rugged.*rocky)\b",
     },
     "cat_staring": {
         "positive": ("A real video frame of a domestic pet cat.",
@@ -30,9 +30,9 @@ PROFILES = {
                      "A person waking from sleep in bed, opening eyes or stretching."),
         "negative": ("A person exercising with gym equipment or lifting weights.",
                      "A person working at a desk or walking outdoors.",
-                     "An awake person sitting in a gym or office."),
+                     "An awake person sitting in a gym or office or a speaker addressing a political rally."),
         "caption_positive": r"\b(?:sleep\w*|asleep|waking|wake up|bed|bedroom|nap(?:ping)?)\b",
-        "caption_negative": r"\b(?:gym|exercise\w*|workout|weightlifting|leg press|treadmill|office|working at a desk)\b",
+        "caption_negative": r"\b(?:gym|exercise\w*|workout|weightlifting|leg press|treadmill|office|working at a desk|political event|political rally|podium|audience|standing on the stage|campaign rally)\b",
     },
 }
 
