@@ -27,3 +27,14 @@ def test_production_default_disables_second_recovery():
 
 def test_subject_mismatch_has_correct_diagnostic_category():
     assert batch._rejection_category("hybrid_subject_contradiction: explicit alternative")=="semantic_mismatch"
+
+
+def test_shorts_disable_yellow_progress_bar():
+    import ast
+    source=ast.parse(Path("scripts/render_job.py").read_text())
+    settings_calls=[node for node in ast.walk(source) if isinstance(node,ast.Call)
+                    and isinstance(node.func,ast.Name) and node.func.id=="replace"
+                    and any(kw.arg=="tts_engine" for kw in node.keywords)]
+    assert len(settings_calls)==1
+    progress=[kw.value for kw in settings_calls[0].keywords if kw.arg=="progress_bar"]
+    assert len(progress)==1 and isinstance(progress[0],ast.Constant) and progress[0].value is False
