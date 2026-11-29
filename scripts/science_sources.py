@@ -561,11 +561,14 @@ def evidence_prompt(bundle: Evidence) -> str:
         "For historical events or mysteries separate confirmed facts from theories "
         "and unresolved questions.",
     ]
+    if bundle.method == "model_screened_editorial_dossier":
+        lines.append("The following excerpts are existing editor-reviewed narration, NOT verbatim external publications. Use them only as a bounded factual brief. Preserve qualifiers and do not introduce claims. The cited original URLs indicate provenance; independent live source verification is not claimed.")
     cards = source_fact_cards(bundle)
     if cards:
         lines.extend([
-            "SOURCE-OWNED FACT CARDS (literal sentences from the retrieved "
-            "reference excerpts, NOT externally verified truth):",
+            ("EDITORIAL FACT CARDS (literal sentences from the prior reviewed dossier, not source quotations):"
+             if bundle.method == "model_screened_editorial_dossier" else
+             "SOURCE-OWNED FACT CARDS (literal sentences from the retrieved reference excerpts, NOT externally verified truth):"),
             "Base each factual narration sentence on only ONE explicitly supported "
             "fact card or a single literal passage below. Paraphrase in everyday speech; "
             "do not read the encyclopedia aloud. A question or clear hypothetical "

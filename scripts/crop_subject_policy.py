@@ -6,8 +6,10 @@ def verify_crop_subject(frames,spec,matcher):
     subject=" ".join(x for x in (spec.main_character,spec.object) if x).strip()
     if not subject:
         raise ValueError("Missing subject for crop")
+    from hybrid_visual import active as hybrid_active
+    query = subject if hybrid_active() else spec.visual_search_query
     captions=[f"A real documentary video frame showing {subject}.",
-        f"A real video frame of {spec.visual_search_query}.",
+        f"A real video frame of {query}.",
         "An unrelated empty background without the requested subject.",
         "A drawing, cartoon or computer generated illustration.",
         *scene_specific_hard_negatives(spec)]
@@ -20,7 +22,7 @@ def verify_crop_subject(frames,spec,matcher):
     if sum(good)<2:
         raise ValueError("Actual output crop lacks the requested subject in two of three frames")
     from siglip_review import observe
-    second=observe(frames,subject,spec.visual_search_query)
+    second=observe(frames,subject,query)
     return {"verified":True,"siglip_shadow_review":second,"method":"clip_actual_crop_subject","matching_frames":sum(good),
             "sample_count":len(rows),"subject_scores":[round(r[0],4) for r in rows],
             "threshold":threshold,"limitations":"Sampled visual similarity, not identity or geolocation proof"}

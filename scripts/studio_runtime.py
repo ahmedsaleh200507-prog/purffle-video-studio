@@ -343,6 +343,8 @@ class StrictVisuals:
                 data["action"] = "swimming" if subject.lower() in ("dolphin", "whale", "shark", "turtle") else "moving"
                 data["visual_search_query"] = (subject + " " + data["action"])[:120]
                 print(f"[STOCK-FIRST] scene={idx+1} abstract query simplified to {data['visual_search_query']!r}", flush=True)
+        from hybrid_visual import active as hybrid_active, synthetic_metadata, rank_candidate
+        relaxed = hybrid_active() and director_contract is None
         spec = SceneSpec.from_dict(data)
         scene = {"index": idx + 1, "plan": data, "required_seconds": need,
                  "status": "searching", "rejections": []}
@@ -397,9 +399,54 @@ class StrictVisuals:
                                for item in hits),batches)
             except Exception as exc:
                 scene["verified_library_error"]=type(exc).__name__
+        def commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase):
+            attribution = license_info.get("attribution") or item.credit
+            if not attribution:
+                raise ValueError("Missing license provenance/attribution")
+            self.credits.add(attribution)
+            self.used_hashes.add(actual_digest)
+            self._remember(item, url_key, digest)
+            if os.environ.get("PURFFLE_VERIFIED_LIBRARY")=="1":
+                try:
+                    from verified_library import remember as library_remember
+                    match["verified_library_saved"]=library_remember(
+                        Path("media_cache/verified-library/index.json"),item,spec,source_quality)
+                except Exception as exc:
+                    match["verified_library_error"]=type(exc).__name__
+            # Coverr's MP4 link contains a signed access token tied
+            # to the private API key. The renderer already uses the
+            # validated local path: discard the token before emitting
+            # reports, metadata, logs or artifact ZIPs.
+            if source == "coverr-video":
+                item.url = license_info["source_page"]
+            scene.update({"status": "selected", "source": source, "id": item.id,
+                          "director_contract": director_contract,
+                          "source_url": item.url, "downloaded_file": str(path),
+                          "sha256": actual_digest, "original_sha256": digest, "quality": quality, "match": match,
+                          "metadata_text": str(item.text)[:4000],
+                          "portrait_layout": layout,
+                          "recorded_date": item.extra.get("recorded_date",""),
+                          "geography_evidence": item.extra.get("geography_evidence",{}),
+                          "orientation_phase": orientation_phase,
+                          "source_orientation": ("portrait" if quality["height"]>quality["width"] else
+                                                 "landscape" if quality["width"]>quality["height"] else "square"),
+                          "download_evidence":item.extra.get("download_evidence",{}),
+                          "license": license_info,
+                          "crop": {"focus_x": match.get("crop_focus_x", .5),
+                                   "effective_source_width": layout["effective_source_width"],
+                                   "effective_source_height": layout["effective_source_height"],
+                                   "upscaled_after_crop": native_scale>1.0001,
+                                   "crop_scale": round(native_scale, 4)}})
+            self._save()
+            print(f"[SELECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} "
+                  f"actual={item.width}x{item.height} visual_score={match.get('visual_score')} "
+                  f"license={license_info.get('id')}", flush=True)
+            return item
+
         for source, candidates, orientation_phase, phase_deadline in batches:
             print(f"[SOURCE CHECK] {source}: {len(candidates)} candidates scene={idx+1} phase={orientation_phase}", flush=True)
             ranked = []
+            eligible = []
             for item in candidates:
                 rejection_key = (spec.object, spec.action,
                                  json.dumps(director_contract, sort_keys=True), item.key)
@@ -496,7 +543,11 @@ class StrictVisuals:
                             raise ValueError(
                                 "visual_director_action_metadata_mismatch: "
                                 "provider cannot establish required visible action")
-                    if hasattr(self.matcher, "validate_metadata"):
+                    if relaxed and synthetic_metadata(item.text):
+                        raise ValueError("explicit_synthetic_footage_metadata")
+                    if relaxed and hasattr(self.matcher, "metadata_score"):
+                        score = self.matcher.metadata_score(spec, item.text)
+                    elif hasattr(self.matcher, "validate_metadata"):
                         score = self.matcher.validate_metadata(spec, item.text)
                     elif hasattr(self.matcher, "metadata_score"):
                         score = self.matcher.metadata_score(spec, item.text)
@@ -509,6 +560,8 @@ class StrictVisuals:
                     if evidence["contradictions"]:
                         raise ValueError("semantic_contradiction: " + "; ".join(evidence["contradictions"]))
                     evidence["action_metadata"] = action_metadata
+                    if relaxed:
+                        evidence["policy"] = "metadata_ranking_only_actual_frames_required"
                     item.extra["relevance_evidence"] = evidence
                     ranked.append((score, item, url_key))
                 except Exception as exc:
@@ -536,6 +589,8 @@ class StrictVisuals:
             ranked.sort(key=lambda row: (row[1].extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check", crop_rank(row[1]), -row[0], row[1].rank,
                                           -int(row[1].height > row[1].width),
                                           -min(row[1].width, row[1].height)))
+            # Keep a bounded shortlist even if tags are sparse; all selected
+            # candidates must still pass actual video and crop inference.
             subject_only_attempts = 0
             for score, item, url_key in ranked[:max_candidates]:
                 if item.extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check":
@@ -845,7 +900,7 @@ class StrictVisuals:
                     # intros here, then try the next genuine moving clip.
                     # Use the exact same scoring/semantic/lava gate as the
                     # final preflight; never lower the editorial threshold.
-                    if idx == 0 and isinstance(self.matcher, SceneMatcher):
+                    if idx == 0 and isinstance(self.matcher, SceneMatcher) and not relaxed:
                         from opening_impact import prioritize_opening
                         opening_candidate = prioritize_opening(
                             topic, [item], [data], [{
@@ -857,48 +912,31 @@ class StrictVisuals:
                             "state": opening_candidate["state"],
                             "chosen_score": opening_candidate["chosen_score"],
                         }
-                    attribution = license_info.get("attribution") or item.credit
-                    if not attribution:
-                        raise ValueError("Missing license provenance/attribution")
-                    self.credits.add(attribution)
-                    self.used_hashes.add(actual_digest)
-                    self._remember(item, url_key, digest)
-                    if os.environ.get("PURFFLE_VERIFIED_LIBRARY")=="1":
+                    if relaxed:
+                        from opening_impact import _first_frames, _evaluate_frames
+                        from visual_language_review import observe as observe_vlm
+                        final_crop_frames = _first_frames(path, focus=float(match.get("crop_focus_x", .5)),
+                                                         seconds=(.15, min(1.15, float(need)-.2)))
+                        impact = _evaluate_frames([f.resize((96,170)) for f in final_crop_frames])
+                        # Caption actual portrait frames, not provider prose or
+                        # an uncropped region that will never appear on screen.
                         try:
-                            from verified_library import remember as library_remember
-                            match["verified_library_saved"]=library_remember(
-                                Path("media_cache/verified-library/index.json"),item,spec,source_quality)
+                            match["visual_language_review"] = observe_vlm(
+                                final_crop_frames, spec.object, spec.object)
                         except Exception as exc:
-                            match["verified_library_error"]=type(exc).__name__
-                    # Coverr's MP4 link contains a signed access token tied
-                    # to the private API key. The renderer already uses the
-                    # validated local path: discard the token before emitting
-                    # reports, metadata, logs or artifact ZIPs.
-                    if source == "coverr-video":
-                        item.url = license_info["source_page"]
-                    scene.update({"status": "selected", "source": source, "id": item.id,
-                                  "director_contract": director_contract,
-                                  "source_url": item.url, "downloaded_file": str(path),
-                                  "sha256": actual_digest, "original_sha256": digest, "quality": quality, "match": match,
-                                  "metadata_text": str(item.text)[:4000],
-                                  "portrait_layout": layout,
-                                  "recorded_date": item.extra.get("recorded_date",""),
-                                  "geography_evidence": item.extra.get("geography_evidence",{}),
-                                  "orientation_phase": orientation_phase,
-                                  "source_orientation": ("portrait" if quality["height"]>quality["width"] else
-                                                         "landscape" if quality["width"]>quality["height"] else "square"),
-                                  "download_evidence":item.extra.get("download_evidence",{}),
-                                  "license": license_info,
-                                  "crop": {"focus_x": match.get("crop_focus_x", .5),
-                                           "effective_source_width": layout["effective_source_width"],
-                                           "effective_source_height": layout["effective_source_height"],
-                                           "upscaled_after_crop": native_scale>1.0001,
-                                           "crop_scale": round(native_scale, 4)}})
-                    self._save()
-                    print(f"[SELECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} "
-                          f"actual={item.width}x{item.height} visual_score={match.get('visual_score')} "
-                          f"license={license_info.get('id')}", flush=True)
-                    return item
+                            match["visual_language_review"] = {"state":"unavailable","error_type":type(exc).__name__}
+                        match["editorial_rank"] = rank_candidate(match, quality, impact, score)
+                        if not (license_info.get("attribution") or item.credit):
+                            raise ValueError("Missing license provenance/attribution")
+                        eligible.append((match["editorial_rank"]["score"],
+                                         (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)))
+                        # Compare up to two fully screened clips per provider
+                        # batch. Do not reject an already good clip if a second
+                        # candidate or optional model is unavailable.
+                        if len(eligible) >= 2:
+                            break
+                        continue
+                    return commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                 except Exception as exc:
                     self._rejected_candidates.add((spec.object, spec.action,
                         json.dumps(director_contract, sort_keys=True), item.key))
@@ -915,6 +953,11 @@ class StrictVisuals:
                     scene["rejections"].append({"source": source, "id": item.id,
                                                 "reason": reason, "stage": "download_quality_or_visual"})
                     print(f"[REJECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} reason={reason}", flush=True)
+            if eligible:
+                eligible.sort(key=lambda entry: entry[0], reverse=True)
+                scene["editorial_candidates"] = [{"score": entry[0], "id": entry[1][0].id}
+                                                for entry in eligible]
+                return commit_candidate(*eligible[0][1])
             self._save()
         scene["status"] = "failed"
         self.report["state"] = "failed"
@@ -1319,13 +1362,15 @@ def install():
         from visual_director import story_scene_target
         requested_scene_count = (
             len(palette.plans) if palette else story_scene_target())
-        data = ground_lightning_explainer(
-            data, subject, language,
-            scene_count=requested_scene_count)
-        from fact_checked_topics import ground_verified_documentary
-        data = ground_verified_documentary(
-            data, subject, language,
-            scene_count=requested_scene_count)
+        from hybrid_visual import active as hybrid_active
+        if not (palette and hybrid_active()):
+            data = ground_lightning_explainer(
+                data, subject, language,
+                scene_count=requested_scene_count)
+            from fact_checked_topics import ground_verified_documentary
+            data = ground_verified_documentary(
+                data, subject, language,
+                scene_count=requested_scene_count)
         # The verified video palette is authoritative for visual planning.
         # Narration may explain abstract facts without requiring exact footage.
         data = align_script_to_palette(data, palette)
@@ -1335,7 +1380,8 @@ def install():
         prepared, plans = [], []
         from visual_director import anchor_observational_science_scene
         for raw in raw_scenes:
-            raw = anchor_observational_science_scene(raw, subject)
+            if not (palette and hybrid_active()):
+                raw = anchor_observational_science_scene(raw, subject)
             plan = _scene_data(raw)
             if not str(raw.get("narration", "")).strip():
                 raise ValueError("Scene narration is empty")

@@ -712,12 +712,14 @@ class SceneMatcher:
     def match(self, path: Path, spec: SceneSpec, metadata="", *, duration=None) -> dict:
         if not isinstance(spec, SceneSpec):
             spec = SceneSpec.from_dict(spec)
-        metadata_score = self.validate_metadata(spec, metadata)
+        from hybrid_visual import active as hybrid_active
+        relaxed = hybrid_active()
+        metadata_score = (self.metadata_score(spec, metadata) if relaxed else self.validate_metadata(spec, metadata))
         if duration is None:
             duration = float(json.loads(_run(["ffprobe", "-v", "error", *_INPUT_GUARDS, "-show_entries", "format=duration", "-of", "json", str(path)]))["format"]["duration"])
         frames = [_frame(path, max(0, min(float(duration) - .15, t)), 448, preserve_aspect=True)
                   for t in (0.2, float(duration) * .35, float(duration) * .7)]
-        positive = f"A real video frame of {spec.visual_search_query}."
+        positive = f"A real video frame of {spec.object if relaxed else spec.visual_search_query}."
         # A cave or underwater seafloor is not an 'outdoor photograph'.
         # Keep the verifier focused on the actual requested visible subject.
         object_caption = (f"A documentary video frame showing {spec.object}." if not spec.main_character.strip()
@@ -727,7 +729,7 @@ class SceneMatcher:
         negatives = [c for c in negatives if not (_terms(spec.object) & _terms(c))]
         if spec.main_character.strip():
             negatives.append(f"An empty {spec.location or 'location'} with nobody present.")
-        else:
+        elif not (relaxed and _terms(spec.object) & _terms("person human man woman child people")):
             negatives.append("A close-up portrait of a person indoors.")
         # Generic negative pictures were too easy to beat. In the actual
         # blue-sky Short a person walking at sunset was chosen for sunlight
@@ -772,7 +774,8 @@ class SceneMatcher:
         best = max(range(3), key=lambda i: crop_scores[i][0])
         from visual_language_review import observe as observe_vlm
         try:
-            vlm_review = observe_vlm(frames, spec.object, spec.visual_search_query)
+            vlm_review = ({"state": "deferred_to_actual_portrait_crop"} if relaxed else
+                          observe_vlm(frames, spec.object, spec.visual_search_query))
         except Exception as exc:
             vlm_review = {"state":"unavailable","error_type":type(exc).__name__}
         return {"visual_language_review": vlm_review,
