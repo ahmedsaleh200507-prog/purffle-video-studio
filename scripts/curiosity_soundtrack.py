@@ -34,7 +34,7 @@ def write_original_bed(path, seconds, sample_rate=44100):
 
 def mix_soundtrack(path, seconds, *, validator):
     path=Path(path).resolve()
-    if os.environ.get("PURFFLE_SHORTS_SOUNDTRACK","1") == "0":
+    if os.environ.get("PURFFLE_SHORTS_SOUNDTRACK","0") != "1" or os.environ.get("MUSIC_VOLUME") == "0":
         return {"state":"disabled","dry_voice_preserved":True}
     try:
         with tempfile.TemporaryDirectory(prefix=".soundtrack-",dir=path.parent) as tmp:
