@@ -25,6 +25,7 @@ def editorial_evidence(topic, language, evidence):
 def draft_from_verified_footage(studio, settings, topic, original_evidence):
     from media_first import prepare_verified_palette, use_palette, validate_narration_timing
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback
+    from visual_director import use_story_scene_target
     from science_fact_guard import validate_unsourced_quantities
     from retention_storyboard import audit_storyboard
     from curiosity_reference_dossiers import exact_kind
@@ -40,7 +41,7 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
         feedback=""
         for attempt in range(2):
             try:
-                with use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
+                with use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
                     screenplay,pick,writer=studio.draft(topic,style="facts")
                 validate_unsourced_quantities(screenplay,topic)
                 audit_storyboard(topic,screenplay,settings.language)

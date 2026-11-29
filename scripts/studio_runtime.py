@@ -400,6 +400,18 @@ class StrictVisuals:
             except Exception as exc:
                 scene["verified_library_error"]=type(exc).__name__
         def commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase):
+            if relaxed:
+                # Spend the slow Florence/Qwen budget on the winning clip
+                # rather than its discarded alternative. Their descriptions
+                # inform the writer; unavailable captions never block footage.
+                try:
+                    from opening_impact import _first_frames
+                    from visual_language_review import observe as observe_vlm
+                    crop_frames = _first_frames(path, focus=float(match.get("crop_focus_x", .5)),
+                                               seconds=(.15, min(float(need)*.5, 3.5), min(float(need)*.85, 6.)))
+                    match["visual_language_review"] = observe_vlm(crop_frames, spec.object, spec.object)
+                except Exception as exc:
+                    match["visual_language_review"] = {"state":"unavailable","error_type":type(exc).__name__}
             attribution = license_info.get("attribution") or item.credit
             if not attribution:
                 raise ValueError("Missing license provenance/attribution")
@@ -914,17 +926,9 @@ class StrictVisuals:
                         }
                     if relaxed:
                         from opening_impact import _first_frames, _evaluate_frames
-                        from visual_language_review import observe as observe_vlm
                         final_crop_frames = _first_frames(path, focus=float(match.get("crop_focus_x", .5)),
                                                          seconds=(.15, min(1.15, float(need)-.2)))
                         impact = _evaluate_frames([f.resize((96,170)) for f in final_crop_frames])
-                        # Caption actual portrait frames, not provider prose or
-                        # an uncropped region that will never appear on screen.
-                        try:
-                            match["visual_language_review"] = observe_vlm(
-                                final_crop_frames, spec.object, spec.object)
-                        except Exception as exc:
-                            match["visual_language_review"] = {"state":"unavailable","error_type":type(exc).__name__}
                         match["editorial_rank"] = rank_candidate(match, quality, impact, score)
                         if not (license_info.get("attribution") or item.credit):
                             raise ValueError("Missing license provenance/attribution")

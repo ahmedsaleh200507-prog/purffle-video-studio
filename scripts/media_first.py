@@ -323,6 +323,8 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
     for slot, option in enumerate(options, 1):
         if len(items) == max_scenes:
             break
+        if relaxed and len(items) >= min_scenes and slot > 4:
+            break  # a third good shot is desirable, never an endless search
         contract = option.get("_visual_contract") if director_mode else None
         # #91: use the reviewed sentence's estimated spoken length, not an
         # arbitrary ten seconds for every scene. No loops and no stale shots.

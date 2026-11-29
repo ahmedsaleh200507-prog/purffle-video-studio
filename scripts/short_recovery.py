@@ -34,7 +34,7 @@ def recover_approved_dossier(topic,language,target):
         raise RuntimeError("No official fixed offline dossier")
     count=2 if kind in {"mirror_condensation","iceberg_breakup","whale_breaching",
                           "lightning_thunder_delay","ocean_glow_bioluminescence",
-                          "northern_lights_glow"} else 3
+                          "northern_lights_glow","black_hole_inside","dream_forgetting"} else 3
     draft=approved_dossier_draft(topic,language,evidence,scene_count=count)
     if draft is None:
         raise RuntimeError("Offline approved draft unavailable")
@@ -87,6 +87,9 @@ def _recover_short(topic,language,target):
     from output_qa import validate_timeline
     target=Path(target).resolve()
     if not (target/"reviewed-script.json").is_file():
+        from hybrid_visual import enabled as hybrid_enabled
+        if hybrid_enabled(topic):
+            raise RuntimeError("Hybrid visual-first job has no reviewed fresh script; no old-template substitution")
         recover_approved_dossier(topic,language,target)
     data=json.loads((target/"reviewed-script.json").read_text(encoding="utf8"))
     if (data.get("reviewed") is not True or data.get("topic")!=topic
