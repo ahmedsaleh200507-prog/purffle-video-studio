@@ -38,6 +38,13 @@ URLS={"gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/com
       "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions"}
 KEYS={"gemini":"GEMINI_API_KEY","groq":"GROQ_API_KEY","nvidia":"NVIDIA_API_KEY"}
 
+def nvidia_allowed(env):
+    # Developer-program API is for non-production trials. An affirmative
+    # free-account flag alone does not grant production-use rights.
+    return (env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")=="1" and
+            (env.get("PURFFLE_NVIDIA_TRIAL_AUDIT")=="1" or
+             env.get("PURFFLE_NVIDIA_PRODUCTION_CONFIRMED")=="1"))
+
 def model_order(env):
     # Candidate profile is explicitly opt-in until live schema and editorial
     # tests pass. Do not remove baseline models based on one bad draft.
@@ -45,7 +52,7 @@ def model_order(env):
         return MODELS
     models=[("groq","openai/gpt-oss-120b"),("groq","qwen/qwen3.8-27b"),
             ("gemini","gemini-3.1-flash-lite")]
-    if env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")=="1":
+    if nvidia_allowed(env):
         models.insert(1,("nvidia",NVIDIA_MODEL))
     # Gemini 3.6 has a separately observed successful live response.
     # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
@@ -89,7 +96,7 @@ class Router:
         self.models=model_order(env)
         self.local=env.get("PURFFLE_LOCAL_LLM","0")=="1"
         self.reliable=env.get("PURFFLE_RELIABLE_MODEL_PROFILE")=="1"
-        if env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")!="1" or not self.reliable:
+        if not nvidia_allowed(env) or not self.reliable:
             self.keys["nvidia"]=""
         self.post=post
         self.clock=clock or time.monotonic
@@ -229,11 +236,12 @@ def install_short_provider(upstream):
     if not enabled() or "purffle-router" in upstream.PRESETS:
         return
     original=upstream.build_provider
+    primary=model_order(os.environ)[0][1]
     upstream.PRESETS["purffle-router"]=upstream.Preset("purffle-router","Ordered text models",
-        "http://127.0.0.1",(),MODELS[0][1],local=True,schema_mode=True)
+        "http://127.0.0.1",(),primary,local=True,schema_mode=True)
     class Provider(upstream.Provider):
         name="purffle-router"
-        model=MODELS[0][1]
+        model=primary
         def __init__(self):
             self.router=Router()
         def complete(self,system,user,*,schema=None,temperature=.2,max_tokens=4000):

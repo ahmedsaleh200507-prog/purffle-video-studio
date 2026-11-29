@@ -54,7 +54,7 @@ class RouterTests(unittest.TestCase):
 
     def test_nvidia_strict_local_validation_and_role_exclusion(self):
         from cloud_model_router import NVIDIA_MODEL,model_role
-        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1","PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}
         calls=[]
         def send(url,**kw):
             calls.append(kw)
@@ -90,7 +90,7 @@ class RouterTests(unittest.TestCase):
 
     def test_retired_endpoint_not_retried(self):
         from cloud_model_router import NVIDIA_MODEL
-        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1","PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}
         calls=[]
         def send(*a,**kw):
             calls.append(kw)
@@ -110,5 +110,15 @@ class RouterTests(unittest.TestCase):
         self.assertIn(("gemini","gemini-3.6-flash"),experimental)
         self.assertIn(("groq","openai/gpt-oss-120b"),experimental)
         self.assertEqual(model_order({}),MODELS)
+
+    def test_free_prototype_confirmation_alone_cannot_enable_production(self):
+        from cloud_model_router import NVIDIA_MODEL,nvidia_allowed
+        env={"NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        self.assertFalse(nvidia_allowed(env))
+        self.assertFalse(Router(env).keys["nvidia"])
+        self.assertNotIn(("nvidia",NVIDIA_MODEL),Router(env).models)
+        self.assertTrue(nvidia_allowed({**env,"PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}))
+        self.assertTrue(nvidia_allowed({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
+        self.assertFalse(nvidia_allowed({"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
 
 if __name__=="__main__":unittest.main()

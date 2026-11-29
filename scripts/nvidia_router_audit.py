@@ -27,7 +27,7 @@ def main():
     out=Path("cloud-model-audit")
     out.mkdir(exist_ok=True)
     report={"scope":"live candidate router schema and literal prior-dossier evidence check; no human quality approval","passed":False,"cases":[]}
-    env={**os.environ,"PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_LOCAL_LLM":"0"}
+    env={**os.environ,"PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_NVIDIA_TRIAL_AUDIT":"1","PURFFLE_LOCAL_LLM":"0"}
     router=Router(env)
     llm=Client(router)
     start=time.monotonic()

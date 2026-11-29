@@ -88,6 +88,13 @@ jobs:
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LOCAL_QUALITY: '1'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
+      # Prefer the measured shortlist in manually requested Shorts jobs.
+      # Repository variable 0 rolls back the shortlist, not safety gates.
+      PURFFLE_RELIABLE_MODEL_PROFILE: ${{ vars.PURFFLE_RELIABLE_MODEL_PROFILE || '1' }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
+      PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
+      PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
       PURFFLE_HYBRID_VISUAL_FIRST: '1'  # broad stock, actual frame ranking, then script
