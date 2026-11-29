@@ -105,3 +105,13 @@ def test_production_115_glowing_ocean_searches_preserve_phenomenon():
     assert len(query) == len(set(query))
     original = ["wave", "wave ambient"]
     assert specific_stock_queries("Why Do Waves Break?",original) == original
+
+
+def test_benchmark_dream_political_rally_and_black_sand_road():
+    from topic_footage import specific_stock_queries
+    assert caption_state(SLEEP,"An audience at a political event, speaker at a podium.")=="contradicted"
+    assert caption_state(profile_for("Why Do Some Beaches Have Black Sand?"),
+                         "A coastal road through a rugged rocky landscape.")=="contradicted"
+    queries=specific_stock_queries("Warum vergessen wir unsere Träume?",["person","person ambient","person waking up"])
+    assert "person" not in queries and "person ambient" not in queries
+    assert "person waking up" in queries
