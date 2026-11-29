@@ -67,12 +67,13 @@ def _grounded_candidates(topic, llm=None):
     seen_seed = set()
     # Preserve existing proven subject ranking for already curated topics;
     # hurricane footage needs actual cyclone-first establishing shots.
-    from topic_footage import is_steel_ship_floating_topic, is_glowing_ocean_topic
+    from topic_footage import is_steel_ship_floating_topic, is_glowing_ocean_topic, is_black_sand_topic
     prioritized = (
         seeds + curated
         if "hurricane" in topic.casefold()
         or is_steel_ship_floating_topic(topic)
         or is_glowing_ocean_topic(topic)
+        or is_black_sand_topic(topic)
         or bool(words(topic) & {"shark", "whale", "volcano", "meteor", "iceberg"})
         else curated + seeds
     )
@@ -111,6 +112,10 @@ def _grounded_candidates(topic, llm=None):
         from topic_footage import bioluminescence_visible_in_metadata
         return [p for p in curated
                 if bioluminescence_visible_in_metadata(p["visual_search_query"])]
+    if is_black_sand_topic(topic):
+        # Never reduce this visible qualifier to an arbitrary beach or sand.
+        # English deterministic queries also serve German topics.
+        return seeds
     if llm is None:
         return curated
     schema = {
