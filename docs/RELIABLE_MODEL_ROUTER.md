@@ -27,3 +27,5 @@ profile is unchanged. Live NVIDIA router audit failed German review twice;
 clarify original-language literal quotations, log scene-level decisions and
 feed rejected checks into one bounded rewrite. No relaxation of source or
 schema validation. Exact cause of earlier rejection not established.
+
+Run 46276122965 identified the German failure: the independent reviewer used a source URL instead of `editorial-1`, while its reasons supported the factual meaning. The source-id field is now constrained to actual IDs (or empty for unsupported claims) in both bulk and single-scene schemas. Explicit instruction forbids URL/title substitutions. Existing exact-source quote and support validation is unchanged. Offline tests cover both the enum and fail-closed behavior for URL substitution. Live retest still required.
