@@ -1373,6 +1373,10 @@ Preserve the user's concrete story, action, currency and chronology; do not repl
 banknotes with gold, people with devices or actions with metaphors. Keep the same
 character and object descriptions across adjacent scenes. Describe real recordable
 motion, never diagrams, animation, visualizations, text-only shots or generic filler.
+For inherently unobservable subjects, select a concrete real-world observational
+context: a person sleeping or waking for dream memory, an observatory telescope
+or real night sky for a black-hole question. Explicitly distinguish the context
+from direct evidence; no pretend interior footage, dream reenactments or CGI.
 IMPORTANT: Every proposed scene must be achievable using ordinary real-world
 stock camera footage. NEVER request microscopic air molecules, molecular-scale
 Rayleigh scattering, invisible photons, scientific simulations, diagrams, or

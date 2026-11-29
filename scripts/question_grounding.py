@@ -5,8 +5,16 @@ from topic_footage import words
 _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
-_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit".split())
+_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven".split())
 _INTENT = (
+    (re.compile(r"\b(?:star(?:e|es|ing)|gaze|staring)\b", re.I),
+     re.compile(r"\b(?:hear\w*|sound\w*|movement\w*|vision|sens\w*|shadow\w*|noise\w*|attention)\b", re.I)),
+    (re.compile(r"\b(?:remember\w*|recogniz\w*|recognis\w*|facial recognition)\b.*\b(?:face\w*|human\w*|people)\b", re.I),
+     re.compile(r"\b(?:recogniz\w*|recognis\w*|remember\w*|learn\w*|memory|threat\w*)\b", re.I)),
+    (re.compile(r"\b(?:dream\w*).*\b(?:forget\w*|recall|memory)\b|\b(?:forget\w*|recall|memory).*\bdream\w*\b", re.I),
+     re.compile(r"\b(?:recall|memory|remember\w*|forget\w*|awak\w*|retriev\w*|encod\w*)\b", re.I)),
+    (re.compile(r"\b(?:inside|within|fall into)\b.*\bblack hole\b|\bblack hole\b.*\b(?:inside|interior)\b", re.I),
+     re.compile(r"\b(?:event horizon|escape|interior|inside|singularit\w*|gravity)\b", re.I)),
     (re.compile(r"\b(?:forever|immortal|immortality|eternal life)\b", re.I),
      re.compile(r"\b(?:aging|ageing|age|rejuvenat\w*|life cycle|lifespan|immortal\w*|polyp|regenerat\w*|death|die|longevity)\b", re.I)),
     (re.compile(r"\b(?:freez\w*|cold|warmth|stay warm)\b", re.I),
@@ -23,12 +31,20 @@ def reference_relevant(topic, title, excerpt):
             return False
         # Only definition/lead: a biological article may legitimately mention a film later.
         lead = excerpt[:300]
+        if animal_subjects(topic) and re.search(r"\b(?:legend|folklore|fable|mythical|fictional)\b", title + " " + lead, re.I) and not re.search(r"\b(?:legend|folklore|fable|myth)\b", topic, re.I):
+            return False
         if re.search(r"\b(?:was|were|is|are|ist|war|waren)\b.{0,80}" + _ENTERTAINMENT.pattern, lead, re.I):
             return False
     subjects = animal_subjects(topic)
     if subjects and not subjects & words(title + " " + excerpt):
         return False
+    # Known question intents need actual answer vocabulary, not a bare noun.
+    if has_answer_intent(topic) and not answer_signal(topic, excerpt):
+        return False
     return True
+
+def has_answer_intent(topic):
+    return any(request.search(topic) for request, _ in _INTENT)
 
 def answer_signal(topic, text):
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
@@ -41,7 +57,7 @@ def narration_relevant(topic, narration):
     if subjects and not subjects & words(text):
         return False
     for request, answer in _INTENT:
-        if subjects and request.search(topic) and not answer.search(text):
+        if request.search(topic) and not answer.search(text):
             return False
     return True
 
@@ -55,7 +71,7 @@ def wildlife_anchor(scene, topic):
     query = str(scene.get("visual_search_query") or "")
     # Only repair an animal-as-character with a generic background object.
     # Do not erase meaningful objects in tool use or animal interactions.
-    generic = {"ice", "ice shelf", "ocean water", "ocean depth", "water", "snow", "sea", "ocean", "sky", "background"}
+    generic = {"ice", "ice shelf", "ocean water", "ocean depth", "water", "snow", "sea", "ocean", "sky", "background", "path", "park path", "empty park path", "wall", "tree branch"}
     if animal in words(character) and obj.casefold().strip() in generic:
         query = query if animal in words(query) else animal
         return {**scene, "object": animal, "main_character": "", "visual_search_query": query}

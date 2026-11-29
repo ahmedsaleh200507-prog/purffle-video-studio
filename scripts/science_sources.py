@@ -32,6 +32,7 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
                      "movie", "film", "strom", "nacht", "winter", "auto"}
 
 _OFFICIAL = {
+    **__import__("curiosity_reference_dossiers").SOURCES,
     "immortal_jellyfish": (
         "https://www.nhm.ac.uk/discover/immortal-jellyfish-secret-to-cheating-death.html",
         "https://pmc.ncbi.nlm.nih.gov/articles/PMC6893190/",
@@ -334,7 +335,7 @@ def _official_kind(topic):
     return verified_documentary_kind(topic)
 
 
-def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
+def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=()) -> Evidence:
     """Fail closed if no source can be retrieved; no model-generated URLs.
 
     English/German Wikipedia lead paragraphs are bounded reference context
@@ -354,9 +355,12 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
     lang = "de" if str(language).lower().startswith("de") else "en"
     endpoint = f"https://{lang}.wikipedia.org/w/api.php"
     client = session or requests.Session()
+    from research_fallback import research_queries, europe_pmc_sources
+    from question_grounding import has_answer_intent
+    excluded = set(exclude_urls)
     queries = tuple(dict.fromkeys((
-        search, *_fallback_search_queries(topic, lang)
-    )))
+        search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
+    )))[:5]
     # Exact lexical overlap with the actual query prevents collecting a
     # loosely related encyclopedia article and pretending it proves the user
     # question. A plural/compound synonym can now reach the real article.
@@ -407,6 +411,9 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
             from question_grounding import reference_relevant
             if not reference_relevant(topic, title, extract):
                 continue
+            url = f"https://{lang}.wikipedia.org/wiki/{quote(title.replace(' ', '_'), safe='()')}"
+            if url in excluded:
+                continue
             title_terms = words(title)
             overlap = title_terms & search_terms
             if lang == "de" and not overlap:
@@ -432,7 +439,7 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
             collected.append((len(overlap) + 3 * answer_signal(topic, extract), title, extract[:3100]))
         # One directly relevant source is enough to get a screenable draft.
         # No broad search fan-out once a real independent reference is present.
-        if collected:
+        if collected and (not has_answer_intent(topic) or len({p[1].casefold() for p in collected}) >= 2):
             break
     collected.sort(key=lambda p: (-p[0], p[1]))
     seen_titles = set()
@@ -448,6 +455,11 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
         "license": "CC BY-SA (see linked article and its history)",
         "excerpt": excerpt,
     } for i, (_, title, excerpt) in enumerate(ranked[:2], 1))
+    # Do not restrict an unanswered question to encyclopedia introductions.
+    # A second public index can supply real research abstracts, never LLM URLs.
+    if not sources or (has_answer_intent(topic) and len(sources) < 2):
+        supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
+        sources = tuple((list(sources) + supplemental)[:3])
     if not sources:
         suffix = (f"; retrieval_errors={','.join(source_errors[:3])}"
                   if source_errors else "")
@@ -530,8 +542,9 @@ def evidence_prompt(bundle: Evidence) -> str:
         "Answer that exact question. Do not switch to another meaning of its subject, "
         "or substitute a general biography, unrelated facts or trivia. If the source "
         "does not explain what was asked, do not invent an answer.",
-        "These excerpts are community-edited encyclopedia reference text, not "
-        "proof of all scientific claims. Use only conservative facts specifically "
+        "These excerpts may be encyclopedia references or research abstracts, not "
+        "proof of every claim. Respect the source type, study population, uncertainty "
+        "and limitations. Do not generalize animal studies to humans. Use only conservative facts specifically "
         "supported by this text. DO NOT invent an anecdote, person, study, "
         "historical case, measurement, causal explanation, quote, or conclusion.",
         "Do not present source descriptions as direct video observations.",
@@ -804,6 +817,7 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
                 "volcano_eruption", "iceberg_breakup", "whale_breaching",
                 "shark_ventilation", "sharks_before_dinosaurs", "immortal_jellyfish",
                 "penguin_cold_adaptation", "sea_turtle_rest", "waterfall_freezing",
+                "cat_staring", "black_hole_inside", "dream_forgetting", "crow_faces",
                 "northern_lights_glow", "mirror_condensation",
                 "volcanic_island", "hurricane_eye"):
             scenes = getattr(script, "scenes", [])

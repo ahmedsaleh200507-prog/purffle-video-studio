@@ -188,6 +188,7 @@ def main():
                     "mirror_condensation", "iceberg_breakup",
                     "whale_breaching", "lightning_thunder_delay",
                     "ocean_glow_bioluminescence",
+                    "black_hole_inside", "dream_forgetting",
                 }
                 fast_wildlife = verified_kind in {"immortal_jellyfish", "penguin_cold_adaptation"}
                 target_count = (4 if fast_wildlife else
@@ -258,6 +259,20 @@ def main():
                             'SCIENCE_REPORT', 'science-report.json')
                         review_feedback_text = rejected_claim_feedback(
                             feedback_path, screenplay)
+                        # On a fully unsupported draft, refresh the evidence once
+                        # instead of forcing the same irrelevant source to answer.
+                        if attempt == 0:
+                            try:
+                                report_data = json.loads(Path(feedback_path).read_text(encoding="utf8"))
+                                checks = report_data.get("scene_checks", [])
+                                if not checks or not any(row.get("supported") is True for row in checks):
+                                    alternative_sources = discover_evidence(topic, s.language,
+                                        exclude_urls=[row["url"] for row in evidence.sources])
+                                    evidence = alternative_sources
+                                    review_feedback_text += "\nUse the refreshed references; ignore the previous unrelated source."
+                                    print("[RESEARCH] Replaced unsupported source bundle", flush=True)
+                            except (RuntimeError, OSError, ValueError, KeyError):
+                                print("[RESEARCH] No alternative source bundle; original review remains mandatory", flush=True)
                         # Use fewer genuinely supported factual statements
                         # instead of inventing four separate 'facts' when the
                         # available references can only support two or three.

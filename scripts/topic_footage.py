@@ -58,7 +58,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird horse elephant lion tiger penguin turtle
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
@@ -118,6 +118,14 @@ def words(value: str) -> set[str]:
 def subject_terms(topic: str) -> set[str]:
     basic = words(topic) - STOP
     expanded = set(basic)
+    # Explicit observable context for abstract subjects. These never claim
+    # a camera filmed a dream or the interior of a black hole.
+    from curiosity_reference_dossiers import exact_kind
+    kind = exact_kind(str(topic).casefold())
+    if kind == "black_hole_inside":
+        expanded.update({"telescope", "observatory", "star", "night", "sky", "astronomy"})
+    elif kind == "dream_forgetting":
+        expanded.update({"person", "sleep", "sleeping", "bed", "waking", "wake"})
     expanded.update(GERMAN_FILMABLE[word] for word in basic
                     if word in GERMAN_FILMABLE)
     # Each group must be *activated* by a concrete word in the original title;
