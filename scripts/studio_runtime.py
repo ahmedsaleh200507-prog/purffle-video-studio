@@ -582,7 +582,7 @@ class StrictVisuals:
                             raise ValueError(
                                 "visual_director_action_metadata_mismatch: "
                                 "provider cannot establish required visible action")
-                    if synthetic_metadata(" ".join((str(item.text), str(license_info.get("source_page", ""))))):
+                    if synthetic_metadata(" ".join((data["visual_search_query"], str(item.text), str(license_info.get("source_page", ""))))):
                         raise ValueError("explicit_synthetic_footage_metadata")
                     if relaxed and hasattr(self.matcher, "metadata_score"):
                         score = self.matcher.metadata_score(spec, item.text)
@@ -925,9 +925,10 @@ class StrictVisuals:
                             match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
                                 profile, final_frames, self.matcher, spec)
                             from topic_footage import is_black_sand_topic
+                            from curiosity_reference_dossiers import exact_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
-                                    (is_black_sand_topic(topic) and match["hybrid_subject_guard"]["state"] != "corroborated")):
+                                    ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
                     if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
