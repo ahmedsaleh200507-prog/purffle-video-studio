@@ -54,7 +54,7 @@ def estimate_story_seconds(screenplay, language):
 
 def draft_theme_story(studio, settings, topic, original_evidence):
     from hybrid_studio import editorial_evidence
-    from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback
+    from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
     from retention_storyboard import audit_storyboard
     from cloud_model_router import model_role
@@ -65,6 +65,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     evidence = editorial_evidence(topic, settings.language, original_evidence)
     report = os.environ.get("SCIENCE_REPORT", "science-report.json")
     feedback = ""
+    refreshed = False
     for attempt in range(3):
         screenplay = None
         try:
@@ -82,6 +83,22 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 raise
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
+            if not refreshed and "unsupported narration scene" in str(exc) and evidence.method == "model_screened_reference":
+                refreshed=True
+                import json
+                from pathlib import Path
+                try:
+                    checks=json.loads(Path(report).read_text(encoding="utf-8")).get("scene_checks",[])
+                except (OSError,ValueError,TypeError):
+                    checks=[]
+                if not any(row.get("supported") is True for row in checks):
+                    try:
+                        new=discover_evidence(topic,settings.language,exclude_urls=[s["url"] for s in evidence.sources])
+                        evidence=new
+                        feedback += " Use the refreshed reference passages, not the previous unsupported source."
+                        print("[RESEARCH] Replaced wholly unsupported source bundle",flush=True)
+                    except RuntimeError as research_error:
+                        raise RuntimeError("science_sources_unavailable: no alternative relevant references after fully unsupported draft") from research_error
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
     # Keep the approved speech exactly as written. Search broad topic-related

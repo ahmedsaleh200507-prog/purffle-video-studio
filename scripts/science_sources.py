@@ -356,8 +356,17 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     endpoint = f"https://{lang}.wikipedia.org/w/api.php"
     client = session or requests.Session()
     from research_fallback import research_queries, europe_pmc_sources
-    from question_grounding import has_answer_intent
+    from question_grounding import has_answer_intent, research_family
     excluded = set(exclude_urls)
+    family = research_family(topic)
+    # For these mechanism questions use verified paper identifiers and a vetted
+    # university reference before generic encyclopedia results.
+    if family:
+        from research_fallback import university_sources
+        primary = university_sources(client, topic, exclude_urls=excluded)
+        primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
+        if primary:
+            return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
     queries = tuple(dict.fromkeys((
         search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
     )))[:5]
@@ -405,7 +414,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         for page in pages:
             title = str(page.get("title") or "").strip()
             extract = re.sub(r"\s+", " ", str(page.get("extract") or "")).strip()
-            if (not title or page.get("missing") or len(extract) < 180
+            if (not title or title.casefold().startswith(('list of ', 'liste der ', 'liste von ')) or page.get("missing") or len(extract) < 180
                     or "may refer to:" in extract[:150].casefold()):
                 continue
             from question_grounding import reference_relevant

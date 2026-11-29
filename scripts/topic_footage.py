@@ -58,7 +58,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
@@ -440,6 +440,10 @@ def deterministic_stock_shots(topic: str):
             ("aurora", "aurora over mountains"),
             ("aurora", "green northern lights"),
         ]
+    elif 'mantis' in t and 'shrimp' in t:
+        choices = [('mantis shrimp',q) for q in ('mantis shrimp underwater','peacock mantis shrimp','mantis shrimp close up','stomatopod underwater')]
+    elif t & {'ant'} and any(x in topic.casefold() for x in ('fungus','fungal','zombie','ophiocordyceps')):
+        choices = [('ant',q) for q in ('carpenter ant macro','ant crawling leaf','ant close up','ants climbing plant')]
     elif t & {"geyser", "geysir", "geysire"}:
         choices = [("geyser", q) for q in ("geyser erupting", "geyser steam water",
                    "geothermal geyser", "geyser eruption close up")]
