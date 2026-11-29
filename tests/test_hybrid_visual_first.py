@@ -141,7 +141,11 @@ def test_production_115_bounded_source_repairs(monkeypatch,tmp_path,language,suc
         with pytest.raises(RuntimeError,match="unsupported narration scene"):
             draft_from_verified_footage(studio,SimpleNamespace(language=language),topic,evidence)
     assert len(calls)==(successful_attempt or 4)
-    assert len(set(calls))==len(calls)
+    assert len(set(calls[:3]))==3
+    if successful_attempt is None:
+        # Last repair can reuse an already successful writer; no requirement
+        # to exhaust distinct endpoints merely to rewrite the same facts.
+        assert calls[-1] in calls[:3]
     assert "UNSUPPORTED" in feedback[1]
     assert "source fact cards" in feedback[2]
 
