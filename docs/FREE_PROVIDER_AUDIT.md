@@ -3,7 +3,7 @@
 Existing production unchanged. No new paid calls, no music, voice, caption,
 editing, upload, or synthetic footage changes.
 
-Text audit: identical bilingual two-scene brief for 13 candidate endpoints.
+Text audit: identical bilingual two-scene brief for 12 candidate endpoints.
 Vision audit: 8 endpoints, two previously replayed animal clips (Pixabay
 170617 and 213130), three actual decoded frames displayed side by side as
 analysis input. Not continuous video or proof of camera origin. Local
@@ -41,3 +41,7 @@ approval; separately inspect human ratings and independent source checks
 before any model enters production. The comparison is deliberately bounded.
 First run via PR, subsequent run via Actions workflow dispatch after merge.
 No new provider automatically enters cloud_model_router.
+
+## NVIDIA key refresh
+
+Initial run 46269919217 returned HTTP 410 for Nemotron 3 Super and NVIDIA-hosted Gemma 4, while Nemotron 3 Ultra returned structurally valid bilingual JSON. Removed these two retired test IDs from the NVIDIA text allowlist; added the Nemotron 3.5 Lightning endpoint visibly listed in the user's Build catalogue. PR rerun is NVIDIA-only; manual dispatch can select any provider. Free prototype confirmation remains mandatory. New API key validity and model endpoint support must be demonstrated by the next live run. Vision upload still requires separate fixture approval.

@@ -20,7 +20,7 @@ from science_fact_guard import validate_unsourced_quantities
 TEXT_MODELS={
     "gemini":("gemini-4-hydrogen","gemini-3.8-flash","gemini-3.1-flash-lite"),
     "groq":("openai/gpt-oss-120b","qwen/qwen3.8-27b","openai/gpt-oss-20b"),
-    "nvidia":("nvidia/nemotron-3-super-120b-a12b","nvidia/nemotron-3-ultra-550b-a55b","google/gemma-4-31b-it"),
+    "nvidia":("nvidia/nemotron-3-ultra-550b-a55b","nvidia/nemotron-3.5-lightning-30b-a3b"),
     "openrouter":("nvidia/nemotron-3-ultra-550b-a55b:free","google/gemma-4-31b-it:free"),
     "mistral":("mistral-small-latest",),
     "cloudflare":("@cf/meta/llama-3.3-70b-instruct-fp8-fast",),
@@ -186,8 +186,11 @@ def vision_messages(image):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--mode",choices=("text","vision"),required=True)
+    p.add_argument("--provider",choices=("all",*KEYS),default="all")
     args=p.parse_args()
     models=TEXT_MODELS if args.mode=="text" else VISION_MODELS
+    if args.provider!="all":
+        models={args.provider:models[args.provider]}
     report={"mode":args.mode,"scope":"isolated equal-input provider diagnostic; not a production gate, independent fact check or human approval","cases":[]}
     eligible=[k for k in models if eligibility(k,os.environ)=="eligible"]
     if args.mode=="vision" and os.getenv("PURFFLE_PUBLIC_ANIMAL_FIXTURES_APPROVED")!="1":

@@ -1,6 +1,12 @@
 name: '17 - Free Text and Vision Provider Audit'
 on:
   workflow_dispatch:
+    inputs:
+      provider:
+        description: Provider to test (all or one)
+        type: choice
+        options: [all, gemini, groq, nvidia, openrouter, mistral, cloudflare]
+        default: all
   pull_request:
     branches: [main]
     paths:
@@ -62,7 +68,9 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq ffmpeg
           fi
-      - run: python scripts/free_provider_audit.py --mode ${{ matrix.mode }}
+      - run: python scripts/free_provider_audit.py --mode ${{ matrix.mode }} --provider "$AUDIT_PROVIDER"
+        env:
+          AUDIT_PROVIDER: ${{ github.event_name == 'pull_request' && 'nvidia' || inputs.provider || 'all' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
