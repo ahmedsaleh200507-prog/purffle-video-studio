@@ -34,3 +34,8 @@ def test_shorts_render_path_keeps_narration_only():
     assert "mix_soundtrack(" not in source
     assert '"policy": "narration_only"' in source
     assert "music_volume=0, sound_effects=False" in source
+
+
+def test_shorts_disable_yellow_progress_bar():
+    source=Path("scripts/render_job.py").read_text()
+    assert "progress_bar=False" in source
