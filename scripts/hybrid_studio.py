@@ -52,6 +52,7 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
         attempt_limit = 4
         for attempt in range(attempt_limit):
             screenplay=None
+            author={"accepted":[]}
             attempt_log=None
             review_path=(report.with_name(report.stem+f"-creative-{attempt+1}"+report.suffix)
                          if compare else report)
@@ -83,9 +84,11 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
                 attempt_log["state"]="screened"
                 if len(accepted) >= 2:
                     break
-                feedback=("Create a genuinely different compact hook and story angle "
+                feedback=("Create a genuinely different hook and story angle "
                           "using the same verified footage and supported facts. "
-                          "Do not introduce new factual claims or lengthen the script.")
+                          "Make the causal answer and memorable payoff more satisfying, "
+                          "without repeating facts or adding filler. Use the natural time "
+                          "needed, under 60 seconds and within the footage limits.")
             except (RuntimeError,ValueError,TypeError) as exc:
                 if compare:
                     if attempt_log is None:
