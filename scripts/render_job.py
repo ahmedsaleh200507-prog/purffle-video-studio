@@ -141,7 +141,7 @@ def main():
                     tts_engine='piper', offline=False, script_review='off', seo_keywords=False,
                     resolution=tuple(int(v) for v in os.environ.get('RESOLUTION', '720x1280').lower().split('x')), fps=30, max_shot_seconds=0, transition='none',
                     background_video='', music_volume=0, sound_effects=False,
-                    caption_emoji=False, color_grade='none', ken_burns=False,
+                    caption_emoji=False, color_grade='none', ken_burns=False, progress_bar=False,
                     end_cta='', watermark='none', hook_overlay=False,  # Keep title area blank in every Short; preserve word captions.
                     upload=False, also_languages=[], localize_metadata=[], notify_webhook='',
                     workers=1, crf=18, preset='medium', target_seconds=24)  # Bootstrap only; topic-adaptive duration set after footage/evidence
