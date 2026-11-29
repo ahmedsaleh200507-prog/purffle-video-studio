@@ -7,6 +7,22 @@ import re
 import math
 
 PROFILES = {
+    "mantis_shrimp": {
+        "positive": ("A real mantis shrimp (stomatopod) underwater with stalked eyes and raptorial front limbs.",
+                     "A real peacock mantis shrimp on the seabed."),
+        "negative": ("A jellyfish drifting in seawater.", "Ice cubes or bubbles in water.",
+                     "An ordinary fish, prawn or lobster, not a mantis shrimp."),
+        "caption_positive": r"\b(?:mantis shrimp|stomatopod|peacock mantis|fangschreckenkrebs)\b",
+        "caption_negative": r"\b(?:jellyfish|sea jelly|ice cubes?|icy water|ice water|fish|lobster|prawn|krill)\b",
+    },
+    "zombie_ant": {
+        "positive": ("A real ant with six legs and elbowed antennae crawling on a leaf.",
+                     "A real ant infected by Ophiocordyceps fungus on vegetation."),
+        "negative": ("A woodpecker or other bird on a tree.", "A spider or beetle rather than an ant.",
+                     "An empty forest or a mushroom without an ant."),
+        "caption_positive": r"\b(?:ants?|carpenter ants?)\b",
+        "caption_negative": r"\b(?:woodpeckers?|birds?|spiders?|beetles?|butterfl(?:y|ies)|moths?)\b",
+    },
     'ocean_glow': {
         'positive': ('Real blue bioluminescent plankton visibly glowing in dark seawater.', 'Real blue luminous waves on a beach at night.'),
         'negative': ('Ordinary ocean waves in daylight.', 'Dark ocean waves with no visible blue light.', 'A blue lit swimming pool or blue reflected artificial light.'),
@@ -80,6 +96,13 @@ def profile_for(topic):
     from curiosity_reference_dossiers import exact_kind
     from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
     terms = words(topic)
+    normalized = str(topic).casefold()
+    if ({"mantis", "shrimp"} <= terms or "stomatopod" in terms
+            or "fangschreckenkrebs" in normalized):
+        return PROFILES["mantis_shrimp"]
+    if (("ant" in terms or "ants" in terms or "ameise" in normalized)
+            and re.search(r"zombie|fungus|fungal|ophiocordyceps|pilz", normalized)):
+        return PROFILES["zombie_ant"]
     if is_glowing_ocean_topic(topic):
         return PROFILES['ocean_glow']
     if is_lava_ocean_topic(topic):
