@@ -76,3 +76,32 @@ def test_guard_is_before_candidate_pool():
     from pathlib import Path
     source=Path("scripts/studio_runtime.py").read_text()
     assert source.index('match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(')<source.index("pool.add(")
+
+
+@pytest.mark.parametrize("topic", ["Why Do Some Beaches Have Black Sand?",
+                                  "Warum haben manche Strände schwarzen Sand?"])
+def test_production_115_black_sand_qualifier(topic):
+    from topic_footage import deterministic_stock_shots, specific_stock_queries
+    profile = profile_for(topic)
+    assert profile is not None
+    assert caption_state(profile, "A beach covered with rounded pebbles.") == "contradicted"
+    assert caption_state(profile, "Waves rolling onto black sand.") == "corroborated"
+    assert caption_state(profile, "Ocean waves.") == "uncertain"
+    wrong = [.20,.19,.31,.28,.25]
+    right = [.32,.30,.20,.21,.21]
+    assert contrast_review(profile,[1,2,3],lambda f,c:[wrong,wrong,right])["state"] == "contradicted"
+    assert contrast_review(profile,[1,2,3],lambda f,c:[right,right,wrong])["state"] == "corroborated"
+    assert all("black" in p["visual_search_query"] for p in deterministic_stock_shots(topic))
+    assert "beach" not in specific_stock_queries(topic,["beach","black sand beach"])
+
+
+def test_production_115_glowing_ocean_searches_preserve_phenomenon():
+    from topic_footage import specific_stock_queries
+    query = specific_stock_queries("Why Does the Ocean Glow at Night?",
+                                   ["wave","wave ambient","glowing plankton sea"])
+    assert "wave" not in query and "wave ambient" not in query
+    assert "glowing plankton sea" in query
+    assert "noctiluca sea sparkle" in query
+    assert len(query) == len(set(query))
+    original = ["wave", "wave ambient"]
+    assert specific_stock_queries("Why Do Waves Break?",original) == original
