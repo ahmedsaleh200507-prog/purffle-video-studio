@@ -929,7 +929,12 @@ class StrictVisuals:
                             from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             from hybrid_subject_guard import PROFILES
-                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora'))
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant'))
+                            # Reject measured independent disagreement for the two previously misidentified animal topics.
+                            secondary = (match.get("crop_subject_proof") or {}).get("siglip_shadow_review", {})
+                            if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant"))
+                                    and secondary.get("state") == "observed" and secondary.get("agrees") is False):
+                                raise ValueError("hybrid_subject_secondary_disagreement: SigLIP did not corroborate the requested animal")
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
                                     (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
                                     ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
