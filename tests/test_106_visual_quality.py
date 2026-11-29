@@ -48,9 +48,16 @@ def test_106_ship_detector_compares_docks_and_cranes_not_just_empty_sea():
 def test_106_illustrative_crop_gate_runs_before_scene_is_selected():
     from pathlib import Path
     src = Path("scripts/studio_runtime.py").read_text(encoding="utf-8")
-    assert src.index("assess_portrait_pillarbox(crop_frames)") < src.index(
-        'scene.update({"status": "selected"')
-    assert "portrait_pillarbox_invalid" in src
+    # The selection helper is defined before the candidate loop, but
+    # called only AFTER validation. Test invocation order, not definition order.
+    gate = src.index("assess_portrait_pillarbox(crop_frames)")
+    rejection = src.index("portrait_pillarbox_invalid", gate)
+    proof = src.index("verify_crop_subject(crop_frames,spec,self.matcher)", rejection)
+    pool_add = src.index("pool.add(", proof)
+    direct_commit = src.index("return commit_candidate(", pool_add)
+    pool_commit = src.index("return commit_candidate(*winner[1])", direct_commit)
+    assert gate < rejection < proof < pool_add < direct_commit < pool_commit
+    assert 'if not crop_integrity["verified"]:' in src[gate:proof]
 
 
 def test_103_white_picture_frame_rejected():

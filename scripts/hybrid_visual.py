@@ -79,6 +79,10 @@ def seed_plans(topic):
     from curiosity_reference_dossiers import exact_kind
     k=exact_kind(topic)
     t=words(topic)
+    if k=="cat_staring":
+        t.add("cat")
+    elif k=="crow_faces":
+        t.add("crow")
     subjects=[]
     if k=="black_hole_inside":
         subjects=[("night sky","stars night sky"),("telescope","observatory telescope"),

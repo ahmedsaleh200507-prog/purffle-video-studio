@@ -126,6 +126,10 @@ def subject_terms(topic: str) -> set[str]:
         expanded.update({"telescope", "observatory", "star", "night", "sky", "astronomy"})
     elif kind == "dream_forgetting":
         expanded.update({"person", "sleep", "sleeping", "bed", "waking", "wake"})
+    elif kind == "cat_staring":
+        expanded.add("cat")
+    elif kind == "crow_faces":
+        expanded.update({"crow", "raven"})
     expanded.update(GERMAN_FILMABLE[word] for word in basic
                     if word in GERMAN_FILMABLE)
     # Each group must be *activated* by a concrete word in the original title;
