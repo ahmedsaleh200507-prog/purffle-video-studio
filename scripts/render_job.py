@@ -189,7 +189,9 @@ def main():
                     "whale_breaching", "lightning_thunder_delay",
                     "ocean_glow_bioluminescence",
                 }
-                target_count = (2 if verified_kind == "northern_lights_glow"
+                fast_wildlife = verified_kind in {"immortal_jellyfish", "penguin_cold_adaptation"}
+                target_count = (4 if fast_wildlife else
+                                2 if verified_kind == "northern_lights_glow"
                                 else 2 if verified_kind in concise_kinds
                                 else 3 if (verified_kind or
                                            _lightning_repeated_topic(topic))
@@ -335,10 +337,38 @@ def main():
             ledger_before = (ledger_path.read_bytes()
                              if ledger_path.is_file() else None)
             try:
-                palette = prepare_verified_palette(
-                    os.environ['VIDEO_TOPIC'], s, storyboard=screenplay,
-                    min_scenes=script_scene_count, max_scenes=script_scene_count,
-                    clip_seconds=10.0)
+                try:
+                    palette = prepare_verified_palette(
+                        os.environ['VIDEO_TOPIC'], s, storyboard=screenplay,
+                        min_scenes=script_scene_count, max_scenes=script_scene_count,
+                        clip_seconds=10.0,
+                        **({"shot_budget_seconds": 100, "stop_on_missing": True}
+                           if fast_wildlife and script_scene_count == 4 else {}))
+                except RuntimeError as fast_error:
+                    if not (fast_wildlife and script_scene_count == 4 and
+                            "media_preflight_insufficient_footage" in str(fast_error)):
+                        raise
+                    # A fourth unique real shot is a preference, not a new
+                    # production blocker. Reuse the complete reviewed three-
+                    # scene variant, never remove narration or reuse a clip.
+                    if ledger_before is None:
+                        ledger_path.unlink(missing_ok=True)
+                    else:
+                        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+                        ledger_path.write_bytes(ledger_before)
+                    print("[CURIOSITY PACING] Four-shot search incomplete; retry full three-shot dossier", flush=True)
+                    with use_story_scene_target(3):
+                        screenplay, pick, writer = approved_dossier_draft(
+                            topic, s.language, evidence, scene_count=3)
+                    validate_unsourced_quantities(screenplay, topic)
+                    storyboard_audit = audit_storyboard(topic, screenplay, s.language)
+                    screen_narration(screenplay, evidence, studio.llm,
+                                     path=os.environ.get('SCIENCE_REPORT', 'science-report.json'))
+                    save_reviewed_script(screenplay, s.language, topic)
+                    script_scene_count = 3
+                    palette = prepare_verified_palette(
+                        topic, s, storyboard=screenplay,
+                        min_scenes=3, max_scenes=3, clip_seconds=10.0)
             except RuntimeError as footage_error:
                 if 'media_preflight_insufficient_footage' not in str(footage_error):
                     raise
@@ -493,6 +523,15 @@ def main():
             expected_size=(s.width, s.height),
             expected_duration=float(voice_data['duration']) + END_PAD,
             expected_text=expected_text)
+        # Check dry narration first; music cannot hide a silent voice. Mix
+        # only after that gate, keep the verified video stream byte-for-byte,
+        # and retain the dry MP4 if optional audio finishing fails.
+        from curiosity_soundtrack import mix_soundtrack
+        soundtrack = mix_soundtrack(video, full_qa['duration'], validator=lambda path: validate_timeline(
+            path, folder / 'captions.srt', expected_size=(s.width, s.height),
+            expected_duration=float(voice_data['duration']) + END_PAD, expected_text=expected_text))
+        full_qa['soundtrack'] = soundtrack
+        write_json(target.with_name('soundtrack-report.json'), soundtrack)
         write_json(target.with_name('output-qa.json'), full_qa)
         result.update(status='ok', stage='complete', mp4=str(video), output_probe=info,
                       footage_report=os.environ['FOOTAGE_REPORT'],
@@ -504,7 +543,7 @@ def main():
                           if os.environ.get('PURFFLE_MEDIA_FIRST', '1') == '1' else None,
                       science_report=os.environ.get('SCIENCE_REPORT', 'science-report.json'),
                       science_screening=evidence.method if os.environ.get('PURFFLE_MEDIA_FIRST', '1') == '1' else 'legacy_unreviewed',
-                      test_result='validated_output', sources=sorted({x['source'] for x in footage['scenes']}))
+                      soundtrack=soundtrack, test_result='validated_output', sources=sorted({x['source'] for x in footage['scenes']}))
     except Exception as exc:
         logging.exception('Video production failed')
         result.update(error=str(exc), exception_type=type(exc).__name__, stage=stage)

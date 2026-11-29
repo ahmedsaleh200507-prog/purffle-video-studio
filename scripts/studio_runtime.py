@@ -1428,6 +1428,8 @@ For a blue-sky explanation, end with directly filmable sky, clouds, sunset,
 or sunlight footage, never people commenting on the explanation. Length is FLEXIBLE based on the topic, available verified footage and real facts: do not force 30 seconds, pad narration or loop clips. FIRST 1–2 SECONDS: immediate compelling real moving subject with a short truthful spoken hook (NO giant title overlay). Then move through curiosity, development with fresh facts, and a complete truthful payoff. Keep the opening short regardless of the video length. The system will fail a scene when
 exact suitable footage cannot be verified; never weaken the scene to hide that failure.
 """
+        from retention_storyboard import curiosity_writer_brief
+        user += "\n\n" + curiosity_writer_brief()
         from visual_director import story_scene_target
         target_scenes = story_scene_target()
         if target_scenes is not None:

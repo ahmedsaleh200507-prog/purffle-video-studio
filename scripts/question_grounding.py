@@ -69,9 +69,9 @@ def wildlife_dossier(data, kind, language, count):
             ["Eine winzige Quallenart kann ihren Lebenszyklus zurückdrehen.",
              "Bei Stress kann die unsterbliche Qualle in ein früheres Entwicklungsstadium zurückkehren und erneut heranwachsen.",
              "Unverwundbar ist sie nicht. Sie kann noch immer von Fressfeinden getötet werden."] if de else
-            ["One tiny jellyfish has a trick that sounds impossible: it can reverse its life cycle.",
-             "When stressed, the immortal jellyfish can return to an earlier stage called a polyp and grow up again.",
-             "But immortality has a catch. It can still be eaten by predators."])
+            ["Getting older is not always a one-way trip. One tiny jellyfish can reverse its life cycle.",
+             "Under stress, it can return to a polyp, then grow into a jellyfish again.",
+             "But there is a catch. It can still be eaten. Immortal does not mean invincible."])
         obj = "jellyfish"
         queries = ["jellyfish underwater close up", "Turritopsis dohrnii jellyfish", "jellyfish swimming underwater"]
         description = "The life cycle of Turritopsis dohrnii. Jellyfish footage may be illustrative; it does not identify the species or show the reversal."
@@ -81,11 +81,11 @@ def wildlife_dossier(data, kind, language, count):
             ["Kaiserpinguine überstehen sogar die eisige Kälte des antarktischen Winters.",
              "Dichte Federn und eine Fettschicht halten die Körperwärme zurück.",
              "Bei extremer Kälte rücken Kaiserpinguine eng zusammen und wechseln ihre Positionen, damit auch die äußeren Tiere sich aufwärmen können."] if de else
-            ["Emperor penguins face bitter winter cold, but they have remarkable ways to stay warm.",
-             "Dense layers of feathers and body fat insulate them, slowing the loss of body heat.",
-             "In extreme cold, emperor penguins huddle together and take turns moving toward the warmer middle."])
+            ["A penguin faces bitter cold. How does it keep its body warm?",
+             "Dense feathers and body fat slow heat loss. But emperor penguins have another trick.",
+             "They huddle together and take turns moving toward the warmer middle. The group helps them survive the cold."])
         obj = "penguin"
-        queries = ["emperor penguin snow", "penguin feathers close up", "emperor penguins huddling"]
+        queries = ["emperor penguins snow colony", "emperor penguin feathers close up", "emperor penguin huddle group snow"]
         description = "Cold adaptations of emperor penguins. Related penguin footage may illustrate the subject rather than a specific colony."
     if count == 2:
         lines = [lines[0] + " " + lines[1], lines[2]]
@@ -96,19 +96,19 @@ def wildlife_dossier(data, kind, language, count):
                       "Bei Stress kann sie in ein früheres Entwicklungsstadium zurückkehren.",
                       "Aus diesem Polypenstadium können sich wieder Quallen entwickeln.",
                       "Unverwundbar ist sie nicht. Sie kann noch immer von Fressfeinden getötet werden."] if de else
-                     ["One tiny jellyfish can reverse its own life cycle.",
-                      "When stressed, the immortal jellyfish can return to an earlier developmental stage.",
-                      "From the polyp stage, jellyfish can develop once more.",
+                     ["One tiny jellyfish can turn back its biological clock.",
+                      "Under stress, it can return to an earlier stage called a polyp.",
+                      "Then it can develop into a jellyfish all over again.",
                       "But immortality has a catch. It can still be eaten by predators."])
         else:
             lines = (["Kaiserpinguine überstehen die eisige Kälte des antarktischen Winters.",
                       "Dichte Federn isolieren den Körper gegen die Kälte.",
                       "Eine Fettschicht hilft ebenfalls, Körperwärme zu bewahren.",
                       "Bei extremer Kälte rücken Kaiserpinguine eng zusammen und wechseln ihre Positionen."] if de else
-                     ["Emperor penguins survive the bitter cold of the Antarctic winter.",
-                      "Dense layers of feathers insulate them against the cold.",
-                      "Body fat also helps them retain their body heat.",
-                      "In extreme cold, emperor penguins huddle together and take turns moving toward the warmer middle."])
+                     ["Emperor penguins face a brutal winter. How do they stay warm?",
+                      "Their dense feathers help trap heat against the cold.",
+                      "Body fat slows heat loss too. But there is another trick.",
+                      "They huddle together and take turns moving toward the warmer middle."])
         queries = [queries[0], queries[1], obj + " close up", queries[2]]
     elif count not in (None, 3):
         raise ValueError("wildlife dossier requires two to four scenes")

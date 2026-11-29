@@ -253,7 +253,8 @@ def illustrative_status(contract):
 
 def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                              min_scenes=3, max_scenes=4, clip_seconds=10.0,
-                             storyboard=None):
+                             storyboard=None, shot_budget_seconds=210,
+                             stop_on_missing=False):
     """Download, probe, and visually verify each potential shot BEFORE TTS.
 
     On failure there is an early, explicit media-preflight error rather than a
@@ -332,7 +333,7 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         # One bounded wall-clock budget for ALL aliases of one spoken scene.
         # Otherwise each alias gets a fresh 75s provider scan and a ten-video
         # batch can exceed the runner timeout before reaching the next scene.
-        shot_budget_deadline = time.monotonic() + 210
+        shot_budget_deadline = time.monotonic() + max(30, min(210, float(shot_budget_seconds)))
         for query in queries:
             if time.monotonic() >= shot_budget_deadline:
                 attempts.append({"scene": slot, "query": query,
@@ -374,6 +375,8 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                 "scene": slot, "status": "unavailable",
                 "reason": "No verified real video satisfies this spoken scene's "
                           "action, license, portrait crop and motion rules."})
+            if stop_on_missing:
+                break
     # Rank the ACTUAL first 1.2 seconds across all accepted real clips.
     # Fail before TTS if no vivid, moving, topic-relevant opening exists.
     from opening_impact import prioritize_opening
