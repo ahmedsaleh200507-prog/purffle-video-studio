@@ -274,6 +274,12 @@ def _recover_short(topic,language,target):
     (target/"media-mix.json").write_text(json.dumps(mix,indent=2),encoding="utf8")
     print("[VIDEO FIRST]",mix,flush=True)
     (target/"credits.json").write_text(json.dumps(credits,indent=2,ensure_ascii=False),encoding="utf8")
+    from curiosity_soundtrack import mix_soundtrack
+    soundtrack=mix_soundtrack(out,qa["duration"],validator=lambda path: validate_timeline(
+        path,captions,expected_size=(1080,1920),expected_duration=offset,
+        expected_text=" ".join(scene["narration"] for scene in data["scenes"])))
+    qa["soundtrack"]=soundtrack
+    (target/"soundtrack-report.json").write_text(json.dumps(soundtrack,indent=2),encoding="utf8")
     (target/"output-qa.json").write_text(json.dumps(qa,indent=2),encoding="utf8")
     shutil.rmtree(work,ignore_errors=True)
     return {"status":"review","mp4":str(out),"resolution":"1080x1920","duration":qa["duration"],

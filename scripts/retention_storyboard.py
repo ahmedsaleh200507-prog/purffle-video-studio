@@ -83,6 +83,24 @@ def editorial_phase_windows(seconds: float = STANDARD_SECONDS) -> list[dict]:
     ]
 
 
+def curiosity_writer_brief() -> str:
+    return (
+        "CURIOSITY-FIRST SOCIAL SHORT, NOT A LECTURE. Open with a concrete "
+        "surprise, contrast, mystery or counterintuitive fact, preferably in "
+        "the first five to eight spoken words. Use short conversational "
+        "sentences, simple words and active verbs. Give a useful clue early; "
+        "do not stall with empty suspense. Build toward one memorable true "
+        "payoff or surprising limitation. Keep the topic's exact question "
+        "and all facts source-supported; no invented stakes, exaggerated "
+        "superlatives, fake cliffhangers or generic 'imagine' template. "
+        "Prefer distinct 3–5 second shots where footage is abundant, with "
+        "a new visible subject/action or framing for each beat. Do not "
+        "require extra shots when suitable real footage is scarce. "
+        "Write for a lively human-sounding delivery using natural punctuation. "
+        "End immediately after the answer, without a summary or CTA."
+    )
+
+
 def storyboard_writer_brief(scene_count: int, planned_seconds: int | None = None) -> str:
     if not 1 <= scene_count <= 6:
         raise ValueError("Retentive Shorts require 1 to 6 real scenes")
@@ -114,7 +132,8 @@ def storyboard_writer_brief(scene_count: int, planned_seconds: int | None = None
         "Do not loop footage or stretch narration to a specified length. "
         "Write a UNIQUE source-grounded explanation for THIS topic, "
         "avoid interchangeable or repetitive mass-produced shock-bait, "
-        "and retain the independent facts and footage review."
+        "and retain the independent facts and footage review. "
+        + curiosity_writer_brief()
     )
 
 
@@ -161,6 +180,11 @@ def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, plan
         "first_spoken_words": " ".join(_words(texts[0])[:7]),
         "last_scene_word_count": len(_words(texts[-1])),
         "narration_word_count": sum(map(lambda x: len(_words(x)), texts)),
+        "creative_style": "curiosity_first_social_short",
+        "editorial_pacing": {"scene_word_counts": [len(_words(t)) for t in texts],
+                            "opening_sentence_words": len(_words(re.split(r"[.!?]", texts[0], maxsplit=1)[0])),
+                            "preferred_shot_seconds": [3, 5],
+                            "enforcement": "advisory_not_a_new_failure_gate"},
         "originality_notes": [
             "Unique question-specific educational narration required",
             "Source licensing and truthful interpretation required",

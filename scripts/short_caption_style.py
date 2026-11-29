@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 SETTINGS=dict(caption_style="bold",caption_position="center",caption_font="",
-              caption_fontsize=0,caption_max_words=3,caption_uppercase=True,
+              caption_fontsize=0,caption_max_words=2,caption_uppercase=True,
               caption_emphasis=False,caption_emoji=False)
 
 def lock_settings(settings):
@@ -19,7 +19,7 @@ def install_style(overlays):
     overlays.CAPTION_STYLES["bold"]=overlays.CapStyle(
         fill="#FFFFFF",active="#FFE11A",spoken=None,stroke="#000000",
         stroke_ratio=.10,shadow=True,box=None,glow=None,
-        active_scale=1.12,pop=False,font="anton",emphasis=None)
+        active_scale=1.16,pop=False,font="anton",emphasis=None)
     overlays.CENTER_Y["center"]=.56
     original=overlays.needs_ass
     def needs_ass(settings):
