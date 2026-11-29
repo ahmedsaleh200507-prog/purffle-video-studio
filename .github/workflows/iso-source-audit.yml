@@ -1,0 +1,90 @@
+name: ISO Republic public video link audit
+on:
+  push:
+    branches: [test/iso-republic-video-source]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Ensure FFmpeg tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg
+          fi
+      - name: Check one public CC0 video download
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.robotparser, urllib.error, json, pathlib, subprocess, tempfile, time
+          base="https://isorepublic.com"
+          url=base+"/wp-content/uploads/2018/03/isorepublic-free-video-spider-walking-tree.mp4"
+          agent="Purffle-source-audit/1.0"
+          report={"source_page":base+"/video/spider-walking-on-tree/","licence_page":base+"/license/","url":url,"scope":"one published CC0 download link; no crawling; technical test only"}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw):
+                  return None
+          op=urllib.request.build_opener(NoRedirect())
+          def req(u):
+              return urllib.request.Request(u,headers={"User-Agent":agent})
+          try:
+              robots=urllib.robotparser.RobotFileParser()
+              try:
+                  with op.open(req(base+"/robots.txt"),timeout=15) as r:
+                      rules=r.read(128*1024).decode("utf-8","replace")
+                  robots.parse(rules.splitlines())
+                  allowed=robots.can_fetch(agent,url)
+                  report["robots_allowed"]=allowed
+              except urllib.error.HTTPError as e:
+                  report["robots_http"]=e.code
+                  allowed=False
+              if not allowed:
+                  report["state"]="robots_unconfirmed_or_disallowed"
+              else:
+                  delay=robots.crawl_delay(agent) or robots.crawl_delay("*") or 1
+                  if delay>60:
+                      raise ValueError("crawl delay exceeds audit budget")
+                  time.sleep(max(1,delay))
+                  with tempfile.TemporaryDirectory() as tmp:
+                      path=pathlib.Path(tmp)/"sample.mp4"
+                      with op.open(req(url),timeout=15) as response, path.open("wb") as out:
+                          report["content_type"]=response.headers.get("Content-Type")
+                          n=0
+                          deadline=time.monotonic()+60
+                          while True:
+                              if time.monotonic()>deadline:
+                                  raise TimeoutError()
+                              chunk=response.read(256*1024)
+                              if not chunk:
+                                  break
+                              n+=len(chunk)
+                              if n>25*1024*1024:
+                                  raise ValueError("size limit")
+                              out.write(chunk)
+                          report["bytes"]=n
+                      data=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height,codec_name:format=duration","-of","json",str(path)],timeout=15))
+                      stream=data["streams"][0]
+                      d=float(data["format"]["duration"])
+                      report.update(width=stream["width"],height=stream["height"],duration=d,codec=stream["codec_name"])
+                      frames=[]
+                      for fraction in (.15,.5,.85):
+                          raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(d*fraction),"-i",str(path),"-frames:v","1","-vf","scale=160:90","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=15)
+                          if len(raw)==160*90*3:
+                              frames.append(raw)
+                      diff=max((sum(abs(a-b) for a,b in zip(x,y))/len(x) for x,y in zip(frames,frames[1:])),default=0)
+                      report["frame_difference"]=round(diff,3)
+                      report["state"]="technical_candidate" if len(frames)==3 and min(stream["width"],stream["height"])>=720 and d>=5 and diff>=2 else "technical_rejected"
+                      report["real_camera_verified"]=False
+          except Exception as e:
+              report["state"]="access_or_probe_failed"
+              report["error_type"]=type(e).__name__
+          pathlib.Path("iso-video-audit.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iso-video-audit
+          path: iso-video-audit.json
