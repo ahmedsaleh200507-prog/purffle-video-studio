@@ -36,3 +36,27 @@ def test_casual_dossiers_still_require_exact_source_approved_text(topic,language
     script.scenes[-1].narration="This animal can never die."
     with pytest.raises(RuntimeError,match="science_claim_unverified"):
         screen_narration(script,discover_evidence(topic,language),None,path=tmp_path/"science.json")
+
+
+def test_curiosity_priority_and_single_call_hook_selection():
+    from retention_storyboard import EDITORIAL_PRIORITIES, storyboard_writer_brief
+    assert EDITORIAL_PRIORITIES == {
+        "curiosity":40,"engaging_delivery":30,
+        "surprising_supported_fact":20,"necessary_explanatory_detail":10}
+    assert sum(EDITORIAL_PRIORITIES.values()) == 100
+    for count in (2,3,4):
+        prompt=storyboard_writer_brief(count)
+        for needle in ("three openings", "ONLY the final script",
+                       "one connected thought", "not weighted trade-offs",
+                       "two-shot story", "worth telling someone else",
+                       "native everyday speech", "source-supported"):
+            assert needle in prompt
+
+def test_creative_preferences_are_reported_not_an_extra_gate():
+    script=SimpleNamespace(scenes=[
+        SimpleNamespace(narration="A cat might hear a sound you cannot."),
+        SimpleNamespace(narration="That faint noise can explain its mysterious stare.")])
+    audit=audit_storyboard("Why do cats stare at nothing?",script,"en")
+    assert audit["state"]=="editorial_screen_passed"
+    assert audit["editorial_priorities"]["curiosity"]==40
+    assert audit["editorial_pacing"]["enforcement"]=="advisory_not_a_new_failure_gate"
