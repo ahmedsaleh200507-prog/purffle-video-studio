@@ -206,9 +206,24 @@ def bioluminescence_visible_in_metadata(metadata: str) -> bool:
     return any(term in value for term in (
         "bioluminescen", "bioluminescent", "glowing plankton",
         "glowing ocean", "glowing sea", "blue glowing waves",
-        "blue glowing water", "plankton glow", "sea sparkle", "noctiluca",
+        "blue glowing water", "plankton glow", "sea sparkle", "glowing noctiluca",
         "glowing dinoflagellate", "ocean glowing",
         "sea glowing"))
+
+
+def specific_stock_queries(topic, queries):
+    """Avoid spending free provider quota on known inadmissible generic searches."""
+    if is_glowing_ocean_topic(topic):
+        filtered = [q for q in queries if bioluminescence_visible_in_metadata(q)]
+        filtered.extend(("noctiluca sea sparkle", "bioluminescent dinoflagellates",
+                         "glowing plankton ocean"))
+    elif is_black_sand_topic(topic):
+        filtered = [q for q in queries if "black sand" in q.casefold()
+                    or "black volcanic sand" in q.casefold()]
+        filtered.extend(("black sand beach", "black volcanic sand", "black sand waves"))
+    else:
+        return queries
+    return list(dict.fromkeys(filtered))
 
 
 def is_sudden_volcano_eruption_topic(topic: str) -> bool:
