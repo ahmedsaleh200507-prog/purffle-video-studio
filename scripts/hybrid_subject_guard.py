@@ -7,6 +7,15 @@ import re
 import math
 
 PROFILES = {
+    "mirror_condensation": {
+        "positive": ("A real fogged bathroom mirror covered in condensation droplets.",
+                     "A real bathroom mirror with visible steam or a hand wiping condensation."),
+        "negative": ("A hand drawing letters with a marker on a glass board or screen.",
+                     "A person holding a pen and writing on a transparent board.",
+                     "A clear mirror or unrelated glass surface without condensation."),
+        "caption_positive": r"\b(?:fogged mirror|foggy mirror|steamy mirror|condensation|water droplets|wiping.*mirror)\b",
+        "caption_negative": r"\b(?:marker|writing on a board|writing.*word|writing.*screen|pen.*writing)\b",
+    },
     "black_sand": {
         "positive": ("A real beach covered in fine black volcanic sand.",
                      "Ocean waves washing onto a dark black sandy shore."),
@@ -42,6 +51,9 @@ def profile_for(topic):
     from topic_footage import is_black_sand_topic
     if is_black_sand_topic(topic):
         return PROFILES["black_sand"]
+    from fact_checked_topics import verified_documentary_kind
+    if verified_documentary_kind(topic) == "mirror_condensation":
+        return PROFILES["mirror_condensation"]
     return PROFILES.get(exact_kind(topic))
 
 
