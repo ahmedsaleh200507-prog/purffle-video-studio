@@ -380,7 +380,9 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                 raise RuntimeError("media_preflight_inconsistent_scene_selection")
             selected_rows.append(matches[0])
             items.append(item)
-            plans.append(plan)
+            # Runtime can simplify an unfilmable query. The writer receives
+            # the exact plan actually inspected, not the obsolete request.
+            plans.append(_scene_data(matches[0].get('plan', plan)) if relaxed else plan)
             attempts.append({"scene": slot, "query": query, "status": "selected",
                              "required_seconds": scene_need,
                              "source": item.source, "id": item.id})
@@ -405,8 +407,20 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
             if len(items) == len(options) else
             {"state": "not_selected_incomplete_storyboard",
              "reason": "A narrated scene has no verified corresponding footage"})
+    elif len(items) < min_scenes:
+        opening_review = {"state": "not_selected_incomplete_palette"}
     else:
-        opening_review = prioritize_opening(topic, items, plans, selected_rows)
+        try:
+            opening_review = prioritize_opening(topic, items, plans, selected_rows)
+        except RuntimeError as exc:
+            # Preserve diagnostics even when no selected clip has a usable
+            # opening; do not mislabel this as an insufficient-footage error.
+            visuals.report.update(state="failed", error=str(exc),
+                                  strategy="hybrid_visual_first" if relaxed else "v3_media_first_verified_before_script_and_voice",
+                                  preflight_attempts=attempts,
+                                  opening_review={"state":"failed","reason":str(exc)})
+            visuals._save()
+            raise
     # Preserve failed candidate records when the preflight is incomplete.
     # Replacing them with selected_rows hid the real rejection reasons from
     # batch.failure_details and disabled the native-720 recovery decision.
