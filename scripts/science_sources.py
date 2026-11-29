@@ -456,6 +456,28 @@ def discover_evidence(topic: str, language="en", *, session=None) -> Evidence:
     return Evidence(str(topic), sources, "model_screened_reference")
 
 
+# Small editorial bonus ONLY for real, already topic-matching sentences.
+# This is a ranking cue, never a truth score or a requirement for acceptance.
+_CURIOSITY_CUE = re.compile(
+    r"\b(?:unusual|unique|unlike|instead|despite|even|surviv\w*|revers\w*|"
+    r"return\w*|regenerat\w*|hidden|discovered|unexpected|rare|"
+    r"ungewöhnlich|einzigartig|statt|obwohl|sogar|überleb\w*|"
+    r"zurückkehr\w*|entdeck\w*|selten)\b", re.I)
+_REFERENCE_FORMALITY = re.compile(
+    r"\b(?:taxonomic|classification|subspecies|phylogenetic|"
+    r"taxonomy|etymology|systematik|taxonomie|unterart)\b", re.I)
+
+
+def curiosity_fact_bonus(line):
+    """Prefer concise contrasts/abilities over formal taxonomy on a tie.
+
+    Bounded so that a more relevant source cannot lose merely because another
+    sentence contains an exciting word. Return no new factual content.
+    """
+    return min(2, len(_CURIOSITY_CUE.findall(str(line)))) - int(
+        bool(_REFERENCE_FORMALITY.search(str(line))))
+
+
 def source_fact_cards(bundle: Evidence, limit=6):
     """Highlight *actual* relevant source sentences; invent no extra facts.
 
@@ -483,6 +505,7 @@ def source_fact_cards(bundle: Evidence, limit=6):
             # The first ranked retrieved article is typically more relevant,
             # but only literal excerpt content, not our ranking, is usable.
             rank = 4 * topic_overlap + title_overlap + (2 if source_rank == 0 else 0)
+            rank += curiosity_fact_bonus(line)
             candidates.append((rank, source_rank, order, str(source["id"]), line))
     candidates.sort(key=lambda row: (-row[0], row[1], row[2]))
     result, seen = [], set()
@@ -517,14 +540,23 @@ def evidence_prompt(bundle: Evidence) -> str:
         "Use qualitative wording even when a reference has exact figures. "
         "Every factual assertion must be supported by the provided excerpts.",
         "If uncertain, give a simpler statement directly supported by the excerpts.",
+        "EDITORIAL ANGLE: Choose the most surprising relevant supported detail, "
+        "not a textbook introduction or taxonomy list. Explain it conversationally "
+        "in ordinary words. The viewer does not need to hear every available fact. "
+        "A clearly framed hypothetical or analogy may introduce the supported fact; "
+        "never invent a case or claim that the comparison literally happened. "
+        "For historical events or mysteries separate confirmed facts from theories "
+        "and unresolved questions.",
     ]
     cards = source_fact_cards(bundle)
     if cards:
         lines.extend([
             "SOURCE-OWNED FACT CARDS (literal sentences from the retrieved "
             "reference excerpts, NOT externally verified truth):",
-            "Write each narration sentence from only ONE explicitly supported "
-            "fact card. Do not manufacture intermediate causal steps, visual "
+            "Base each factual narration sentence on only ONE explicitly supported "
+            "fact card or a single literal passage below. Paraphrase in everyday speech; "
+            "do not read the encyclopedia aloud. A question or clear hypothetical "
+            "may set up the supported fact in the same scene. Do not manufacture intermediate causal steps, visual "
             "metaphors treated as physics, reflected-light claims, timings, "
             "sunsets, measurements or named discoveries unless the card states "
             "them explicitly. A shorter correct explanation is better than "
@@ -818,6 +850,10 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "in the cited reference. A clearly signalled visual metaphor such as "
         "'the lights seem to dance' is not a scientific causal claim: do not "
         "reject it just because the source uses different descriptive words. "
+        "Evaluate factual meaning, not academic wording. Everyday paraphrases, "
+        "a clearly hypothetical setup or obvious figurative comparison are acceptable "
+        "when the actual claim is fully supported and the scene contains a quoteable "
+        "source-backed fact. Never endorse unsupported literal implications. "
         "Every factual mechanism and scientific assertion still requires "
         "explicit support. Return JSON only. If supported, quote a short "
         "verbatim excerpt from the provided source (at least 20 characters). "

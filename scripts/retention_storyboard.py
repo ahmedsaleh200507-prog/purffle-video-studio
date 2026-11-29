@@ -85,19 +85,39 @@ def editorial_phase_windows(seconds: float = STANDARD_SECONDS) -> list[dict]:
 
 def curiosity_writer_brief() -> str:
     return (
-        "CURIOSITY-FIRST SOCIAL SHORT, NOT A LECTURE. Open with a concrete "
-        "surprise, contrast, mystery or counterintuitive fact, preferably in "
-        "the first five to eight spoken words. Use short conversational "
-        "sentences, simple words and active verbs. Give a useful clue early; "
-        "do not stall with empty suspense. Build toward one memorable true "
-        "payoff or surprising limitation. Keep the topic's exact question "
-        "and all facts source-supported; no invented stakes, exaggerated "
-        "superlatives, fake cliffhangers or generic 'imagine' template. "
-        "Prefer distinct 3–5 second shots where footage is abundant, with "
-        "a new visible subject/action or framing for each beat. Do not "
-        "require extra shots when suitable real footage is scarce. "
-        "Write for a lively human-sounding delivery using natural punctuation. "
-        "End immediately after the answer, without a summary or CTA."
+        "CURIOSITY-FIRST ENTERTAINMENT SHORT, NOT A LECTURE. Write for a "
+        "casual viewer scrolling on a phone, not a science classroom. "
+        "The priorities are surprise and curiosity, enjoyable storytelling, "
+        "then just enough information to satisfy the question. This style "
+        "applies to nature, strange true events, history, technology, space, "
+        "everyday life and human biology, not just scientific mechanisms. "
+        "Pick ONE compelling source-supported detail or contrast as the story's "
+        "center. Consider a few different hooks internally and choose the "
+        "most specific truthful one; do not spend extra model calls on them. "
+        "Start with a concrete surprise, paradox, relatable comparison or "
+        "short question that creates genuine curiosity, ideally in five to "
+        "eight spoken words. A vivid spoken hypothetical is fine if clearly "
+        "hypothetical and not presented as real footage or a real event. "
+        "Do not recycle 'imagine', 'there is a catch', or any one hook formula "
+        "for every topic. Speak like an engaging friend: use everyday words, "
+        "active verbs, varied sentence rhythm, short sentences, and natural "
+        "English or German. Skip Latin species names, definitions, terminology, "
+        "technical details and academic explanations unless essential to the "
+        "answer; when necessary, explain a term in ordinary words. "
+        "Do not list a sequence of textbook facts. Turn the strongest fact "
+        "into a miniature story: surprise, useful clue, reveal, memorable "
+        "payoff. Deliver useful information early, not empty suspense. "
+        "A clearly signaled analogy can help; never turn it into a false "
+        "literal claim. For mysteries distinguish established facts from "
+        "theories and unknowns. Never invent an event or present a rumor "
+        "as fact. Keep the exact question and all factual claims source-supported. "
+        "If a surprising claim is not supported, choose a smaller true one. "
+        "Avoid sensational exaggeration, generic shock-bait and fake cliffhangers. "
+        "Prefer distinct 3–5 second shots where real footage is abundant. "
+        "Do not require extra shots when suitable real footage is scarce. "
+        "End on the reveal, consequence, twist or memorable limitation; "
+        "no textbook recap, moral lesson, or generic CTA. "
+        "The sources are for the research team, not for an academic voiceover."
     )
 
 
@@ -182,6 +202,8 @@ def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, plan
         "narration_word_count": sum(map(lambda x: len(_words(x)), texts)),
         "creative_style": "curiosity_first_social_short",
         "editorial_pacing": {"scene_word_counts": [len(_words(t)) for t in texts],
+                            "language_goal": "everyday_conversation_not_academic",
+                            "story_goal": "one_true_surprise_and_memorable_payoff",
                             "opening_sentence_words": len(_words(re.split(r"[.!?]", texts[0], maxsplit=1)[0])),
                             "preferred_shot_seconds": [3, 5],
                             "enforcement": "advisory_not_a_new_failure_gate"},
