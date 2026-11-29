@@ -657,6 +657,10 @@ def verified_documentary_kind(topic: str) -> str | None:
     import re
     text = re.sub(r"[^a-z ]", " ", raw)
     tokens = set(text.split())
+    from curiosity_reference_dossiers import exact_kind
+    new_kind = exact_kind(raw)
+    if new_kind:
+        return new_kind
     if re.fullmatch(r"\s*can jellyfish live forever\s*[?!.]?\s*", raw):
         return "immortal_jellyfish"
     if re.fullmatch(r"\s*why do penguins never freeze\s*[?!.]?\s*", raw):
@@ -838,6 +842,9 @@ def ground_verified_documentary(data: dict, topic: str, language: str,
     kind = verified_documentary_kind(topic)
     if not kind:
         return data
+    from curiosity_reference_dossiers import SOURCES, dossier
+    if kind in SOURCES:
+        return dossier(data, kind, language, scene_count)
     if kind in ("immortal_jellyfish", "penguin_cold_adaptation"):
         from question_grounding import wildlife_dossier
         return wildlife_dossier(data, kind, language, scene_count)
