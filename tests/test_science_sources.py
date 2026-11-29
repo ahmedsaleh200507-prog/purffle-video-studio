@@ -802,3 +802,26 @@ def test_generic_fact_cards_do_not_invent_statements_from_empty_reference():
          "url": "https://en.wikipedia.org/wiki/Buoyancy",
          "excerpt": "Unrelated brief text."},), "model_screened_reference")
     assert source_fact_cards(bundle) == []
+
+
+def test_reviewer_schema_requires_real_source_id_not_url(tmp_path):
+    bundle=mock_bundle()
+    seen=[]
+    class Reviewer:
+        def complete_json(self,system,prompt,schema):
+            seen.append(schema)
+            assert schema["properties"]["checks"]["items"]["properties"]["source_id"]["enum"]==["","wiki-1"]
+            assert "never the URL or title" in prompt
+            assert "source's original language" in system
+            return {"checks":[{"scene":1,"supported":True,"source_id":"wiki-1",
+                "quote":"Underwater volcanic eruptions can accumulate layers of lava and rock.",
+                "reason":"supported"}]}
+    screen_narration(scene(),bundle,Reviewer(),path=tmp_path/"review.json")
+    assert len(seen)==1
+
+def test_source_url_instead_of_id_still_fails_closed(tmp_path):
+    bundle=mock_bundle()
+    with pytest.raises(RuntimeError,match="science_claim_unverified"):
+        screen_narration(scene(),bundle,reply(
+            "Underwater volcanic eruptions can accumulate layers of lava and rock.",
+            source_id=bundle.sources[0]["url"]),path=tmp_path/"review.json")

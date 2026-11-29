@@ -773,7 +773,7 @@ def _strict_science_review_cloud(llm, system, prompt, schema):
     return llm.complete_json(system, prompt, schema)
 
 
-def _review_scenes_individually(llm, system, source_text, scenes):
+def _review_scenes_individually(llm, system, source_text, scenes, source_ids=None):
     """Last-resort smaller JSON review if a large array is repeatedly malformed.
 
     This NEVER bypasses the independent source-quote verifier. It only changes
@@ -782,6 +782,8 @@ def _review_scenes_individually(llm, system, source_text, scenes):
     properties = {
         "supported": {"type": "boolean"}, "source_id": {"type": "string"},
         "quote": {"type": "string"}, "reason": {"type": "string"}}
+    if source_ids is not None:
+        properties["source_id"]["enum"] = source_ids
     schema = {
         "type": "object", "properties": properties,
         "required": list(properties), "additionalProperties": False}
@@ -874,11 +876,15 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
     if llm is None:
         _report(report, bundle, "failed", error="no independent model review")
         raise RuntimeError("science_claim_unverified: model reviewer missing")
+    # Constrain the reviewer to existing source identifiers, not URLs.
+    # Empty is allowed for unsupported scenes; literal quotation and verdict
+    # checks remain authoritative even for clients that ignore JSON Schema.
+    source_ids = list(dict.fromkeys(["", *(s["id"] for s in bundle.sources)]))
     schema = {"type": "object", "properties": {
         "checks": {"type": "array",
             "items": {"type": "object", "properties": {
                 "scene": {"type": "integer"}, "supported": {"type": "boolean"},
-                "source_id": {"type": "string"}, "quote": {"type": "string"},
+                "source_id": {"type": "string", "enum": source_ids}, "quote": {"type": "string"},
                 "reason": {"type": "string"}},
                 "required": ["scene", "supported", "source_id", "quote", "reason"],
                 "additionalProperties": False}}
@@ -897,10 +903,20 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "Every factual mechanism and scientific assertion still requires "
         "explicit support. Return JSON only. If supported, quote a short "
         "verbatim excerpt from the provided source (at least 20 characters). "
+        "Copy the quote in the source's original language, even when the narration "
+        "is German and the source is English. Never translate, summarize or "
+        "reconstruct the quote; copy a contiguous passage exactly. Explain the "
+        "verdict separately in reason. Assess cross-language factual meaning, "
+        "not whether the narration uses the same language as the reference. "
         "Do NOT fabricate citations or text. Reject unsupported claims. "
         "Reject even source-supported trivia if it does not help answer the original "
         "user question; a different sense of a word is not the same subject.")
-    source_text = evidence_prompt(bundle)
+    source_text = evidence_prompt(bundle) + (
+        "\nREVIEW FORMAT: source_id must be exactly one of these identifiers: "
+        + json.dumps(source_ids, ensure_ascii=False)
+        + ". Use the short identifier in brackets, never the URL or title. "
+          "An empty identifier is allowed only for unsupported scenes."
+    )
     script_text = "\n".join(f"SCENE {i}: {x.narration}"
                             for i, x in enumerate(scenes, 1))
     try:
@@ -918,7 +934,7 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
             except (ValueError, TypeError, KeyError):
                 if review_attempt == 2:
                     checks = _review_scenes_individually(
-                        llm, system, source_text, scenes)
+                        llm, system, source_text, scenes, source_ids)
                     accepted = _validate_model_scene_checks(checks, scenes, bundle)
                     break
                 time.sleep(2 * (review_attempt + 1))

@@ -32,9 +32,33 @@ MODELS=(
     ("gemini","gemini-3.1-flash-lite"),
     ("groq","openai/gpt-oss-20b"),
 )
+NVIDIA_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
 URLS={"gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-      "groq":"https://api.groq.com/openai/v1/chat/completions"}
-KEYS={"gemini":"GEMINI_API_KEY","groq":"GROQ_API_KEY"}
+      "groq":"https://api.groq.com/openai/v1/chat/completions",
+      "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions"}
+KEYS={"gemini":"GEMINI_API_KEY","groq":"GROQ_API_KEY","nvidia":"NVIDIA_API_KEY"}
+
+def nvidia_allowed(env):
+    # Developer-program API is for non-production trials. An affirmative
+    # free-account flag alone does not grant production-use rights.
+    return (env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")=="1" and
+            (env.get("PURFFLE_NVIDIA_TRIAL_AUDIT")=="1" or
+             env.get("PURFFLE_NVIDIA_PRODUCTION_CONFIRMED")=="1"))
+
+def model_order(env):
+    # Candidate profile is explicitly opt-in until live schema and editorial
+    # tests pass. Do not remove baseline models based on one bad draft.
+    if env.get("PURFFLE_RELIABLE_MODEL_PROFILE")!="1":
+        return MODELS
+    models=[("groq","openai/gpt-oss-120b"),("groq","qwen/qwen3.8-27b"),
+            ("gemini","gemini-3.1-flash-lite")]
+    if nvidia_allowed(env):
+        models.insert(1,("nvidia",NVIDIA_MODEL))
+    # Gemini 3.6 has a separately observed successful live response.
+    # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
+    # details in the shared test. Exclude both from the experimental profile.
+    models.append(("gemini","gemini-3.6-flash"))
+    return tuple(models)
 
 def strict_role_active():
     role=_ROLE.get()
@@ -69,7 +93,11 @@ class Router:
     def __init__(self,env=None,post=None,clock=None):
         env=os.environ if env is None else env
         self.keys={provider:env.get(name,"").strip() for provider,name in KEYS.items()}
+        self.models=model_order(env)
         self.local=env.get("PURFFLE_LOCAL_LLM","0")=="1"
+        self.reliable=env.get("PURFFLE_RELIABLE_MODEL_PROFILE")=="1"
+        if not nvidia_allowed(env) or not self.reliable:
+            self.keys["nvidia"]=""
         self.post=post
         self.clock=clock or time.monotonic
         self.blocked=set()
@@ -98,15 +126,32 @@ class Router:
             payload["response_format"]={"type":"json_schema","json_schema":fmt}
         else:
             payload["response_format"]={"type":"json_object"}
+        # NVIDIA Ultra does not document strict JSON schema enforcement.
+        # Explicitly prompt the exact same schema, and validate locally without
+        # weakening it. Invalid, partial, or unsupported output never passes.
+        if provider=="nvidia":
+            payload["response_format"]={"type":"json_object"}
+            payload["chat_template_kwargs"]={"enable_thinking":False}
+            payload["temperature"]=max(.01,payload["temperature"])
+            instruction="Return only a JSON object. No markdown or reasoning."
+            if schema is not None:
+                instruction+=" Match this JSON Schema exactly: "+json.dumps(schema,ensure_ascii=False)
+            copied=[dict(row) for row in messages]
+            if copied and copied[0].get("role")=="system":
+                copied[0]["content"]=instruction+"\n"+copied[0]["content"]
+            else:
+                copied.insert(0,{"role":"system","content":instruction})
+            payload["messages"]=copied
         # Low hidden reasoning helps preserve JSON output space under free TPM.
         if provider=="groq":
             payload["reasoning_effort"]="low"
         sender=self.post or requests.post
         try:
             response=sender(URLS[provider],headers={"Authorization":"Bearer "+self.keys[provider],
-                            "Content-Type":"application/json"},json=payload,timeout=(10,120))
+                            "Content-Type":"application/json"},json=payload,timeout=(10,75 if self.reliable else 120),
+                            allow_redirects=False)
         except (requests.RequestException,OSError,TimeoutError):
-            raise ModelError(503) from None
+            raise ModelError(503,"network") from None
         status=int(response.status_code)
         if status!=200:
             # Inspect but never output account/provider error details.
@@ -122,7 +167,7 @@ class Router:
         try:
             choice=response.json()["choices"][0]
             if choice.get("finish_reason")!="stop":
-                raise ModelError(422)
+                raise ModelError(422,"truncated" if choice.get("finish_reason")=="length" else "incomplete")
             content=choice["message"]["content"]
         except (ValueError,TypeError,KeyError,IndexError):
             raise ModelError(422) from None
@@ -132,13 +177,17 @@ class Router:
     def complete(self,messages,*,schema=None,max_tokens=4000,temperature=.2):
         role=_ROLE.get()
         excluded=role["exclude"] if role else set()
-        ordered=sorted(MODELS,key=lambda pair:pair[0]!=role["prefer"]) if role and role["prefer"] else MODELS
+        ordered=sorted(self.models,key=lambda pair:pair[0]!=role["prefer"]) if role and role["prefer"] else self.models
+        # When an experimental role prefers an unavailable endpoint family,
+        # preserve the same model exclusions. Never override independence.
+        if self.reliable and role and role["role"]=="writer" and role["prefer"]=="gemini":
+            ordered=sorted(self.models,key=lambda pair:pair[0]!="nvidia")
         for provider,model in ordered:
             if model in excluded:
                 continue
             if not self.keys[provider] or provider in self.blocked or model in self.blocked:
                 continue
-            if self.cooldown.get(model,0)>self.clock():
+            if max(self.cooldown.get(model,0),self.cooldown.get(provider,0))>self.clock():
                 continue
             try:
                 text=self.request(provider,model,messages=messages,schema=schema,
@@ -147,15 +196,20 @@ class Router:
                 return text
             except ModelError as exc:
                 status=exc.status_code
-                self._event(model,"http_or_json_"+str(status))
+                self._event(model,"network_unavailable" if exc.detail=="network" else
+                            "output_"+exc.detail if exc.detail in ("truncated","incomplete") else "http_or_json_"+str(status))
                 if status==401:
                     self.blocked.add(provider)
-                elif status in (403,404,402) or (status==429 and exc.detail=="daily"):
+                elif status in (403,404,402,410) or (status==429 and exc.detail=="daily"):
                     self.blocked.add(model)
                 elif status==429:
                     self.cooldown[model]=self.clock()+65
                 elif status>=500:
                     self.cooldown[model]=self.clock()+30
+                    if self.reliable and exc.detail=="network":
+                        # Avoid trying multiple endpoints behind a timed-out
+                        # provider in the same completion.
+                        self.cooldown[provider]=self.clock()+30
                 # Invalid/truncated JSON or unsupported schema falls through
                 # without weakening the schema. No retry of paid-only variants.
         if self.local and 'local-qwen' not in excluded:
@@ -182,11 +236,12 @@ def install_short_provider(upstream):
     if not enabled() or "purffle-router" in upstream.PRESETS:
         return
     original=upstream.build_provider
+    primary=model_order(os.environ)[0][1]
     upstream.PRESETS["purffle-router"]=upstream.Preset("purffle-router","Ordered text models",
-        "http://127.0.0.1",(),MODELS[0][1],local=True,schema_mode=True)
+        "http://127.0.0.1",(),primary,local=True,schema_mode=True)
     class Provider(upstream.Provider):
         name="purffle-router"
-        model=MODELS[0][1]
+        model=primary
         def __init__(self):
             self.router=Router()
         def complete(self,system,user,*,schema=None,temperature=.2,max_tokens=4000):
