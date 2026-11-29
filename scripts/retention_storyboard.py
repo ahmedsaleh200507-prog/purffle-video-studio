@@ -17,7 +17,25 @@ from pathlib import Path
 import re
 
 
-STANDARD_SECONDS = 30
+STANDARD_SECONDS = 30  # reporting reference only
+MAX_SHORT_SECONDS = 60.0
+
+
+def validate_short_duration(seconds):
+    """Enforce the user's strict sub-minute policy on the measured MP4."""
+    seconds = float(seconds)
+    if not math.isfinite(seconds) or not 0 < seconds < MAX_SHORT_SECONDS:
+        raise RuntimeError(f"short_duration_invalid: {seconds}s; expected 0 < duration < 60s")
+    return seconds
+
+
+def flexible_duration_prompt(prompt):
+    """Replace the pinned upstream's approximate fixed word/scene target."""
+    return re.sub(
+        r"(?m)^- Total narration about .*? words \(~.*? seconds spoken\), split into about .*? scenes\.$",
+        "- No fixed runtime, word count or scene count. Give the complete, satisfying source-supported answer in natural speech; use only the time genuinely needed. Final video including end padding MUST be under 60 seconds. Fit the available verified shots, without filler, rushed speech or omitting the essential explanation.",
+        prompt, count=1)
+
 PHASES = (
     ("hook", 0, 2, "Striking verified footage + an immediate concrete opening"),
     ("curiosity", 2, 8, "First useful fact and natural unanswered question"),
@@ -164,7 +182,7 @@ def storyboard_writer_brief(scene_count: int, planned_seconds: int | None = None
         "The topic and validated facts determine the length: NO mandatory "
         "30-second runtime, and no filler to match a target. "
         f"Planned narrative length approx {proposed} seconds, adjustable "
-        "if the true explanation needs fewer words. "
+        "in either direction to fully answer the question, always under 60 seconds including end padding. Never cut essential facts to hit an estimate. "
         "0–2s HOOK — FIRST 1–2 SECONDS ARE MOST IMPORTANT: Start with the "
         "strongest ACTUALLY VERIFIED real moving footage and a SHORT, vivid, "
         "specific true spoken opening. No title card, no silence, no greeting, "
