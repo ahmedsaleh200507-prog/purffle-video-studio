@@ -926,9 +926,10 @@ class StrictVisuals:
                                 profile, final_frames, self.matcher, spec)
                             from topic_footage import is_black_sand_topic
                             from curiosity_reference_dossiers import exact_kind
+                            from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
-                                    ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting") and match["hybrid_subject_guard"]["state"] != "corroborated")):
+                                    ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
                     if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
