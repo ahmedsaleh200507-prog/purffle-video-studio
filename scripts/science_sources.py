@@ -788,11 +788,14 @@ def _review_scenes_individually(llm, system, source_text, scenes, source_ids=Non
         "type": "object", "properties": properties,
         "required": list(properties), "additionalProperties": False}
     output = []
+    complete_story = "\n".join(f"SCENE {i}: {scene.narration}" for i, scene in enumerate(scenes, 1))
     for i, scene in enumerate(scenes, 1):
         answer = _strict_science_review_json(
             llm,
             system + " Review exactly ONE scene. Return ONE JSON object, not an array.",
-            source_text + f"\n\nNARRATION TO CHECK:\nSCENE {i}: {scene.narration}",
+            source_text + "\n\nCOMPLETE STORY (context only):\n" + complete_story
+            + f"\n\nNARRATION TO CHECK:\nSCENE {i}: {scene.narration}"
+            + ("\nThis is the final scene; also assess whether the COMPLETE STORY resolves the original question." if i == len(scenes) else ""),
             schema)
         # Groq's JSON-object mode is not strict JSON-schema mode. Even for
         # a one-scene schema it may wrap the answer in {"checks": [{...}]}.
@@ -910,7 +913,15 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "not whether the narration uses the same language as the reference. "
         "Do NOT fabricate citations or text. Reject unsupported claims. "
         "Reject even source-supported trivia if it does not help answer the original "
-        "user question; a different sense of a word is not the same subject.")
+        "user question; a different sense of a word is not the same subject. "
+        "Also read the COMPLETE narration as one connected answer. A why/how question "
+        "requires the actual causal mechanism or explanation, not just descriptions, "
+        "repetition, an adjacent topic or a restatement of the question. If the "
+        "complete story leaves the central question unanswered or misleadingly "
+        "incomplete, mark the FINAL scene unsupported and name the missing explanation "
+        "in reason, even if its isolated sentence is factual. For uncertain science, "
+        "a supported explanation of what is known and what is unknown can be complete. "
+        "Never require extra trivia, a fixed word count, or facts absent from the sources.")
     source_text = evidence_prompt(bundle) + (
         "\nREVIEW FORMAT: source_id must be exactly one of these identifiers: "
         + json.dumps(source_ids, ensure_ascii=False)
