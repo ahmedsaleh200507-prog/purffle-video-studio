@@ -148,3 +148,12 @@ def test_119_partial_tangent_refreshes_reference(monkeypatch, tmp_path):
         draft_theme_story(studio,SimpleNamespace(language="en"),MOON,old)
     refresh.assert_called_once_with(MOON,"en",exclude_urls=["https://old.example"])
     assert studio.draft.call_count == 2
+
+
+def test_119_specific_real_footage_queries():
+    from topic_footage import deterministic_stock_shots
+    moon = deterministic_stock_shots(MOON)
+    giraffe = deterministic_stock_shots(GIRAFFE)
+    assert moon and all("eclipse" in row["visual_search_query"] or "moon" in row["visual_search_query"] for row in moon)
+    assert giraffe and all("giraffe" in row["visual_search_query"] for row in giraffe)
+    assert any("drinking" in row["visual_search_query"] for row in giraffe)
