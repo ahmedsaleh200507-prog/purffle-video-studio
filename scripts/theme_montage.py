@@ -89,7 +89,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     common = _grounded_candidates(topic)
-    if not common:
+    if not common and not seeds:
         common = _grounded_candidates(topic, llm)
     specific_opening = family in {"cat_eyeshine", "flamingo_balance"}
     exact = seeds[:3] if family == "cat_eyeshine" else seeds[:1] if family == "flamingo_balance" else []
@@ -112,7 +112,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
     preferred = max(3, min(5, math.ceil(desired / 8)))
-    normal_need = min(12.0, max(5.0, desired / preferred + 0.4))
+    # Longer screened intervals give the montage usable flexibility without
+    # requiring every clip to match a spoken block.
+    normal_need = min(13.0, max(7.0, desired / preferred + 2.0))
     dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
@@ -122,8 +124,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     opening_queries = {row["visual_search_query"] for row in exact}
     queue = [(row, normal_need, False) for row in candidates if row["visual_search_query"] in opening_queries]
     queue += [(row, normal_need, specific_opening) for row in candidates]
-    queue += [(row, 4.5, specific_opening) for row in candidates]
     queue += [(row, normal_need, specific_opening) for row in candidates]
+    queue += [(row, 5.0, specific_opening) for row in candidates]
     for plan, need, fallback in queue[:28]:
         if time.monotonic() >= deadline or len(items) >= 8:
             break

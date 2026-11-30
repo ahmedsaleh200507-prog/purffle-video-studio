@@ -7,6 +7,18 @@ import re
 import math
 
 PROFILES = {
+    "zebra": {
+        "positive": ("A clearly visible real zebra with black and white striped fur.", "Real zebras with unmistakable striped bodies in a natural setting."),
+        "negative": ("A herd of ordinary horses with no black and white stripes.", "Sheep or goats grazing in a pasture.", "Elk or deer with antlers.", "A distant landscape with tiny indistinguishable animals."),
+        "caption_positive": r"\b(?:zebras?|striped equids?)\b",
+        "caption_negative": r"\b(?:horses?|sheep|goats?|elk|deer|cattle|cows?)\b",
+    },
+    "dolphin": {
+        "positive": ("Clearly visible real dolphins with identifiable curved dorsal fins and slender bodies.", "A close or medium view of a dolphin swimming or leaping in seawater."),
+        "negative": ("A large sperm whale or humpback whale swimming.", "An ordinary shark or fish.", "A distant aerial view of grey ocean water with tiny indistinct shapes.", "Empty ocean surface with ripples and no discernible marine animal."),
+        "caption_positive": r"\b(?:dolphins?|porpoises?)\b",
+        "caption_negative": r"\b(?:sperm whale|humpback whale|blue whale|sharks?|empty ocean)\b",
+    },
     "cat_eyeshine": {
         "positive": ("A real domestic cat in darkness with visibly bright reflective glowing pupils.", "A cat at night with two luminous reflective eyes."),
         "negative": ("A domestic cat with ordinary non-glowing eyes in daylight.", "A sleeping cat with closed eyes.", "A road reflector or artificial light without a cat."),
@@ -142,7 +154,53 @@ def profile_for(topic, *, opening=False):
     from fact_checked_topics import verified_documentary_kind
     if verified_documentary_kind(topic) == "mirror_condensation":
         return PROFILES["mirror_condensation"]
-    return PROFILES.get(exact_kind(topic))
+    existing = PROFILES.get(exact_kind(topic))
+    if existing:
+        return existing
+    # All clearly named single-animal topics get an actual subject check,
+    # rather than treating generic wildlife, herd or landscape as evidence.
+    from question_grounding import animal_subjects
+    animals = animal_subjects(topic)
+    if len(animals) != 1:
+        return None
+    animal = next(iter(animals))
+    if animal in PROFILES:
+        return PROFILES[animal]
+    other = sorted(animals ^ set("horse zebra sheep goat deer cow elk cat dog lion tiger leopard elephant giraffe dolphin whale shark fish penguin flamingo duck swan eagle owl gecko frog crocodile snake turtle ant bee spider butterfly beetle".split()))
+    alternatives = [w for w in other if w != animal]
+    return {
+        "positive": (f"A clearly visible real {animal} in natural live action footage.", f"A recognizable {animal} in a close or medium view."),
+        "negative": ("An empty natural landscape or water surface without a visible animal.", "A distant view with tiny unrecognizable animals.", f"An animal of a different species, not a {animal}."),
+        "caption_positive": r"\b" + re.escape(animal) + r"(?:s|es)?\b",
+        "caption_negative": r"\b(?:" + "|".join(re.escape(w) + r"(?:s|es)?" for w in alternatives) + r")\b",
+        "generic_animal": True,
+    }
+
+def animal_metadata_conflict(topic, metadata):
+    """Explicit wrong species tags cannot be rescued by a generic herd score."""
+    from question_grounding import animal_subjects
+    from topic_footage import words
+    animals = animal_subjects(topic)
+    if len(animals) != 1:
+        return False
+    animal = next(iter(animals))
+    if animal not in {"zebra","dolphin"}:
+        return False
+    tags = words(metadata)
+    alternatives = ({"horse","sheep","goat","elk","deer","cow","cattle"} if animal=="zebra"
+                    else {"whale","shark"})
+    acceptable = {animal} | ({"porpoise"} if animal=="dolphin" else set())
+    return bool(tags & alternatives) and not bool(tags & acceptable)
+
+def subject_too_small(match):
+    """Use existing accepted detector boxes, when available, as a conservative
+    visibility check. Unknown detector results are not fabricated evidence."""
+    framing = match.get("object_framing") or {}
+    boxes = framing.get("sampled_boxes") or []
+    if len(boxes) < 2:
+        return False
+    areas = [max(0., b[2]-b[0])*max(0., b[3]-b[1]) for b in boxes if len(b)==4]
+    return len(areas)>=2 and max(areas)<.022
 
 
 def caption_state(profile, text):

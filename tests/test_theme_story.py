@@ -200,3 +200,23 @@ def test_independent_montage_adapter_preserves_speech_timeline_and_restores_rend
         assert all(s.duration<=c for s,c in zip(shots,palette.capacities))
     assert pipeline.split_shots is original
     assert len(json.loads(report.read_text())["visual_timeline"])==3
+
+
+def test_production_122_wrong_species_and_distant_subject():
+    from hybrid_subject_guard import profile_for, caption_state, animal_metadata_conflict, subject_too_small
+    from topic_footage import deterministic_stock_shots
+    zebra="Why Do Zebras Have Stripes?"
+    dolphin="Why Do Dolphins Jump Out of the Water?"
+    assert animal_metadata_conflict(zebra,"horses, animals, herd, mountains, grazing")
+    assert animal_metadata_conflict(zebra,"sheep, shepherd, grazing, herd")
+    assert animal_metadata_conflict(zebra,"wildlife, elk, herd, antlers")
+    assert not animal_metadata_conflict(zebra,"zebras and horses")
+    assert caption_state(profile_for(zebra),"A flock of sheep in a pasture.")=="contradicted"
+    assert caption_state(profile_for(dolphin),"A large sperm whale in the ocean.")=="contradicted"
+    assert profile_for("Why Do Giraffes Have Long Necks?")["generic_animal"]
+    assert subject_too_small({"object_framing":{"sampled_boxes":[[.225,.66,.306,.766],[.325,.346,.359,.535]]}})
+    assert not subject_too_small({"object_framing":{"sampled_boxes":[[.1,.2,.8,.7],[.3,.2,.8,.6]]}})
+    assert not subject_too_small({})
+    assert len(deterministic_stock_shots(zebra))>=4
+    assert deterministic_stock_shots(dolphin)[0]["visual_search_query"]=="dolphin jumping"
+    assert all("landscape" not in x["visual_search_query"] for x in deterministic_stock_shots(dolphin))

@@ -596,6 +596,10 @@ class StrictVisuals:
                         score = 0.0  # injected test matchers have no metadata model
                     from scene_relevance import metadata_evidence
                     evidence = metadata_evidence(data, item.text, director_contract)
+                    if relaxed:
+                        from hybrid_subject_guard import animal_metadata_conflict
+                        if animal_metadata_conflict(topic, item.text):
+                            raise ValueError("explicit_wrong_animal_metadata: candidate describes another species")
                     if evidence["contradictions"]:
                         raise ValueError("semantic_contradiction: " + "; ".join(evidence["contradictions"]))
                     evidence["action_metadata"] = action_metadata
@@ -922,6 +926,9 @@ class StrictVisuals:
                         from theme_montage import opening_fallback
                         profile = profile_for(topic, opening=(idx == 0 and not opening_fallback()))
                         if profile:
+                            from hybrid_subject_guard import subject_too_small, PROFILES
+                            if any(profile is PROFILES[k] for k in ("zebra","dolphin")) and subject_too_small(match):
+                                raise ValueError("theme_subject_too_small: animal is barely visible in sampled frames")
                             final_frames = frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
                             match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
                                 profile, final_frames, self.matcher, spec)
@@ -930,10 +937,10 @@ class StrictVisuals:
                             from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             from hybrid_subject_guard import PROFILES
-                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant','cat_eyeshine','cat_staring','flamingo','flamingo_one_leg'))
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant','cat_eyeshine','cat_staring','flamingo','flamingo_one_leg','zebra','dolphin')) or profile.get("generic_animal", False)
                             # Reject measured independent disagreement for the two previously misidentified animal topics.
                             secondary = (match.get("crop_subject_proof") or {}).get("siglip_shadow_review", {})
-                            if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant"))
+                            if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant", "zebra", "dolphin"))
                                     and secondary.get("state") == "observed" and secondary.get("agrees") is False):
                                 raise ValueError("hybrid_subject_secondary_disagreement: SigLIP did not corroborate the requested animal")
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or

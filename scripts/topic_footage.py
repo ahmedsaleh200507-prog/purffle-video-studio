@@ -58,7 +58,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
@@ -415,6 +415,11 @@ def deterministic_stock_shots(topic: str):
     elif family == "giraffe_drinking":
         choices = [("giraffe", q) for q in ("giraffe drinking water", "giraffe bends down waterhole",
                    "giraffe raises head after drinking", "giraffe close up neck")]
+    elif "zebra" in t:
+        choices = [("zebra", q) for q in ("zebra", "zebra close up", "zebra stripes", "zebras walking", "zebra herd")]
+    elif "dolphin" in t or "delfin" in t:
+        choices = [("dolphin", q) for q in ("dolphin jumping", "dolphin leaping", "dolphin underwater",
+                    "dolphin close up", "dolphin swimming", "dolphin")]
     elif family == "cat_eyeshine":
         choices = [("cat", q) for q in ("cat glowing eyes night", "cat eyeshine dark", "cat eyes low light", "cat eyes close up")]
     elif family == "flamingo_balance":
