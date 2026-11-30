@@ -87,14 +87,14 @@ def answer_signal(topic, text):
         return int(bool(re.search(r"cavitat\w*|kavitation|bubble\w*|blasen|sonoluminescen\w*", text, re.I) and re.search(r"\b(?:light|flash\w*|licht\w*|blitz\w*|sonoluminescen\w*)\b", text, re.I)))
     if family == "lunar_red":
         # Red colour, atmospheric filtering/scattering and light are all needed.
-        return int(bool(re.search(r"atmospher|atmosphär|lufthülle", text, re.I)
+        return int(bool(re.search(r"atmospher|atmosphär|lufthülle|earth.s air|planet.s air|atmospheric rim", text, re.I)
                         and re.search(r"scatter|filter|wavelength|streu|wellenläng|refract|brech", text, re.I)
                         and re.search(r"red|orange|rot|röt", text, re.I)
                         and re.search(r"light|sunlight|licht|sonnenlicht", text, re.I)))
     if family == "giraffe_drinking":
         return int(bool(re.search(r"blood pressure|blood flow|blutdruck|blutfluss|perfusion|circulat|kreislauf", text, re.I)
                         and re.search(r"lower|drink|head down|bend|trink|senk|beug", text, re.I)
-                        and re.search(r"resistan|arter|regulat|constrict|unchanged|heart rate|myogenic|gefäß|regulier|herzfrequenz|gleich", text, re.I)))
+                        and re.search(r"resistan|arter|regulat|constrict|unchanged|heart rate|myogenic|vessel|reflex|steady|stable|maintain|gefäß|regulier|herzfrequenz|gleich", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):
