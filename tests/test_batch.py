@@ -63,7 +63,13 @@ def test_workflow_contract():
     assert 'concurrency' not in workflow
     assert workflow['run-name'].startswith('Purffle Shorts')
     triggers = workflow.get('on', workflow.get(True))
-    assert set(triggers) == {'workflow_dispatch'}
+    assert set(triggers) == {'workflow_dispatch', 'workflow_call'}
+    # The real-production validation workflow calls this same renderer rather
+    # than maintaining a second implementation. Both input contracts must match.
+    reusable = triggers['workflow_call']['inputs']
+    assert set(reusable) == set(inputs)
+    assert all(reusable[k]['type'] == inputs[k]['type'] and
+               reusable[k]['required'] == inputs[k]['required'] for k in inputs)
     # Keep the familiar create-videos label in the Actions UI even though
     # 10 independent video jobs still render behind the scenes.
     assert workflow['jobs']['create-videos']['name'].startswith('create-videos | Video')
