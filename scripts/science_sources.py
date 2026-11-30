@@ -638,6 +638,65 @@ def write_source_failure(reason: str, path=None):
             None, "failed", error=reason)
 
 
+def _negative_review_reason(reason):
+    return bool(re.search(r'\b(?:not (?:explicitly |directly |fully )?(?:supported|stated|mentioned|established|verified|found)|unsupported claim|not in (?:the |any )?(?:source|excerpt|reference)|contradicts the source|nicht (?:belegt|gestützt|erwähnt)|unbelegt)\b', str(reason or ""), re.I))
+
+
+def _indexed_citation_repair(llm, system, source_text, script_text, scenes, bundle):
+    """Select actual source passages by ID, never ask a model to reconstruct a quote."""
+    passages = {}
+    for source in bundle.sources:
+        excerpt = re.sub(r"\s+", " ", str(source.get("excerpt", ""))).strip()
+        sentences = re.split(r"(?<=[.!?])\s+", excerpt)
+        candidates = []
+        for i, line in enumerate(sentences):
+            if 20 <= len(line) <= 300:
+                candidates.append(line)
+            if i + 1 < len(sentences):
+                pair = line + " " + sentences[i + 1]
+                if 20 <= len(pair) <= 300:
+                    candidates.append(pair)
+            if len(line) > 300:
+                tokens = line.split()
+                for start in range(0, len(tokens), 15):
+                    chunk = []
+                    for token in tokens[start:]:
+                        if len(" ".join(chunk + [token])) > 290:
+                            break
+                        chunk.append(token)
+                    if len(" ".join(chunk)) >= 20:
+                        candidates.append(" ".join(chunk))
+        for quote in dict.fromkeys(candidates):
+            if len(passages) >= 75:
+                break
+            if _normalize_quote(quote) in _normalize_quote(excerpt):
+                passages["p" + str(len(passages) + 1)] = (source["id"], quote)
+    if not passages:
+        raise ValueError("no actual citation passages")
+    schema = {"type":"object","properties":{"checks":{"type":"array","items":{
+        "type":"object","properties":{"scene":{"type":"integer"},"supported":{"type":"boolean"},
+        "passage_id":{"type":"string","enum":["", *passages]},"reason":{"type":"string"}},
+        "required":["scene","supported","passage_id","reason"],"additionalProperties":False}}},
+        "required":["checks"],"additionalProperties":False}
+    catalog = "\n".join(f"{key}: [{source_id}] {quote}" for key, (source_id, quote) in passages.items())
+    result = _strict_science_review_json(
+        llm, system + " CITATION FORMAT OVERRIDE: Reassess every claim, but instead of copying a quotation "
+        "return its exact passage_id from the supplied catalog. A positive verdict requires a passage "
+        "supporting every factual claim in the scene. Otherwise return false. Do not invent or guess IDs.",
+        source_text + "\n\nLITERAL SOURCE PASSAGES:\n" + catalog +
+        "\n\nNARRATION TO CHECK:\n" + script_text, schema)
+    if not isinstance(result, dict) or not isinstance(result.get("checks"), list):
+        raise ValueError("invalid indexed citation review")
+    mapped = []
+    for row in result["checks"]:
+        if not isinstance(row, dict) or type(row.get("supported")) is not bool:
+            raise ValueError("invalid indexed citation row")
+        source_id, quote = passages.get(row.get("passage_id"), ("", ""))
+        mapped.append({"scene":row.get("scene"),"supported":row["supported"],"source_id":source_id,
+                       "quote":quote,"reason":row.get("reason","")})
+    return _validate_model_scene_checks(mapped, scenes, bundle)
+
+
 def _validate_model_scene_checks(checks, scenes, bundle):
     """Validate every model assertion against literal, source-owned excerpts.
 
@@ -657,7 +716,7 @@ def _validate_model_scene_checks(checks, scenes, bundle):
         supported = item.get("supported") is True
         # A positive verdict cannot override its own explicit unsupported-claim explanation.
         reason = str(item.get('reason') or '').casefold()
-        if re.search(r'\b(?:not (?:explicitly |directly |fully )?(?:supported|stated|mentioned|established|verified|found)|unsupported claim|not in (?:the |any )?(?:source|excerpt|reference)|contradicts the source|nicht (?:belegt|gestützt|erwähnt)|unbelegt)\b', reason):
+        if _negative_review_reason(reason):
             supported = False
         anchored = (
             source is not None and 20 <= len(quote) <= 300
@@ -969,17 +1028,10 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         # retried for a more favourable answer.
         repairable = [i for i, (raw, validated) in enumerate(zip(checks, accepted))
                       if raw.get("supported") is True and not validated["supported"]
-                      and not validated["quote"]
-                      and not re.search(r"\b(?:unsupported|not supported|not stated|not established|contradict\w*)\b",
-                                        str(raw.get("reason", "")), re.I)]
+                      and not validated["quote"] and not _negative_review_reason(raw.get("reason"))]
         if repairable:
             try:
-                repaired = _strict_science_review_json(
-                    llm, system + " Some previous positive verdicts lacked a literal citation. Reassess all scenes from scratch. "
-                    "Do not approve a scene merely because it previously received a positive verdict. "
-                    "Every positive verdict MUST contain a contiguous 20–300 character quotation copied from the supplied source.",
-                    source_text + "\n\nNARRATION TO CHECK:\n" + script_text, schema)
-                repaired_rows = _validate_model_scene_checks(repaired.get("checks"), scenes, bundle)
+                repaired_rows = _indexed_citation_repair(llm, system, source_text, script_text, scenes, bundle)
                 for i in repairable:
                     accepted[i] = repaired_rows[i]
             except (RuntimeError, ValueError, TypeError, KeyError, AttributeError, StopIteration):
