@@ -407,7 +407,15 @@ def deterministic_stock_shots(topic: str):
     with unrelated sky shots or black sand with arbitrary beaches.
     """
     t = words(topic)
-    if is_lava_ocean_topic(topic):
+    from question_grounding import research_family
+    family = research_family(topic)
+    if family == "lunar_red":
+        choices = [("moon", q) for q in ("total lunar eclipse blood moon", "red moon lunar eclipse timelapse",
+                   "copper red eclipsed moon", "blood moon telescope footage")]
+    elif family == "giraffe_drinking":
+        choices = [("giraffe", q) for q in ("giraffe drinking water", "giraffe bends down waterhole",
+                   "giraffe raises head after drinking", "giraffe close up neck")]
+    elif is_lava_ocean_topic(topic):
         # #77 incorrectly picked four generic ocean clips; the visual hook
         # must show lava/volcanic activity or fail before spending on voice.
         choices = [
