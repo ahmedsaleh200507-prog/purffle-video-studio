@@ -546,9 +546,10 @@ def main(*, script_only=False):
             # Voice identity/audio/word captions policy is UNCHANGED. Upstream
             # consumes only fully screened local media_map paths, not URLs.
             from theme_montage import use_independent_montage
-            with use_independent_montage(palette):
+            media_map = palette.media_map
+            with use_independent_montage(palette, media_map):
                 made = studio.produce(screenplay, pick, writer, upload=False,
-                                      media_map=palette.media_map,
+                                      media_map=media_map,
                                       credits=palette.credits)
         else:
             made = studio.make(os.environ['VIDEO_TOPIC'], upload=False)

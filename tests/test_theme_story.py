@@ -231,3 +231,54 @@ def test_123_dolphin_sources_must_address_leaping():
     assert reference_relevant(topic,"Dolphin swimming","At high swimming speeds, porpoising can reduce energetic costs of travel and breathing.")
     assert narration_relevant(topic,["Dolphins sometimes leap out of water during fast travel because it can save energy."])
     assert "porpoising" in research_queries(topic)[0]
+
+
+
+def test_measured_voice_extends_only_picture_pool(monkeypatch, tmp_path):
+    import sys
+    from theme_montage import ThemePalette, use_independent_montage
+    from dataclasses import dataclass
+
+    @dataclass
+    class Shot:
+        index: int
+        start: float
+        end: float
+        @property
+        def duration(self):
+            return self.end - self.start
+
+    pipeline = SimpleNamespace(SceneTiming=Shot, split_shots=Mock())
+    monkeypatch.setitem(sys.modules, "purffle_shorts", SimpleNamespace(pipeline=pipeline))
+    monkeypatch.setenv("FOOTAGE_REPORT", str(tmp_path / "absent.json"))
+    palette = ThemePalette("test", [], [object(), object()], set(), [], [7., 7.], 14)
+    original_map = palette.media_map
+    def extend(total):
+        assert total == 20
+        palette.items.append(object())
+        palette.capacities.append(8.)
+    palette.extend = Mock(side_effect=extend)
+    with use_independent_montage(palette, original_map):
+        shots = pipeline.split_shots([Shot(0, 0, 20)], [], 0)
+    palette.extend.assert_called_once_with(20)
+    assert len(shots) == len(original_map) == 3
+    assert shots[-1].end == 20
+
+
+def test_audience_review_missing_answer_refreshes_sources_before_rewriting(monkeypatch, tmp_path):
+    from science_sources import Evidence
+    from theme_story import draft_theme_story
+    from editorial_quality import DIMENSIONS
+    monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science.json"))
+    initial = Evidence("test", ({"id":"s","url":"https://example.test/old","excerpt":"A related but incomplete source."},), "model_screened_reference")
+    alternate = Evidence("test", ({"id":"s","url":"https://example.test/new","excerpt":"A source explaining the actual cause."},), "model_screened_reference")
+    draft = SimpleNamespace(scenes=[SimpleNamespace(narration="The surprising answer is explained here."), SimpleNamespace(narration="The mechanism has a specific consequence.")])
+    writer = Mock(return_value=(draft, None, "writer"))
+    studio = SimpleNamespace(llm=Mock())
+    verdict = {"scores":{k:9 for k in DIMENSIONS},"exact_question_answered":False,"has_concrete_supported_surprise":True,"no_unsupported_or_misleading_claims":True,"revision":"Explain the missing cause."}
+    with patch("editorial_quality.assess", side_effect=[dict(verdict,state="revision_required"),dict(verdict,state="passed",exact_question_answered=True)]), patch("science_sources.discover_evidence",return_value=alternate) as search, patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"):
+        result = draft_theme_story(studio, SimpleNamespace(language="en"), "test", initial, script_only=True, draft_writer=writer, audience_first=True)
+    search.assert_called_once_with("test","en",exclude_urls={"https://example.test/old"})
+    assert writer.call_count == 2
+    assert writer.call_args.args[3].sources[0]["url"] == "https://example.test/new"
+    assert result[4].sources[0]["url"] == "https://example.test/new"

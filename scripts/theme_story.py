@@ -207,6 +207,30 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         # A failed search is not proof that the existing topic-relevant source is unusable.
                         # Retry with a narrower supported explanation; the same science gate must still pass.
                         feedback += " Alternative sources unavailable. Rewrite using ONLY claims directly supported by the existing reference passages."
+            # The audience-first review replaces per-scene science checks, so
+            # its negative answer/support verdict must also reach source recovery.
+            # Add distinct retrieved excerpts once, rather than asking the same
+            # evidence-starved writer to guess the missing answer five times.
+            if (audience_first and not refreshed and evidence.method == "model_screened_reference"
+                    and str(exc).startswith("editorial_quality_rejected:")
+                    and (quality.get("exact_question_answered") is False
+                         or quality.get("no_unsupported_or_misleading_claims") is False)):
+                refreshed = True
+                old_urls = {src["url"] for src in evidence.sources}
+                try:
+                    extra = discover_evidence(topic, settings.language, exclude_urls=old_urls)
+                    fresh = [dict(src, id=f"alternate-{i}") for i, src in enumerate(extra.sources, 1)
+                             if src.get("url") not in old_urls and str(src.get("excerpt", "")).strip()]
+                    if fresh:
+                        from science_sources import Evidence
+                        evidence = Evidence(str(topic), tuple(fresh + list(evidence.sources)), evidence.method)
+                        best_candidate = best_rank = best_revision = None
+                        feedback = ("NEW REFERENCES: Answer the exact question using the retrieved explanation. "
+                                    "Keep supported facts, distinguish hypotheses from established facts, "
+                                    "and do not introduce unsupported details. " + str(exc)[:500])
+                        print("[RESEARCH] Added independent alternative answer sources", flush=True)
+                except RuntimeError:
+                    feedback += " Alternative answer sources unavailable; do not guess missing facts."
             if best_revision and not str(exc).startswith("editorial_quality_rejected:") and not feedback.startswith("NEW REFERENCES:"):
                 feedback = best_revision + "\nThe last attempted revision failed. Return to the stronger source-screened draft; avoid the last revision's error: " + str(exc)[:160]
     save_reviewed_script(screenplay, settings.language, topic)

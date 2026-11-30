@@ -474,6 +474,12 @@ class StrictVisuals:
                   f"license={license_info.get('id')}", flush=True)
             return item
 
+        # Failed interval/first-shot checks are not permanent asset failures.
+        # A shorter verified window or a non-opening shot can be valid.
+        def rejection_scope(item):
+            return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
+                    item.key, round(float(need), 3), idx == 0)
+
         pool = CandidatePool()
         protected_hashes = set()
         protected_paths = set()
@@ -485,8 +491,7 @@ class StrictVisuals:
             print(f"[SOURCE CHECK] {source}: {len(candidates)} candidates scene={idx+1} phase={orientation_phase}", flush=True)
             ranked = []
             for item in candidates:
-                rejection_key = (spec.object, spec.action,
-                                 json.dumps(director_contract, sort_keys=True), item.key)
+                rejection_key = rejection_scope(item)
                 if rejection_key in self._rejected_candidates:
                     continue
                 parts = urlsplit(item.url)
@@ -1004,8 +1009,7 @@ class StrictVisuals:
                         break
                     return commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                 except Exception as exc:
-                    self._rejected_candidates.add((spec.object, spec.action,
-                        json.dumps(director_contract, sort_keys=True), item.key))
+                    self._rejected_candidates.add(rejection_scope(item))
                     # A rejected 4K file must not accumulate until it fills the CI disk.
                     # Preserve anything referenced by accepted footage, including a
                     # duplicate hash reached through another URL.

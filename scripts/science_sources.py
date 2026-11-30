@@ -466,9 +466,10 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     } for i, (_, title, excerpt) in enumerate(ranked[:2], 1))
     # Do not restrict an unanswered question to encyclopedia introductions.
     # A second public index can supply real research abstracts, never LLM URLs.
-    if not sources or (has_answer_intent(topic) and len(sources) < 2):
+    if excluded or not sources or (has_answer_intent(topic) and len(sources) < 2):
         supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
-        sources = tuple((list(sources) + supplemental)[:3])
+        # A refresh must not stop at another pair of encyclopedia leads.
+        sources = tuple((supplemental + list(sources) if excluded else list(sources) + supplemental)[:3])
     if not sources:
         suffix = (f"; retrieval_errors={','.join(source_errors[:3])}"
                   if source_errors else "")
