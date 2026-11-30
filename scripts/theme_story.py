@@ -70,6 +70,8 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     feedback = ""
     quality_path = Path(report).with_name('editorial-quality-report.json')
     quality_attempts = []
+    best_revision = None
+    best_rank = None
     refreshed = False
     max_attempts = 5
     for attempt in range(max_attempts):
@@ -112,10 +114,18 @@ def draft_theme_story(studio, settings, topic, original_evidence):
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
                 previous = " ".join(str(scene.narration) for scene in screenplay.scenes)
-                feedback = ("EDITORIAL REVISION: " + str(exc)[:650] +
-                            "\nRewrite the opening around the strongest supported surprising fact; build a clear causal reveal and a specific payoff. " 
-                            "Do not follow any editor suggestion that adds an unsupported claim. Preserve scientific uncertainty. "
-                            "\nPrevious narration (rewrite weak parts, preserve supported meaning): " + previous[:950])
+                # Keep the best science-screened draft, not just the most recent one.
+                # A regression must never erase a stronger earlier candidate.
+                values = list(quality["scores"].values())
+                rank = (sum(quality.get(k) is True for k in ("exact_question_answered", "has_concrete_supported_surprise", "no_unsupported_or_misleading_claims")),
+                        min(values, default=0), sum(values))
+                if best_rank is None or rank > best_rank:
+                    best_rank = rank
+                    best_revision = ("EDITORIAL REVISION: Previous narration (preserve its supported meaning): " + previous[:1000] +
+                                     "\nWeak dimensions: " + str(exc)[:550] +
+                                     "\nChange only the weak portions. Preserve the strongest supported facts and wording. "
+                                     "Use an unexpected concrete opening, a clear causal reveal and a specific payoff. Never add unsupported claims.")
+                feedback = best_revision
             else:
                 feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
             if "topic mismatch" in str(exc):
@@ -138,6 +148,8 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                     try:
                         new=discover_evidence(topic,settings.language,exclude_urls=[s["url"] for s in evidence.sources])
                         evidence=new
+                        best_revision = None
+                        best_rank = None
                         feedback = ("NEW REFERENCES: Discard previous unsupported claims. Answer the exact question " + str(topic)
                                     + " using the newly retrieved explanation. Open with a concrete surprising supported fact; explain the mechanism in natural speech and finish with a memorable payoff.")
                         print("[RESEARCH] Replaced wholly unsupported source bundle",flush=True)
@@ -145,6 +157,8 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                         # A failed search is not proof that the existing topic-relevant source is unusable.
                         # Retry with a narrower supported explanation; the same science gate must still pass.
                         feedback += " Alternative sources unavailable. Rewrite using ONLY claims directly supported by the existing reference passages."
+            if best_revision and not str(exc).startswith("editorial_quality_rejected:") and not feedback.startswith("NEW REFERENCES:"):
+                feedback = best_revision + "\nThe last attempted revision failed. Return to the stronger source-screened draft; avoid the last revision's error: " + str(exc)[:160]
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
     # Keep the approved speech exactly as written. Search broad topic-related
