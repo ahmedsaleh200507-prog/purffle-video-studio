@@ -52,7 +52,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -175,6 +175,9 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 feedback = best_revision + "\nThe last attempted revision failed. Return to the stronger source-screened draft; avoid the last revision's error: " + str(exc)[:160]
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
+    if script_only:
+        # Explicit diagnostic mode: no footage, no TTS, no MP4, no publication status.
+        return None, screenplay, pick, writer, evidence
     # Keep the approved speech exactly as written. Search broad topic-related
     # real shots in narrative-block order, for their own required duration.
     count = len(screenplay.scenes)

@@ -95,7 +95,7 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
     return info, report
 
 
-def main():
+def main(*, script_only=False):
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
     target = Path(os.environ['JOB_RESULT'])
     result = {'status': 'failed', 'mp4': None}
@@ -151,6 +151,10 @@ def main():
         s=lock_settings(s)
         stage = 'production'
         studio = Studio(s)
+        if script_only:
+            from theme_story import enabled as theme_enabled
+            if not theme_enabled() or os.environ.get('PURFFLE_MEDIA_FIRST', '1') != '1':
+                raise RuntimeError('script-only audit requires the production theme-script-first path')
         if os.environ.get('PURFFLE_MEDIA_FIRST', '1') == '1':
             # V4 ROOT FIX: verified factual script FIRST, then explicit
             # scene-by-scene real-video contracts, then the approved narration.
@@ -173,7 +177,11 @@ def main():
             if theme_enabled():
                 stage = 'theme_script_first'
                 palette, screenplay, pick, writer, evidence = draft_theme_story(
-                    studio, s, os.environ['VIDEO_TOPIC'], evidence)
+                    studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only)
+                if script_only:
+                    result.update(status='script_review_passed', mp4=None, publication_ready=False,
+                                  stage='editorial_preflight', narration=[str(x.narration) for x in screenplay.scenes])
+                    return 0
                 from retention_storyboard import audit_storyboard
                 script_scene_count = len(screenplay.scenes)
             elif hybrid_enabled(os.environ['VIDEO_TOPIC']):
