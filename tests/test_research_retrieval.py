@@ -96,3 +96,55 @@ def test_topic_mismatch_rewrites_without_discarding_sources(monkeypatch, tmp_pat
     report = json.loads((tmp_path / "editorial-quality-report.json").read_text())
     assert report["attempts"][0]["state"] == "pre_editorial_rejected"
     assert report["selected_attempt"] == 2
+
+
+MOON = "Why Does the Moon Turn Blood Red During an Eclipse?"
+GIRAFFE = "Why Don't Giraffes Faint When They Bend Down to Drink?"
+
+def test_119_moon_wrong_sources_and_answer():
+    from question_grounding import narration_relevant
+    assert not reference_relevant(MOON, "Blood moon prophecy", "A prophecy about a red moon during a lunar eclipse.")
+    assert not reference_relevant(MOON, "January 2018 lunar eclipse", "The moon entered Earth's shadow during the eclipse.")
+    assert not narration_relevant(MOON, ["The Moon goes dark and an eclipse lasts two hours."])
+    assert narration_relevant(MOON, ["During a lunar eclipse sunlight is filtered by Earth's atmosphere. Blue light scatters more and red light reaches the Moon."])
+
+def test_119_nasa_actual_paragraph_and_alternate():
+    client = Mock()
+    paragraph = ("During a lunar eclipse, the Moon appears red because sunlight passes through Earth's atmosphere. "
+                 "Blue light scatters more easily than red light. The red light reaches the lunar surface.")
+    client.get.return_value = Response(("<html><p>"+paragraph+"</p></html>").encode())
+    first = university_sources(client, MOON)
+    assert first[0]["tier"] == "official_science"
+    assert first[0]["url"] == "https://science.nasa.gov/moon/eclipses/"
+    second = university_sources(client, MOON, exclude_urls=[first[0]["url"]])
+    assert second and second[0]["url"] != first[0]["url"]
+    assert not university_sources(client, MOON, exclude_urls=[first[0]["url"],second[0]["url"]])
+
+def test_119_giraffe_verified_paper_retrieval():
+    client = Mock()
+    abstract = ("In giraffes, when the head was lowered for drinking, central blood pressure decreased and heart rate fell. "
+                "Carotid blood flow was unchanged while cephalic resistance increased. Drinking caused a rise in central blood pressure.")
+    client.get.return_value = Response({"resultList":{"result":[{"pmid":"40260757","title":"Hemodynamics and Drinking in the Giraffe","abstractText":abstract}]}})
+    rows = europe_pmc_sources(client, GIRAFFE)
+    assert rows[0]["url"] == "https://pubmed.ncbi.nlm.nih.gov/40260757/"
+    assert "EXT_ID:40260757" in client.get.call_args_list[0].kwargs["params"]["query"]
+    assert not reference_relevant(GIRAFFE, "Giraffe", "Giraffes have long necks and drink water.")
+
+def test_119_partial_tangent_refreshes_reference(monkeypatch, tmp_path):
+    from theme_story import draft_theme_story
+    report = tmp_path / "science.json"
+    monkeypatch.setenv("SCIENCE_REPORT", str(report))
+    draft = SimpleNamespace(scenes=[SimpleNamespace(narration="The Moon turns red in a lunar eclipse."),
+                                   SimpleNamespace(narration="Light is filtered through the atmosphere.")])
+    old = Evidence(MOON, ({"url":"https://old.example","title":"January 2018 lunar eclipse","excerpt":"The eclipse lasted two hours."},), "model_screened_reference")
+    new = Evidence(MOON, ({"url":"https://new.example","title":"Lunar eclipse","excerpt":"Red light reaches the Moon after scattering in Earth's atmosphere during a lunar eclipse."},), "model_screened_reference")
+    studio = SimpleNamespace(llm=Mock(), draft=Mock(return_value=(draft,None,None)))
+    def review(script,evidence,*a,**k):
+        if evidence is old:
+            report.write_text(json.dumps({"scene_checks":[{"scene":1,"supported":False,"reason":"The provided sources do not explain the causal mechanism."},{"scene":2,"supported":True}]}))
+            raise RuntimeError("science_claim_unverified: unsupported narration scene")
+    palette = SimpleNamespace(items=[SimpleNamespace(duration=30)]*2)
+    with patch("science_sources.screen_narration",side_effect=review),patch("science_sources.discover_evidence",return_value=new) as refresh,patch("science_sources.rejected_claim_feedback",return_value="repair"),patch("editorial_quality.assess",return_value={"state":"passed"}),patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"),patch("media_first.prepare_verified_palette",return_value=palette):
+        draft_theme_story(studio,SimpleNamespace(language="en"),MOON,old)
+    refresh.assert_called_once_with(MOON,"en",exclude_urls=["https://old.example"])
+    assert studio.draft.call_count == 2
