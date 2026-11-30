@@ -234,10 +234,10 @@ def srt_time(t):
 
 
 # Only pre-existing, permission-screened real MP4 sources. No scraping,
-# premium/synthetic material, bypassing missing Pexels credentials, or fake
+# premium/synthetic material, bypassing credentials, or fake
 # stock. Try Pixabay first; Wikimedia and NASA require no API keys.
 LONG_STOCK_PROVIDERS = (
-    "pixabay", "pexels", "wikimedia-video", "nasa-video",
+    "pixabay", "wikimedia-video", "nasa-video",
     "coverr-video", "archive-video", "europeana-video", "nps-video",
     "usgs-video", "freenaturestock-video",
 )
@@ -246,7 +246,7 @@ LONG_STOCK_PROVIDERS = (
 def confirm_long_stock_sources(registry):
     """Fail before narration if no known real-video provider is enabled.
 
-    Pexels paused issuing new API keys in November 2026. A working Pixabay
+    A working Pixabay
     credential or an existing open public video catalog is sufficient.
     """
     ready = set(getattr(registry, "enabled", [])) & set(LONG_STOCK_PROVIDERS)

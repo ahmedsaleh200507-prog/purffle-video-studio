@@ -76,3 +76,86 @@ def test_guard_is_before_candidate_pool():
     from pathlib import Path
     source=Path("scripts/studio_runtime.py").read_text()
     assert source.index('match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(')<source.index("pool.add(")
+
+
+@pytest.mark.parametrize("topic", ["Why Do Some Beaches Have Black Sand?",
+                                  "Warum haben manche Strände schwarzen Sand?"])
+def test_production_115_black_sand_qualifier(topic):
+    from topic_footage import deterministic_stock_shots, specific_stock_queries
+    profile = profile_for(topic)
+    assert profile is not None
+    assert caption_state(profile, "A beach covered with rounded pebbles.") == "contradicted"
+    assert caption_state(profile, "Waves rolling onto black sand.") == "corroborated"
+    assert caption_state(profile, "Ocean waves.") == "uncertain"
+    wrong = [.20,.19,.31,.28,.25]
+    right = [.32,.30,.20,.21,.21]
+    assert contrast_review(profile,[1,2,3],lambda f,c:[wrong,wrong,right])["state"] == "contradicted"
+    assert contrast_review(profile,[1,2,3],lambda f,c:[right,right,wrong])["state"] == "corroborated"
+    assert all("black" in p["visual_search_query"] for p in deterministic_stock_shots(topic))
+    assert "beach" not in specific_stock_queries(topic,["beach","black sand beach"])
+
+
+def test_production_115_glowing_ocean_searches_preserve_phenomenon():
+    from topic_footage import specific_stock_queries
+    query = specific_stock_queries("Why Does the Ocean Glow at Night?",
+                                   ["wave","wave ambient","glowing plankton sea"])
+    assert "wave" not in query and "wave ambient" not in query
+    assert "glowing plankton sea" in query
+    assert "noctiluca sea sparkle" in query
+    assert len(query) == len(set(query))
+    original = ["wave", "wave ambient"]
+    assert specific_stock_queries("Why Do Waves Break?",original) == original
+
+
+def test_benchmark_dream_political_rally_and_black_sand_road():
+    from topic_footage import specific_stock_queries
+    assert caption_state(SLEEP,"An audience at a political event, speaker at a podium.")=="contradicted"
+    assert caption_state(profile_for("Why Do Some Beaches Have Black Sand?"),
+                         "A coastal road through a rugged rocky landscape.")=="contradicted"
+    queries=specific_stock_queries("Warum vergessen wir unsere Träume?",["person","person ambient","person waking up"])
+    assert "person" not in queries and "person ambient" not in queries
+    assert "person waking up" in queries
+
+
+def test_benchmark_mirror_is_not_a_writing_board():
+    profile=profile_for("Warum beschlägt ein Badezimmerspiegel?")
+    assert profile is not None
+    assert caption_state(profile,"A hand writing the word Bye with a red marker.")=="contradicted"
+    assert caption_state(profile,"A fogged mirror covered in water droplets.")=="corroborated"
+
+
+@pytest.mark.parametrize("topic,correct,wrong", [
+    ("How Can a Mantis Shrimp Produce a Flash of Light Underwater?",
+     "A peacock mantis shrimp on the sea floor.", "A jellyfish drifting in the water."),
+    ("How Can a Mantis Shrimp Produce a Flash of Light Underwater?",
+     "A stomatopod underwater.", "Ice cubes floating in water."),
+    ("Wie erzeugt ein Fangschreckenkrebs Licht?",
+     "A mantis shrimp underwater.", "A fish swimming underwater."),
+    ("How Does a Zombie Ant Fungus Control Ants?",
+     "A carpenter ant crawling on a leaf.", "A woodpecker on a tree."),
+    ("Wie kontrolliert ein Pilz Zombie-Ameisen?",
+     "An ant on a leaf.", "A bird perched on a branch."),
+])
+def test_real_animal_false_positive_profiles(topic, correct, wrong):
+    profile = profile_for(topic)
+    assert profile is not None
+    assert caption_state(profile, correct) == "corroborated"
+    assert caption_state(profile, wrong) == "contradicted"
+    assert caption_state(profile, "Water and leaves.") == "uncertain"
+    matcher = SimpleNamespace(_similarities=lambda f,c:[[.32,.30,.20,.21,.22]]*3)
+    review = {"models": {name: {"state":"observed","caption":wrong}
+                          for name in ("florence","qwen")}}
+    with patch("visual_language_review.observe", return_value=review):
+        result,_ = review_candidate(profile,[1,2,3],matcher,SPEC)
+    assert result["state"] == "contradicted"
+    assert result["reason"] == "two_caption_models_explicit_conflict"
+
+def test_animal_guard_requires_positive_frame_evidence():
+    from pathlib import Path
+    source = Path("scripts/studio_runtime.py").read_text()
+    assert "'aurora','mantis_shrimp','zombie_ant'" in source
+    assert "hybrid_subject_secondary_disagreement" in source
+    profile = profile_for("How does a zombie fungus control ants?")
+    assert caption_state(profile, "Ophiocordyceps fungus on a tree.") == "uncertain"
+    ambiguous = [.24,.23,.24,.23,.20]
+    assert contrast_review(profile,[1,2,3],lambda f,c:[ambiguous]*3)["state"] == "uncertain"

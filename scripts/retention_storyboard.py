@@ -17,7 +17,25 @@ from pathlib import Path
 import re
 
 
-STANDARD_SECONDS = 30
+STANDARD_SECONDS = 30  # reporting reference only
+MAX_SHORT_SECONDS = 60.0
+
+
+def validate_short_duration(seconds):
+    """Enforce the user's strict sub-minute policy on the measured MP4."""
+    seconds = float(seconds)
+    if not math.isfinite(seconds) or not 0 < seconds < MAX_SHORT_SECONDS:
+        raise RuntimeError(f"short_duration_invalid: {seconds}s; expected 0 < duration < 60s")
+    return seconds
+
+
+def flexible_duration_prompt(prompt):
+    """Replace the pinned upstream's approximate fixed word/scene target."""
+    return re.sub(
+        r"(?m)^- Total narration about .*? words \(~.*? seconds spoken\), split into about .*? scenes\.$",
+        "- No fixed runtime, word count or scene count. Give the complete, satisfying source-supported answer in natural speech; use only the time genuinely needed. Final video including end padding MUST be under 60 seconds. Fit the available verified shots, without filler, rushed speech or omitting the essential explanation.",
+        prompt, count=1)
+
 PHASES = (
     ("hook", 0, 2, "Striking verified footage + an immediate concrete opening"),
     ("curiosity", 2, 8, "First useful fact and natural unanswered question"),
@@ -36,7 +54,7 @@ _DE_INTROS = (
 )
 _BAD_ENDINGS = (
     "like and subscribe", "subscribe to", "hit the bell",
-    "follow for more", "comment below", "share this video",
+    "follow for more", "comment below", "share this video", "share with", "send this to", "tell your friends",
     "stay tuned", "watch part two", "don't forget to like",
     "like das video", "abonniere", "kommentiere unten",
     "folgt mir", "vergesst nicht zu abonnieren",
@@ -143,7 +161,12 @@ def curiosity_writer_brief() -> str:
         "End on the reveal, consequence, twist or memorable limitation; "
         "no textbook recap, moral lesson, or generic CTA. "
         "The closing line should leave the viewer with a clear answer and a "
-        "detail worth telling someone else. Do not invent a twist just to "
+        "detail worth telling someone else. Aim for the authentic viewer reaction "
+        "'Wow, I didn\u0027t know that!' (German: 'Das wusste ich gar nicht!'), never speak "
+        "these catchphrases in the narration. For a why/how question explain the actual "
+        "mechanism with a useful concrete consequence; do not merely name the subject "
+        "or repeat the same fact in different words. A complete answer takes precedence "
+        "over brevity, within the strict sub-minute limit. Do not invent a twist just to "
         "make an ordinary fact sound extraordinary. "
         "Before returning JSON, silently ask: Would I want to hear the next "
         "sentence? Does the ending answer the opening? Can any word be removed "
@@ -164,7 +187,7 @@ def storyboard_writer_brief(scene_count: int, planned_seconds: int | None = None
         "The topic and validated facts determine the length: NO mandatory "
         "30-second runtime, and no filler to match a target. "
         f"Planned narrative length approx {proposed} seconds, adjustable "
-        "if the true explanation needs fewer words. "
+        "in either direction to fully answer the question, always under 60 seconds including end padding. Never cut essential facts to hit an estimate. "
         "0–2s HOOK — FIRST 1–2 SECONDS ARE MOST IMPORTANT: Start with the "
         "strongest ACTUALLY VERIFIED real moving footage and a SHORT, vivid, "
         "specific true spoken opening. No title card, no silence, no greeting, "

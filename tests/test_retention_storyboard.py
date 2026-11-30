@@ -65,3 +65,35 @@ def test_retention_policy_does_not_override_science_footage_or_voice():
     assert "screen_narration(" in renderer
     assert "enforce_english_reference_only" in renderer
     assert "watermark='none'" in renderer
+
+
+@pytest.mark.parametrize("seconds", [12, 28, 42, 59.99])
+def test_flexible_duration_accepts_any_positive_subminute_length(seconds):
+    from retention_storyboard import validate_short_duration
+    assert validate_short_duration(seconds) == seconds
+
+
+@pytest.mark.parametrize("seconds", [0, -1, 60, 61, float("nan"), float("inf")])
+def test_duration_rejects_invalid_or_minute_long_output(seconds):
+    from retention_storyboard import validate_short_duration
+    with pytest.raises(RuntimeError, match="short_duration_invalid"):
+        validate_short_duration(seconds)
+
+
+def test_upstream_fixed_word_and_runtime_targets_are_replaced():
+    from retention_storyboard import flexible_duration_prompt
+    original = "Rules:\n- Total narration about 60 words (~24 seconds spoken), split into about 4 scenes.\n- Keep it factual."
+    result = flexible_duration_prompt(original)
+    assert "No fixed runtime" in result
+    assert "under 60 seconds" in result
+    assert "complete, satisfying" in result
+    assert "24 seconds" not in result
+    assert "Keep it factual." in result
+    assert "validate_short_duration(info['duration'])" in (ROOT / "scripts" / "render_job.py").read_text()
+
+
+def test_longer_verified_clip_can_support_more_than_21_words():
+    palette = VerifiedPalette("Why do ships float?",
+        [{"object":"ship","visual_search_query":"cargo ship ocean"}],
+        [SimpleNamespace(duration=20.0)], set(), [])
+    assert "Narration maximum 37 words" in footage_prompt(palette)

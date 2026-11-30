@@ -92,3 +92,101 @@ def test_hybrid_studio_calls_footage_before_writer(monkeypatch,tmp_path):
     assert result[0] is palette
     assert events==["footage","writer","review"]
     assert active_palette() is None and not active()
+
+
+@pytest.mark.parametrize("language", ["en","de"])
+@pytest.mark.parametrize("successful_attempt", [3,None])
+def test_production_115_bounded_source_repairs(monkeypatch,tmp_path,language,successful_attempt):
+    import media_first
+    import science_sources
+    import retention_storyboard
+    import science_fact_guard
+    from hybrid_studio import draft_from_verified_footage
+    from science_sources import Evidence, review_feedback
+    from media_first import VerifiedPalette
+    from cloud_model_router import Router
+    import json
+    topic = "Why Do Some Beaches Have Black Sand?"
+    evidence = Evidence(topic,({"id":"1","title":"test","url":"https://example.org",
+        "excerpt":"Black sand can form as volcanic rock breaks down."},),"model_screened_reference")
+    palette = VerifiedPalette(topic,[{},{}],[SimpleNamespace(duration=12)]*2,set(),[])
+    monkeypatch.setattr(media_first,"prepare_verified_palette",lambda *a,**k:palette)
+    monkeypatch.setattr(media_first,"validate_narration_timing",lambda *a,**k:None)
+    monkeypatch.setattr(retention_storyboard,"audit_storyboard",lambda *a,**k:None)
+    monkeypatch.setattr(science_fact_guard,"validate_unsourced_quantities",lambda *a,**k:None)
+    monkeypatch.setenv("PURFFLE_CREATIVE_COMPARE","0")
+    monkeypatch.setenv("PURFFLE_ROLE_SEPARATION","0")
+    monkeypatch.setenv("PURFFLE_CLOUD_MODEL_ROUTER","1")
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science.json"))
+    calls=[]
+    feedback=[]
+    def send(url,**kw):
+        calls.append(kw["json"]["model"])
+        return SimpleNamespace(status_code=200,json=lambda:{"choices":[{"finish_reason":"stop","message":{"content":'{"ok":true}'}}]})
+    router=Router({"GEMINI_API_KEY":"x","GROQ_API_KEY":"y"},send)
+    def draft(*a,**k):
+        feedback.append(review_feedback())
+        router.complete([])
+        return SimpleNamespace(scenes=[SimpleNamespace(narration="Volcanic rocks break down."),
+                    SimpleNamespace(narration="Black sand can form.")]),"pick","writer"
+    def review(*a,path=None,**k):
+        if successful_attempt != len(calls):
+            path.write_text(json.dumps({"state":"failed","scene_checks":[{"scene":1,"supported":False}]}))
+            raise RuntimeError("science_claim_unverified: unsupported narration scene")
+    monkeypatch.setattr(science_sources,"screen_narration",review)
+    studio=SimpleNamespace(llm=object(),draft=draft)
+    if successful_attempt:
+        assert draft_from_verified_footage(studio,SimpleNamespace(language=language),topic,evidence)[0] is palette
+    else:
+        with pytest.raises(RuntimeError,match="unsupported narration scene"):
+            draft_from_verified_footage(studio,SimpleNamespace(language=language),topic,evidence)
+    assert len(calls)==(successful_attempt or 4)
+    assert len(set(calls[:3]))==3
+    if successful_attempt is None:
+        # Last repair can reuse an already successful writer; no requirement
+        # to exhaust distinct endpoints merely to rewrite the same facts.
+        assert calls[-1] in calls[:3]
+    assert "UNSUPPORTED" in feedback[1]
+    assert "source fact cards" in feedback[2]
+
+
+@pytest.mark.parametrize("topic,subject",[
+    ("Warum entstehen Polarlichter?", "aurora"),
+    ("Warum entstehen Geysire?", "geyser"),
+    ("Why do octopuses have three hearts?", "octopus")])
+def test_benchmark_bilingual_visible_subjects(topic,subject):
+    from topic_footage import deterministic_stock_shots, related_to_topic
+    from media_first import _grounded_candidates
+    plans=deterministic_stock_shots(topic)
+    assert len(plans)>=3
+    assert all(p["object"]==subject and related_to_topic(topic,p["object"],p["visual_search_query"]) for p in plans)
+    assert any(p["object"]==subject for p in _grounded_candidates(topic))
+
+
+def test_benchmark_reject_synthetic_variants():
+    from hybrid_visual import synthetic_metadata
+    for text in ("animated heart illustration","heart animation","3D rendering","AI-generated ocean","computer generated video"):
+        assert synthetic_metadata(text)
+    assert not synthetic_metadata("octopus underwater camera footage")
+
+
+def test_benchmark_ship_question_requires_physics():
+    from fact_checked_topics import verified_documentary_kind
+    from question_grounding import narration_relevant
+    from topic_footage import is_steel_ship_floating_topic
+    topic="Why do ships float?"
+    assert verified_documentary_kind(topic)=="steel_ship_buoyancy"
+    assert is_steel_ship_floating_topic(topic)
+    assert not narration_relevant(topic,["A ship enters the water during a float out ceremony."])
+    assert narration_relevant(topic,["The displaced water pushes upward with a buoyant force."])
+
+
+def test_benchmark_music_volume_zero_preserves_dry_voice(tmp_path,monkeypatch):
+    from curiosity_soundtrack import mix_soundtrack
+    path=tmp_path/"clip.mp4"
+    path.write_bytes(b"dry")
+    monkeypatch.setenv("PURFFLE_SHORTS_SOUNDTRACK","1")
+    monkeypatch.setenv("MUSIC_VOLUME","0")
+    result=mix_soundtrack(path,10,validator=lambda p:pytest.fail("must not mix"))
+    assert result["state"]=="disabled"
+    assert path.read_bytes()==b"dry"

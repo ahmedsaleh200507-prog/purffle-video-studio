@@ -48,14 +48,24 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
         attempts_log=[]
         accepted=[]
         feedback=""
-        for attempt in range(2):
+        # Compare at most two valid drafts, but allow additional source-grounded repairs.
+        attempt_limit = 4
+        for attempt in range(attempt_limit):
             screenplay=None
+            author={"accepted":[]}
             attempt_log=None
             review_path=(report.with_name(report.stem+f"-creative-{attempt+1}"+report.suffix)
                          if compare else report)
+            review_path.unlink(missing_ok=True)
             try:
-                with model_role("writer",prefer=("gemini" if attempt==0 else "groq") if separated else None,
-                                exclude=authors_used if separated else ()) as author, use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
+                retry_routing = separated or (attempt > 0 and os.getenv("PURFFLE_CLOUD_MODEL_ROUTER") == "1")
+                preference = ("gemini" if attempt % 2 == 0 else "groq") if separated else (("gemini" if attempt % 2 else "groq") if retry_routing else None)
+                # On the final ordinary repair allow a previously successful writer.
+                # A new draft may succeed with corrected evidence even if every
+                # alternate model is rate-limited. Explicit separation mode remains strict.
+                exclusions = authors_used if separated or (retry_routing and attempt < attempt_limit - 1) else ()
+                with model_role("writer",prefer=preference,
+                                exclude=exclusions) as author, use_story_scene_target(None), use_palette(palette), use_evidence(evidence), use_review_feedback(feedback):
                     screenplay,pick,writer=studio.draft(topic,style="facts")
                 author_models=set(author["accepted"])
                 authors_used.update(author_models)
@@ -76,9 +86,13 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
                     return palette,screenplay,pick,writer,evidence
                 accepted.append((screenplay,pick,writer,review_path,attempt+1,author_models))
                 attempt_log["state"]="screened"
-                feedback=("Create a genuinely different compact hook and story angle "
+                if len(accepted) >= 2:
+                    break
+                feedback=("Create a genuinely different hook and story angle "
                           "using the same verified footage and supported facts. "
-                          "Do not introduce new factual claims or lengthen the script.")
+                          "Make the causal answer and memorable payoff more satisfying, "
+                          "without repeating facts or adding filler. Use the natural time "
+                          "needed, under 60 seconds and within the footage limits.")
             except (RuntimeError,ValueError,TypeError) as exc:
                 if compare:
                     if attempt_log is None:
@@ -96,7 +110,7 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
                                     "role_separation_requested":separated})
                 if accepted:
                     break
-                if str(exc).startswith("science_review_unavailable:"):
+                if str(exc).startswith("science_review_unavailable:") and not separated:
                     raise
                 feedback=("Repair only the unsupported or overlong part. Keep the strongest truthful "
                           "hook, natural spoken rhythm and satisfying answer. Write a compact connected "
@@ -104,7 +118,12 @@ def draft_from_verified_footage(studio, settings, topic, original_evidence):
                 if "unsupported narration scene" in str(exc) and screenplay is not None:
                     repair = rejected_claim_feedback(review_path,screenplay)
                     feedback = (repair + " " + feedback).strip() if repair else feedback
-                if attempt==1:
+                if attempt >= 1:
+                    feedback += (" Use only the source fact cards; omit any unsupported detail, "
+                                 "including inferred color, composition, location or quantities. "
+                                 "Keep each sentence to one directly supported idea. "
+                                 "Do not fill a scene with an invented claim.")
+                if attempt == attempt_limit - 1:
                     raise
         if accepted:
             screened_authors=set().union(*(row[5] for row in accepted))

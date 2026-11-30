@@ -391,7 +391,8 @@ class StrictVisuals:
         from scene_relevance import search_queries
         from geography_policy import scene_requirement, scoped_queries, require_geography
         required_regions = scene_requirement(raw_plan,topic)
-        queries = scoped_queries(search_queries(data,director_contract),required_regions)
+        from topic_footage import specific_stock_queries
+        queries = scoped_queries(specific_stock_queries(topic, search_queries(data,director_contract)),required_regions)
         scene["required_regions"] = required_regions
         scene["search_queries"] = queries
         # A fair first round prevents the first provider exhausting all aliases
@@ -581,7 +582,7 @@ class StrictVisuals:
                             raise ValueError(
                                 "visual_director_action_metadata_mismatch: "
                                 "provider cannot establish required visible action")
-                    if relaxed and synthetic_metadata(item.text):
+                    if synthetic_metadata(" ".join((data["visual_search_query"], str(item.text), str(license_info.get("source_page", ""))))):
                         raise ValueError("explicit_synthetic_footage_metadata")
                     if relaxed and hasattr(self.matcher, "metadata_score"):
                         score = self.matcher.metadata_score(spec, item.text)
@@ -923,7 +924,20 @@ class StrictVisuals:
                             final_frames = frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
                             match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
                                 profile, final_frames, self.matcher, spec)
-                            if match["hybrid_subject_guard"]["state"] == "contradicted":
+                            from topic_footage import is_black_sand_topic
+                            from curiosity_reference_dossiers import exact_kind
+                            from fact_checked_topics import verified_documentary_kind
+                            # A broad sand/beach match cannot prove the visible black-sand qualifier.
+                            from hybrid_subject_guard import PROFILES
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant'))
+                            # Reject measured independent disagreement for the two previously misidentified animal topics.
+                            secondary = (match.get("crop_subject_proof") or {}).get("siglip_shadow_review", {})
+                            if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant"))
+                                    and secondary.get("state") == "observed" and secondary.get("agrees") is False):
+                                raise ValueError("hybrid_subject_secondary_disagreement: SigLIP did not corroborate the requested animal")
+                            if (match["hybrid_subject_guard"]["state"] == "contradicted" or
+                                    (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
+                                    ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
                     if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
@@ -950,7 +964,8 @@ class StrictVisuals:
                     # intros here, then try the next genuine moving clip.
                     # Use the exact same scoring/semantic/lava gate as the
                     # final preflight; never lower the editorial threshold.
-                    if idx == 0 and isinstance(self.matcher, SceneMatcher) and not relaxed:
+                    from theme_story import active as theme_active
+                    if idx == 0 and isinstance(self.matcher, SceneMatcher) and (not relaxed or theme_active()):
                         from opening_impact import prioritize_opening
                         opening_candidate = prioritize_opening(
                             topic, [item], [data], [{
@@ -1420,7 +1435,8 @@ def install():
         requested_scene_count = (
             len(palette.plans) if palette else story_scene_target())
         from hybrid_visual import active as hybrid_active
-        if not (palette and hybrid_active()):
+        from theme_story import active as theme_active
+        if not (palette and hybrid_active()) and not theme_active():
             data = ground_lightning_explainer(
                 data, subject, language,
                 scene_count=requested_scene_count)
@@ -1455,6 +1471,8 @@ def install():
 
     def build_prompt(*args, **kwargs):
         system, user = original_prompt(*args, **kwargs)
+        from retention_storyboard import flexible_duration_prompt
+        user = flexible_duration_prompt(user)
         user += """\n\nSTRICT REAL-FOOTAGE PLAN (these rules replace earlier visual-query/image instructions):
 Every scene MUST additionally contain strings main_character, object, action, location,
 time, visual_search_query. These values are ALWAYS English.
@@ -1537,6 +1555,18 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
 """
         from retention_storyboard import curiosity_writer_brief
         user += "\n\n" + curiosity_writer_brief()
+        from theme_story import active as theme_active
+        if theme_active():
+            from editorial_quality import WRITER_BRIEF
+            user += '\n\n' + WRITER_BRIEF
+            user += ('\n\nSCRIPT FIRST — OVERRIDES stock-first and literal sentence-to-shot instructions above. '
+                     'The user supplied the topic: never choose or change it. Write the complete source-supported '
+                     'spoken story FIRST. Use 2–6 natural narrative blocks, not one scene per sentence; '
+                     'each block may contain multiple sentences. Do not tailor facts or length to imagined footage. '
+                     'The story should genuinely surprise and satisfy the viewer in natural English or German. '
+                     'Provide the required visual fields only as broad, topic-relevant real camera B-roll hints. '
+                     'The search will happen AFTER factual approval. Ordinary related subjects suffice for invisible mechanisms. '
+                     'No fixed word count or runtime; final video including end padding must stay below 60 seconds.')
         from visual_director import story_scene_target
         target_scenes = story_scene_target()
         if target_scenes is not None:
@@ -1576,7 +1606,9 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
                 )
         from science_sources import active_evidence, evidence_prompt, review_feedback
         source_feedback = review_feedback()
-        if source_feedback:
+        if source_feedback.startswith('EDITORIAL REVISION:') and theme_active():
+            user += '\n\nImprove the previous source-screened narration using this editorial diagnosis; preserve correct facts, exact question and natural speech.\n' + source_feedback
+        elif source_feedback:
             user += (
                 "\n\nSOURCE-REVIEW REDRAFT (ONE bounded revision): The previous "
                 "draft contained the unsupported claim(s) below. Never repeat "

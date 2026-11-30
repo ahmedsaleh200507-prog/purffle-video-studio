@@ -58,7 +58,7 @@ def _grounded_candidates(topic, llm=None):
                     action="ambient", location="", time="",
                     visual_search_query="topic")
     curated = thematic_scene_plans(template, topic)
-    from hybrid_visual import active as hybrid_active, seed_plans
+    from hybrid_visual import active as hybrid_active, seed_plans, synthetic_metadata
     if hybrid_active():
         curated = seed_plans(topic) + curated
     # Stock-first search must work even for topics not yet in the curated
@@ -67,18 +67,20 @@ def _grounded_candidates(topic, llm=None):
     seen_seed = set()
     # Preserve existing proven subject ranking for already curated topics;
     # hurricane footage needs actual cyclone-first establishing shots.
-    from topic_footage import is_steel_ship_floating_topic, is_glowing_ocean_topic
+    from topic_footage import is_steel_ship_floating_topic, is_glowing_ocean_topic, is_black_sand_topic
     prioritized = (
         seeds + curated
         if "hurricane" in topic.casefold()
         or is_steel_ship_floating_topic(topic)
         or is_glowing_ocean_topic(topic)
+        or is_black_sand_topic(topic)
         or bool(words(topic) & {"shark", "whale", "volcano", "meteor", "iceberg"})
         else curated + seeds
     )
     curated = [plan for plan in prioritized
                if not (plan["visual_search_query"].lower() in seen_seed
                        or seen_seed.add(plan["visual_search_query"].lower()))]
+    curated = [p for p in curated if not synthetic_metadata(p["visual_search_query"] + " " + p["object"])]
     if seeds:
         # Prevent unrelated pre-curated B-roll from being mistaken for an
         # authoritative causal event. #71 selected 'lightning storm' for
@@ -111,6 +113,10 @@ def _grounded_candidates(topic, llm=None):
         from topic_footage import bioluminescence_visible_in_metadata
         return [p for p in curated
                 if bioluminescence_visible_in_metadata(p["visual_search_query"])]
+    if is_black_sand_topic(topic):
+        # Never reduce this visible qualifier to an arbitrary beach or sand.
+        # English deterministic queries also serve German topics.
+        return seeds
     if llm is None:
         return curated
     schema = {
@@ -153,8 +159,8 @@ def _grounded_candidates(topic, llm=None):
         query = re.sub(r"\s+", " ", str(raw.get("query") or "")).strip()[:100]
         if (not obj or not query or not (1 <= len(obj.split()) <= 3)
                 or not (2 <= len(query.split()) <= 6) or query.lower() in seen
-                or any(x in query.lower() for x in ("animation", "simulation",
-                              "infographic", "reenactment", "rendering"))):
+                or synthetic_metadata(query + " " + obj)
+                or any(x in query.lower() for x in ("infographic", "reenactment"))):
             continue
         # Lexical stemming and stock-domain aliases bridge genuine synonyms
         # ('aurora borealis' vs 'northern lights', 'beaches' vs 'beach').
@@ -257,7 +263,7 @@ def illustrative_status(contract):
 def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                              min_scenes=3, max_scenes=4, clip_seconds=10.0,
                              storyboard=None, shot_budget_seconds=210,
-                             stop_on_missing=False):
+                             stop_on_missing=False, theme_storyboard=False):
     """Download, probe, and visually verify each potential shot BEFORE TTS.
 
     On failure there is an early, explicit media-preflight error rather than a
@@ -285,7 +291,17 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         if len(scenes) != min_scenes:
             raise ValueError("visual_director_count_mismatch: no script scene may be silently lost")
         options = []
+        common = _grounded_candidates(topic) if theme_storyboard else []
+        if theme_storyboard and not common:
+            common = _grounded_candidates(topic, llm)
         for index, scene in enumerate(scenes, 1):
+            if theme_storyboard:
+                from theme_story import theme_candidates
+                alternatives = theme_candidates(topic, scene, common, index - 1)
+                if not alternatives:
+                    raise RuntimeError('theme_story_no_grounded_visual_queries')
+                options.append({**alternatives[0], '_theme_alternatives': alternatives})
+                continue
             contract = build_contract(scene, topic, index)
             plan = {
                 "main_character": str(getattr(scene, "main_character", "") or ""),
@@ -343,8 +359,9 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         # index 'breaching' but not 'jumping', or 'ash plume' not 'eruption'.
         # This only broadens searches; the SAME strict evidence contract
         # applies to every accepted video, regardless of query variant.
-        queries = (contract["queries"][:3] if contract
-                   else [option["visual_search_query"]])
+        alternatives = option.get('_theme_alternatives', [])
+        queries = ([row['visual_search_query'] for row in alternatives] if alternatives else
+                   contract["queries"][:3] if contract else [option["visual_search_query"]])
         selected = False
         # One bounded wall-clock budget for ALL aliases of one spoken scene.
         # Otherwise each alias gets a fresh 75s provider scan and a ten-video
@@ -355,13 +372,17 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                 attempts.append({"scene": slot, "query": query,
                                  "status": "budget_exhausted"})
                 break
-            plan = _scene_data({**option, "visual_search_query": query})
+            selected_option = next((row for row in alternatives if row['visual_search_query'] == query), option)
+            plan = _scene_data({**selected_option, "visual_search_query": query})
             payload = dict(plan)
             if contract:
                 payload["_visual_contract"] = contract
             # Keep total aliases inside the same scene budget; preserve
             # strict per-source rate limits and download/crop/license gates.
-            visuals._shot_deadline = shot_budget_deadline
+            # Give each theme alias a fair share of the overall block budget.
+            remaining_aliases = len(queries) - queries.index(query)
+            visuals._shot_deadline = (min(shot_budget_deadline, time.monotonic() + max(15, min(85, (shot_budget_deadline-time.monotonic()) - 15*(remaining_aliases-1))))
+                                      if theme_storyboard else shot_budget_deadline)
             start = len(visuals.report["scenes"])
             try:
                 # Use the factual scene slot, even if an earlier one failed.
@@ -382,7 +403,7 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
             items.append(item)
             # Runtime can simplify an unfilmable query. The writer receives
             # the exact plan actually inspected, not the obsolete request.
-            plans.append(_scene_data(matches[0].get('plan', plan)) if relaxed else plan)
+            plans.append(_scene_data(matches[0].get('plan', plan)) if relaxed or theme_storyboard else plan)
             attempts.append({"scene": slot, "query": query, "status": "selected",
                              "required_seconds": scene_need,
                              "source": item.source, "id": item.id})
@@ -391,8 +412,8 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
         if director_mode and not selected:
             attempts.append({
                 "scene": slot, "status": "unavailable",
-                "reason": "No verified real video satisfies this spoken scene's "
-                          "action, license, portrait crop and motion rules."})
+                "reason": ("No verified topic-related clip fits the narration block's duration and visual quality rules."
+                           if theme_storyboard else "No verified real video satisfies this spoken scene's action, license, portrait crop and motion rules.")})
             if stop_on_missing:
                 break
     # Rank the ACTUAL first 1.2 seconds across all accepted real clips.
@@ -435,12 +456,12 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
                         if director_mode and 1 <= original_slot <= len(options) else None)
             row["index"] = index
             row["visual_mode"] = "media_first_verified"
-            row["illustrative_not_exact_event"] = True if relaxed else illustrative_status(contract)
+            row["illustrative_not_exact_event"] = True if relaxed or theme_storyboard else illustrative_status(contract)
         visuals.report["scenes"] = selected_rows
     # On failure leave ALL original attempt rows, indexes and rejections.
     visuals.report["state"] = "footage_ready" if len(items) >= min_scenes else "failed"
     visuals.report["strategy"] = (
-        "v4_evidence_first_director_verified_before_voice" if director_mode
+        "theme_script_first" if theme_storyboard else "v4_evidence_first_director_verified_before_voice" if director_mode
         else "hybrid_visual_first" if relaxed
         else "v3_media_first_verified_before_script_and_voice")
     visuals.report["preflight_attempts"] = attempts
@@ -457,7 +478,7 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
     save_path = Path(os.getenv("MEDIA_FIRST_REPORT", "media-first-plan.json"))
     save_path.parent.mkdir(parents=True, exist_ok=True)
     save_path.write_text(json.dumps({
-        "strategy": ("v4_evidence_first_director_verified_before_voice"
+        "strategy": ("theme_script_first" if theme_storyboard else "v4_evidence_first_director_verified_before_voice"
                      if director_mode else "hybrid_visual_first" if relaxed
                      else "v3_media_first_verified_before_script_and_voice"),
         "topic": topic, "required": min_scenes, "verified": len(items),
@@ -481,7 +502,7 @@ def prepare_verified_palette(topic, settings, llm=None, *, visuals=None,
     if director_mode and len(items) != len(options):
         raise RuntimeError("visual_director_incomplete_storyboard: "
                            "scene-to-clip coverage is not one-to-one")
-    print(f"[MEDIA FIRST] {len(items)} verified clips ready BEFORE script or voice", flush=True)
+    print(f"[MEDIA FIRST] {len(items)} verified clips ready " + ('AFTER approved script, BEFORE voice' if theme_storyboard else 'BEFORE script or voice'), flush=True)
     return VerifiedPalette(str(topic), plans, items, visuals.credits.copy(), attempts)
 
 
@@ -525,7 +546,7 @@ def footage_prompt(palette) -> str:
         "Each scene corresponds to the indicated real footage. "
         "Do NOT request new shots or more scenes. Write as few spoken words "
         "as needed to tell THIS true story naturally, without padding or forced "
-        "30-second runtime. Every scene must fit its own verified unlooped clip.",
+        "runtime. Do not sacrifice the full answer just to be short. Total video including end padding must be under 60 seconds. Every scene must fit its own verified unlooped clip.",
         "RETENTION PACING: The first scene must begin directly with the real, "
         "specific visual subject — never a greeting, channel intro, generic "
         "question repeated from the title or 'Did you know?'. Start with a "
@@ -549,7 +570,7 @@ def footage_prompt(palette) -> str:
     lines.append(storyboard_writer_brief(len(palette.plans), palette.planned_seconds))
     for index, (plan, clip) in enumerate(zip(palette.plans, palette.items), 1):
         duration = float(getattr(clip, "duration", 12) or 12)
-        max_words = max(10, min(21, int((duration - 1.5) * 2.0)))
+        max_words = max(1, int((min(duration, 58.0) - 1.5) * 2.0))
         from hybrid_visual import active as hybrid_active, observations
         if hybrid_active():
             observed = observations(clip.extra.get("match", {}))

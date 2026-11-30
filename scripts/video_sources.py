@@ -54,7 +54,6 @@ class LicenseValidator:
     """
     STOCK = {
         "PIXABAY": "https://pixabay.com/service/license-summary/",
-        "PEXELS": "https://www.pexels.com/license/",
         "COVERR": "https://coverr.co/license",
         "NASA-MEDIA": NASA_POLICY,
     }
@@ -210,7 +209,7 @@ class JsonClient:
 
     @staticmethod
     def _save_cooldown(path, headers):
-        # Pixabay uses seconds-until-reset; Pexels can use an epoch reset. Retry-After
+        # Providers may use seconds-until-reset or an epoch reset. Retry-After
         # is preferred. Invalid/date-only headers conservatively wait one minute.
         now = time.time()
         delay = 60.0
@@ -256,7 +255,6 @@ class ProviderHealthCheck:
 
 PROVIDERS = [
     VideoProvider("pixabay", "PIXABAY_API_KEY"),
-    VideoProvider("pexels", "PEXELS_API_KEY"),
     VideoProvider("wikimedia-video"), VideoProvider("nasa-video"),
     VideoProvider("archive-video"), VideoProvider("europeana-video", "EUROPEANA_API_KEY"),
     VideoProvider("nps-video", "NPS_API_KEY"),
@@ -806,29 +804,6 @@ class ProviderRegistry:
             if item:
                 result.append(item)
         # Portrait helps only after metadata relevance and license are validated downstream.
-        return sorted(result, key=lambda x: (x.height > x.width, min(x.width, x.height)), reverse=True)
-
-    def _pexels(self, query):
-        # One API request now screens up to 50 candidates rather than 15.
-        # The documented per_page maximum is 80; do not increase requests.
-        # Pexels documents /v1/videos/; the legacy /videos/ path is
-        # deprecated. Search both orientations: 4K landscape clips can make
-        # verified vertical 720p crops, and portrait is still ranked first.
-        data = self.client.get("https://api.pexels.com/v1/videos/search", params={
-            "query": query, "per_page": 50, "size": "large"},
-            headers={"Authorization": os.environ["PEXELS_API_KEY"]})
-        result = []
-        for rank, x in enumerate(data.get("videos", [])):
-            f = self._files(x.get("video_files", []), "link")
-            if not f:
-                continue
-            page = x.get("url", "")
-            slug = re.sub(r"[-_\d]+", " ", page.rstrip("/").split("/")[-1])
-            lic = self.license("PEXELS", LicenseValidator.STOCK["PEXELS"], (x.get("user") or {}).get("name") or "Pexels contributor", page)
-            item = self._item("pexels", x["id"], f["link"], query, rank,
-                              slug + " " + clean(x.get("tags")), lic, f.get("width"), f.get("height"), x.get("duration"))
-            if item:
-                result.append(item)
         return sorted(result, key=lambda x: (x.height > x.width, min(x.width, x.height)), reverse=True)
 
     def _wikimedia(self, query):

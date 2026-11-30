@@ -7,6 +7,70 @@ import re
 import math
 
 PROFILES = {
+    "mantis_shrimp": {
+        "positive": ("A real mantis shrimp (stomatopod) underwater with stalked eyes and raptorial front limbs.",
+                     "A real peacock mantis shrimp on the seabed."),
+        "negative": ("A jellyfish drifting in seawater.", "Ice cubes or bubbles in water.",
+                     "An ordinary fish, prawn or lobster, not a mantis shrimp."),
+        "caption_positive": r"\b(?:mantis shrimp|stomatopod|peacock mantis|fangschreckenkrebs)\b",
+        "caption_negative": r"\b(?:jellyfish|sea jelly|ice cubes?|icy water|ice water|fish|lobster|prawn|krill)\b",
+    },
+    "zombie_ant": {
+        "positive": ("A real ant with six legs and elbowed antennae crawling on a leaf.",
+                     "A real ant infected by Ophiocordyceps fungus on vegetation."),
+        "negative": ("A woodpecker or other bird on a tree.", "A spider or beetle rather than an ant.",
+                     "An empty forest or a mushroom without an ant."),
+        "caption_positive": r"\b(?:ants?|carpenter ants?)\b",
+        "caption_negative": r"\b(?:woodpeckers?|birds?|spiders?|beetles?|butterfl(?:y|ies)|moths?)\b",
+    },
+    'ocean_glow': {
+        'positive': ('Real blue bioluminescent plankton visibly glowing in dark seawater.', 'Real blue luminous waves on a beach at night.'),
+        'negative': ('Ordinary ocean waves in daylight.', 'Dark ocean waves with no visible blue light.', 'A blue lit swimming pool or blue reflected artificial light.'),
+        'caption_positive': r'\b(?:bioluminescen\w*|glowing waves|glowing water|glowing plankton)\b',
+        'caption_negative': r'\b(?:daylight|sunlit|swimming pool|artificial light)\b',
+    },
+    'lava_ocean': {
+        'positive': ('Real molten lava flowing into the sea at the coastline with steam.', 'A volcanic coastline with flowing hot red lava and seawater.'),
+        'negative': ('Ocean waves on dark rocks with no molten lava.', 'An inland volcano with no sea or coastline.', 'A lava lamp or animated lava.'),
+        'caption_positive': r'\b(?:lava|molten rock)\b',
+        'caption_negative': r'\b(?:lava lamp|animation|inland volcano)\b',
+    },
+    'aurora': {
+        'positive': ('Real bright green aurora borealis curtains in a night sky.', 'Real luminous northern lights bands across the stars.'),
+        'negative': ('A normal starry night sky without aurora.', 'A sunset or sunrise over mountains.', 'Artificial neon lights or colored clouds.'),
+        'caption_positive': r'\b(?:aurora|northern lights)\b',
+        'caption_negative': r'\b(?:sunset|sunrise|neon light|artificial light)\b',
+    },
+    'octopus': {
+        'positive': ('A real octopus underwater with eight flexible arms and suckers.', 'A real octopus crawling over the ocean floor.'),
+        'negative': ('A fish with fins and scales.', 'A cuttlefish with an elongated body and lateral fins.', 'A squid swimming with long tentacles and fins.'),
+        'caption_positive': r'\b(?:octopus|octopuses)\b',
+        'caption_negative': r'\b(?:fish|cuttlefish|squid)\b',
+    },
+    'geyser': {
+        'positive': ('A natural geothermal geyser shooting hot water and steam from the ground.', 'A steaming natural geyser pool at a geothermal site.'),
+        'negative': ('Rain droplets on a window or glass.', 'A waterfall or ordinary river.', 'A manmade fountain or sprinkler.'),
+        'caption_positive': r'\b(?:geyser|geothermal vent|geothermal pool)\b',
+        'caption_negative': r'\b(?:rain|window|glass|waterfall|sprinkler|manmade fountain)\b',
+    },
+    "mirror_condensation": {
+        "positive": ("A real fogged bathroom mirror covered in condensation droplets.",
+                     "A real bathroom mirror with visible steam or a hand wiping condensation."),
+        "negative": ("A hand drawing letters with a marker on a glass board or screen.",
+                     "A person holding a pen and writing on a transparent board.",
+                     "A clear mirror or unrelated glass surface without condensation."),
+        "caption_positive": r"\b(?:fogged mirror|foggy mirror|steamy mirror|condensation|water droplets|wiping.*mirror)\b",
+        "caption_negative": r"\b(?:marker|writing on a board|writing.*word|writing.*screen|pen.*writing)\b",
+    },
+    "black_sand": {
+        "positive": ("A real beach covered in fine black volcanic sand.",
+                     "Ocean waves washing onto a dark black sandy shore."),
+        "negative": ("A beach covered in rounded pebbles and stones rather than sand.",
+                     "A pale beige or golden sandy beach.",
+                     "A rocky coastline without a visible black sand beach.",),
+        "caption_positive": r"\b(?:black sand|dark sand|black sandy|dark sandy|black volcanic sand)\b",
+        "caption_negative": r"\b(?:pebbles?|golden sand|white sand|beige sand|rocky coast|rounded stones|coastal road|rugged.*rocky)\b",
+    },
     "cat_staring": {
         "positive": ("A real video frame of a domestic pet cat.",
                      "A house cat or kitten looking around."),
@@ -21,15 +85,39 @@ PROFILES = {
                      "A person waking from sleep in bed, opening eyes or stretching."),
         "negative": ("A person exercising with gym equipment or lifting weights.",
                      "A person working at a desk or walking outdoors.",
-                     "An awake person sitting in a gym or office."),
+                     "An awake person sitting in a gym or office or a speaker addressing a political rally."),
         "caption_positive": r"\b(?:sleep\w*|asleep|waking|wake up|bed|bedroom|nap(?:ping)?)\b",
-        "caption_negative": r"\b(?:gym|exercise\w*|workout|weightlifting|leg press|treadmill|office|working at a desk)\b",
+        "caption_negative": r"\b(?:gym|exercise\w*|workout|weightlifting|leg press|treadmill|office|working at a desk|political event|political rally|podium|audience|standing on the stage|campaign rally)\b",
     },
 }
 
 
 def profile_for(topic):
     from curiosity_reference_dossiers import exact_kind
+    from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
+    terms = words(topic)
+    normalized = str(topic).casefold()
+    if ({"mantis", "shrimp"} <= terms or "stomatopod" in terms
+            or "fangschreckenkrebs" in normalized):
+        return PROFILES["mantis_shrimp"]
+    if (("ant" in terms or "ants" in terms or "ameise" in normalized)
+            and re.search(r"zombie|fungus|fungal|ophiocordyceps|pilz", normalized)):
+        return PROFILES["zombie_ant"]
+    if is_glowing_ocean_topic(topic):
+        return PROFILES['ocean_glow']
+    if is_lava_ocean_topic(topic):
+        return PROFILES['lava_ocean']
+    if ('northern' in terms and 'light' in terms) or terms & {'aurora','polarlicht','polarlichter','nordlicht','nordlichter'}:
+        return PROFILES['aurora']
+    if terms & {'octopus','oktopus','oktopusse','krake','kraken'}:
+        return PROFILES['octopus']
+    if terms & {'geyser','geysir','geysire'}:
+        return PROFILES['geyser']
+    if is_black_sand_topic(topic):
+        return PROFILES["black_sand"]
+    from fact_checked_topics import verified_documentary_kind
+    if verified_documentary_kind(topic) == "mirror_condensation":
+        return PROFILES["mirror_condensation"]
     return PROFILES.get(exact_kind(topic))
 
 

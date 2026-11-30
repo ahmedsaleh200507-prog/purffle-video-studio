@@ -356,8 +356,17 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     endpoint = f"https://{lang}.wikipedia.org/w/api.php"
     client = session or requests.Session()
     from research_fallback import research_queries, europe_pmc_sources
-    from question_grounding import has_answer_intent
+    from question_grounding import has_answer_intent, research_family
     excluded = set(exclude_urls)
+    family = research_family(topic)
+    # For these mechanism questions use verified paper identifiers and a vetted
+    # university reference before generic encyclopedia results.
+    if family:
+        from research_fallback import university_sources
+        primary = university_sources(client, topic, exclude_urls=excluded)
+        primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
+        if primary:
+            return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
     queries = tuple(dict.fromkeys((
         search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
     )))[:5]
@@ -405,7 +414,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         for page in pages:
             title = str(page.get("title") or "").strip()
             extract = re.sub(r"\s+", " ", str(page.get("extract") or "")).strip()
-            if (not title or page.get("missing") or len(extract) < 180
+            if (not title or title.casefold().startswith(('list of ', 'liste der ', 'liste von ')) or page.get("missing") or len(extract) < 180
                     or "may refer to:" in extract[:150].casefold()):
                 continue
             from question_grounding import reference_relevant
@@ -529,7 +538,8 @@ def source_fact_cards(bundle: Evidence, limit=6):
             # The first ranked retrieved article is typically more relevant,
             # but only literal excerpt content, not our ranking, is usable.
             rank = 4 * topic_overlap + title_overlap + (2 if source_rank == 0 else 0)
-            rank += curiosity_fact_bonus(line)
+            from question_grounding import answer_signal
+            rank += curiosity_fact_bonus(line) + 8 * answer_signal(bundle.topic,line)
             candidates.append((rank, source_rank, order, str(source["id"]), line))
     candidates.sort(key=lambda row: (-row[0], row[1], row[2]))
     result, seen = [], set()
@@ -645,11 +655,15 @@ def _validate_model_scene_checks(checks, scenes, bundle):
         source = source_by_id.get(item.get("source_id"))
         quote = str(item.get("quote") or "").strip()
         supported = item.get("supported") is True
+        # A positive verdict cannot override its own explicit unsupported-claim explanation.
+        reason = str(item.get('reason') or '').casefold()
+        if re.search(r'\b(?:not (?:explicitly |directly |fully )?(?:supported|stated|mentioned|established|verified|found)|unsupported claim|not in (?:the |any )?(?:source|excerpt|reference)|contradicts the source|nicht (?:belegt|gestützt|erwähnt)|unbelegt)\b', reason):
+            supported = False
         anchored = (
             source is not None and 20 <= len(quote) <= 300
             and _normalize_quote(quote) in _normalize_quote(source.get("excerpt", "")))
         narration = str(scenes[i - 1].narration).casefold()
-        absolutes = re.findall(r"\b(always|never|only|immer|niemals|nur)\b", narration)
+        absolutes = re.findall(r"\b(always|never|only|every|forever|immer|niemals|nur|jede[nrms]?|für immer)\b", narration)
         if absolutes and not all(word in quote.casefold() for word in absolutes):
             anchored = False
         accepted.append({
@@ -788,11 +802,14 @@ def _review_scenes_individually(llm, system, source_text, scenes, source_ids=Non
         "type": "object", "properties": properties,
         "required": list(properties), "additionalProperties": False}
     output = []
+    complete_story = "\n".join(f"SCENE {i}: {scene.narration}" for i, scene in enumerate(scenes, 1))
     for i, scene in enumerate(scenes, 1):
         answer = _strict_science_review_json(
             llm,
             system + " Review exactly ONE scene. Return ONE JSON object, not an array.",
-            source_text + f"\n\nNARRATION TO CHECK:\nSCENE {i}: {scene.narration}",
+            source_text + "\n\nCOMPLETE STORY (context only):\n" + complete_story
+            + f"\n\nNARRATION TO CHECK:\nSCENE {i}: {scene.narration}"
+            + ("\nThis is the final scene; also assess whether the COMPLETE STORY resolves the original question." if i == len(scenes) else ""),
             schema)
         # Groq's JSON-object mode is not strict JSON-schema mode. Even for
         # a one-scene schema it may wrap the answer in {"checks": [{...}]}.
@@ -910,7 +927,15 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
         "not whether the narration uses the same language as the reference. "
         "Do NOT fabricate citations or text. Reject unsupported claims. "
         "Reject even source-supported trivia if it does not help answer the original "
-        "user question; a different sense of a word is not the same subject.")
+        "user question; a different sense of a word is not the same subject. "
+        "Also read the COMPLETE narration as one connected answer. A why/how question "
+        "requires the actual causal mechanism or explanation, not just descriptions, "
+        "repetition, an adjacent topic or a restatement of the question. If the "
+        "complete story leaves the central question unanswered or misleadingly "
+        "incomplete, mark the FINAL scene unsupported and name the missing explanation "
+        "in reason, even if its isolated sentence is factual. For uncertain science, "
+        "a supported explanation of what is known and what is unknown can be complete. "
+        "Never require extra trivia, a fixed word count, or facts absent from the sources.")
     source_text = evidence_prompt(bundle) + (
         "\nREVIEW FORMAT: source_id must be exactly one of these identifiers: "
         + json.dumps(source_ids, ensure_ascii=False)

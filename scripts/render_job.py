@@ -13,6 +13,8 @@ from batch import write_json
 def validate_result(video: Path, metadata: dict, captions: Path, footage_report: Path, voice_report: Path | None = None):
     from media_validation import QualityValidator
     info = QualityValidator().validate(video)
+    from retention_storyboard import validate_short_duration
+    validate_short_duration(info['duration'])
     expected = tuple(int(v) for v in os.environ.get('RESOLUTION', '720x1280').lower().split('x'))
     if len(expected) != 2 or min(expected) < 720:
         raise RuntimeError('RESOLUTION must specify width x height, minimum dimension 720')
@@ -77,7 +79,7 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
                 range(1, len(scenes) + 1)):
             raise RuntimeError(
                 'visual_director_sequence_mismatch: spoken scene and verified clip order differ')
-    if report.get('strategy') == 'hybrid_visual_first':
+    if report.get('strategy') in ('hybrid_visual_first', 'theme_script_first'):
         if any(not row.get('match', {}).get('crop_subject_proof', {}).get('verified')
                or not row.get('match', {}).get('editorial_rank') for row in scenes):
             raise RuntimeError('hybrid_visual_first_missing_actual_crop_proof')
@@ -167,7 +169,14 @@ def main():
                 raise
 
             from hybrid_visual import enabled as hybrid_enabled
-            if hybrid_enabled(os.environ['VIDEO_TOPIC']):
+            from theme_story import enabled as theme_enabled, draft_theme_story
+            if theme_enabled():
+                stage = 'theme_script_first'
+                palette, screenplay, pick, writer, evidence = draft_theme_story(
+                    studio, s, os.environ['VIDEO_TOPIC'], evidence)
+                from retention_storyboard import audit_storyboard
+                script_scene_count = len(screenplay.scenes)
+            elif hybrid_enabled(os.environ['VIDEO_TOPIC']):
                 stage = 'hybrid_visual_first'
                 from hybrid_studio import draft_from_verified_footage
                 palette, screenplay, pick, writer, evidence = draft_from_verified_footage(
@@ -553,13 +562,10 @@ def main():
             expected_size=(s.width, s.height),
             expected_duration=float(voice_data['duration']) + END_PAD,
             expected_text=expected_text)
-        # Check dry narration first; music cannot hide a silent voice. Mix
-        # only after that gate, keep the verified video stream byte-for-byte,
-        # and retain the dry MP4 if optional audio finishing fails.
-        from curiosity_soundtrack import mix_soundtrack
-        soundtrack = mix_soundtrack(video, full_qa['duration'], validator=lambda path: validate_timeline(
-            path, folder / 'captions.srt', expected_size=(s.width, s.height),
-            expected_duration=float(voice_data['duration']) + END_PAD, expected_text=expected_text))
+        # Narration-only Shorts policy: never mix background music, sound
+        # effects or a procedural audio bed into the validated dry output.
+        soundtrack = {"state": "disabled", "dry_voice_preserved": True,
+                      "policy": "narration_only"}
         full_qa['soundtrack'] = soundtrack
         write_json(target.with_name('soundtrack-report.json'), soundtrack)
         write_json(target.with_name('output-qa.json'), full_qa)

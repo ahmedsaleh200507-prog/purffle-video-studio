@@ -6,7 +6,27 @@ _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video gam
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
 _ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven".split())
+def research_family(topic):
+    """Known scientific synonyms, not a replacement for the user's question."""
+    t = str(topic).casefold()
+    if re.search(r"\b(?:ants?|ameisen)\b", t) and re.search(r"fung\w*|pilz\w*|zombi\w*|ophiocordyceps", t):
+        return "fungal_ant"
+    if re.search(r"mantis shrimp|stomatopod\w*|fangschreckenkrebs\w*", t) and re.search(r"light|flash|cavitation|licht|blitz|kavitation", t):
+        return "mantis_light"
+    return None
+
+def research_subject_matches(topic, text):
+    family = research_family(topic)
+    text = str(text).casefold()
+    if family == "fungal_ant":
+        return bool(re.search(r"\b(?:ants?|ameisen)\b", text) and re.search(r"fung\w*|pilz\w*|ophiocordyceps", text))
+    if family == "mantis_light":
+        return bool(re.search(r"mantis shrimp|stomatopod\w*|odontodactylus|fangschreckenkrebs\w*", text))
+    return True
+
 _INTENT = (
+    (re.compile(r"\b(?:ships?\s+float|schiffe?\s+schwimm\w*|schwimm\w*\s+schiffe?)\b", re.I),
+     re.compile(r"\b(?:buoyan\w*|displac\w*|density|auftrieb\w*|verdräng\w*|dichte)\b", re.I)),
     (re.compile(r"\b(?:star(?:e|es|ing)|gaze|staring)\b", re.I),
      re.compile(r"\b(?:hear\w*|sound\w*|movement\w*|vision|sens\w*|shadow\w*|noise\w*|attention)\b", re.I)),
     (re.compile(r"\b(?:remember\w*|recogniz\w*|recognis\w*|facial recognition)\b.*\b(?:face\w*|human\w*|people)\b", re.I),
@@ -35,6 +55,8 @@ def reference_relevant(topic, title, excerpt):
             return False
         if re.search(r"\b(?:was|were|is|are|ist|war|waren)\b.{0,80}" + _ENTERTAINMENT.pattern, lead, re.I):
             return False
+    if not research_subject_matches(topic, title + ' ' + excerpt):
+        return False
     subjects = animal_subjects(topic)
     if subjects and not subjects & words(title + " " + excerpt):
         return False
@@ -44,13 +66,21 @@ def reference_relevant(topic, title, excerpt):
     return True
 
 def has_answer_intent(topic):
-    return any(request.search(topic) for request, _ in _INTENT)
+    return bool(research_family(topic)) or any(request.search(topic) for request, _ in _INTENT)
 
 def answer_signal(topic, text):
+    family = research_family(topic)
+    if family == "fungal_ant":
+        return int(bool(re.search(r"manipulat\w*|behavio[u]?r\w*|muscle\w*|mandibl\w*|climb\w*|biting|verhalten|muskel\w*", text, re.I)))
+    if family == "mantis_light":
+        # The requested outcome is light, not merely an impact or a shell.
+        return int(bool(re.search(r"cavitat\w*|kavitation|bubble\w*|blasen|sonoluminescen\w*", text, re.I) and re.search(r"\b(?:light|flash\w*|licht\w*|blitz\w*|sonoluminescen\w*)\b", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):
     text = " ".join(narration)
+    if not research_subject_matches(topic, text) or (research_family(topic) and not answer_signal(topic,text)):
+        return False
     if not _ENTERTAINMENT_TOPIC.search(topic) and _ENTERTAINMENT.search(text):
         return False
     subjects = animal_subjects(topic)

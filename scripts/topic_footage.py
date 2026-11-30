@@ -22,7 +22,7 @@ STOP = frozenset(
 # This is a *vocabulary* for general documentary subjects, not a permission
 # to synthesize generic filler unrelated to the user's topic.
 ALIASES = {
-    "aurora": {"aurora", "borealis", "northern", "light", "lights", "polar"},
+    "aurora": {"aurora", "borealis", "northern", "light", "lights", "polar", "polarlichter", "polarlicht", "nordlichter", "nordlicht"},
     "beach": {"beach", "beaches", "shore", "coast", "coastline"},
     "sand": {"sand", "sandy", "volcanic"},
     "hurricane": {"hurricane", "cyclone", "typhoon", "tropical", "storm",
@@ -58,7 +58,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
@@ -73,6 +73,10 @@ FILMABLE_SUBJECTS = frozenset("""
 # topic-grounded LLM proposals, never random filler.
 GERMAN_FILMABLE = {
     "bus": "bus", "busse": "bus",
+    "polarlichter": "aurora", "polarlicht": "aurora", "nordlichter": "aurora", "nordlicht": "aurora",
+    "geysire": "geyser", "geysir": "geyser", "geyser": "geyser",
+    "oktopus": "octopus", "oktopusse": "octopus", "krake": "octopus", "kraken": "octopus",
+    "schiff": "ship", "schiffe": "ship",
     "badezimmerspiegel": "mirror", "spiegel": "mirror",
     "dusche": "shower", "duschen": "shower",
     "biene": "bee", "bienen": "bee",
@@ -101,7 +105,9 @@ def words(value: str) -> set[str]:
     for word in re.findall(r"[a-zäöüß]+", str(value).lower()):
         if len(word) < 3:
             continue
-        if word == "buses":
+        if word in {"octopuses", "octopi"}:
+            word = "octopus"
+        elif word == "buses":
             word = "bus"
         elif word.endswith("ies") and len(word) > 5:
             word = word[:-3] + "y"
@@ -184,6 +190,13 @@ def lava_subject_in_metadata(metadata: str) -> bool:
     return bool(words(text) & {"lava", "volcano", "volcanoes", "volcanic", "eruption", "magma"})
 
 
+def is_black_sand_topic(topic: str) -> bool:
+    """Specific visible qualifier must survive stock search in both languages."""
+    t = words(topic)
+    return ("sand" in t and ("black" in t or any(w.startswith("schwarz") for w in t))) or any(
+        w.startswith("schwarzsand") for w in t)
+
+
 def is_glowing_ocean_topic(topic: str) -> bool:
     """Only ocean/sea bioluminescence, not ordinary waves or reflections."""
     t = words(topic)
@@ -199,8 +212,29 @@ def bioluminescence_visible_in_metadata(metadata: str) -> bool:
     return any(term in value for term in (
         "bioluminescen", "bioluminescent", "glowing plankton",
         "glowing ocean", "glowing sea", "blue glowing waves",
-        "blue glowing water", "plankton glow", "ocean glowing",
+        "blue glowing water", "plankton glow", "sea sparkle", "glowing noctiluca",
+        "glowing dinoflagellate", "ocean glowing",
         "sea glowing"))
+
+
+def specific_stock_queries(topic, queries):
+    """Avoid spending free provider quota on known inadmissible generic searches."""
+    if is_glowing_ocean_topic(topic):
+        filtered = [q for q in queries if bioluminescence_visible_in_metadata(q)]
+        filtered.extend(("noctiluca sea sparkle", "bioluminescent dinoflagellates",
+                         "glowing plankton ocean"))
+    elif is_black_sand_topic(topic):
+        filtered = [q for q in queries if "black sand" in q.casefold()
+                    or "black volcanic sand" in q.casefold()]
+        filtered.extend(("black sand beach", "black volcanic sand", "black sand waves"))
+    else:
+        from curiosity_reference_dossiers import exact_kind
+        if exact_kind(topic) == "dream_forgetting":
+            filtered = [q for q in queries if words(q) & {"sleep", "sleeping", "bed", "waking", "asleep"}]
+            filtered.extend(("person sleeping in bed", "person waking up in bed", "sleeping person close up"))
+        else:
+            return queries
+    return list(dict.fromkeys(filtered))
 
 
 def is_sudden_volcano_eruption_topic(topic: str) -> bool:
@@ -241,8 +275,9 @@ def explosive_volcano_last_shot_prompts():
 def is_steel_ship_floating_topic(topic: str) -> bool:
     """Narrow scope: a flotation explainer, not shipwrecks or submarines."""
     terms = words(topic)
-    return (bool(terms & {"steel", "stahl", "stahlschiff"})
-            and bool(terms & {"ship", "schiff", "stahlschiff"})
+    return ((bool(terms & {"steel", "stahl", "stahlschiff"}) or
+             bool(re.fullmatch(r"\s*(?:why do ships float|how do ships float|warum schwimmen schiffe|wie schwimmen schiffe)\s*[?!.]?\s*", str(topic).casefold())))
+            and bool(terms & {"ship", "schiff", "schiffe", "stahlschiff", "stahlschiffe"})
             and bool(terms & {"float", "floating", "floats", "schwimmen", "schwimmt"})
             and not terms & {"submarine", "wreck", "sink", "sinking", "capsize"})
 
@@ -294,7 +329,7 @@ def opening_subject_prompts(topic: str):
                 "Daytime sea waves and reflections from the cloudy sky.",
             ),
         }
-    if ("northern" in t and "light" in t) or "aurora" in t:
+    if ("northern" in t and "light" in t) or t & {"aurora", "polarlichter", "polarlicht", "nordlichter", "nordlicht"}:
         return {
             "subject": "visible_aurora",
             "positive": "Bright green colorful aurora borealis curtains clearly moving across the dark night sky.",
@@ -394,8 +429,10 @@ def deterministic_stock_shots(topic: str):
             ("ocean", "bioluminescence glowing sea"),
             ("ocean", "glowing plankton ocean"),
             ("ocean", "blue glowing waves beach"),
+            ("ocean", "noctiluca sea sparkle"),
+            ("ocean", "bioluminescent dinoflagellates"),
         ]
-    elif "northern" in t and ("light" in t or "aurora" in t):
+    elif ("northern" in t and "light" in t) or t & {"aurora", "polarlichter", "polarlicht", "nordlichter", "nordlicht"}:
         choices = [
             ("aurora", "aurora borealis"),
             ("aurora", "northern lights timelapse"),
@@ -403,6 +440,16 @@ def deterministic_stock_shots(topic: str):
             ("aurora", "aurora over mountains"),
             ("aurora", "green northern lights"),
         ]
+    elif 'mantis' in t and 'shrimp' in t:
+        choices = [('mantis shrimp',q) for q in ('mantis shrimp underwater','peacock mantis shrimp','mantis shrimp close up','stomatopod underwater')]
+    elif t & {'ant'} and any(x in topic.casefold() for x in ('fungus','fungal','zombie','ophiocordyceps')):
+        choices = [('ant',q) for q in ('carpenter ant macro','ant crawling leaf','ant close up','ants climbing plant')]
+    elif t & {"geyser", "geysir", "geysire"}:
+        choices = [("geyser", q) for q in ("geyser erupting", "geyser steam water",
+                   "geothermal geyser", "geyser eruption close up")]
+    elif t & {"octopus", "oktopus", "oktopusse", "krake", "kraken"}:
+        choices = [("octopus", q) for q in ("octopus underwater", "octopus swimming",
+                   "octopus tentacles close up", "octopus on ocean floor")]
     elif "lightning" in t and "thunder" in t:
         # Filmable lightning, not random generic storm scenery or an
         # impossible visual representation of the speed of sound.
@@ -474,7 +521,7 @@ def deterministic_stock_shots(topic: str):
             ("turtle", "sea turtle close up"),
             ("turtle", "marine turtle diving"),
         ]
-    elif "black" in t and "sand" in t:
+    elif is_black_sand_topic(topic):
         choices = [
             ("sand", "black sand beach"),
             ("sand", "black volcanic sand"),

@@ -63,7 +63,7 @@ def test_attribution_required_for_by():
     assert not LicenseValidator.validate(info)
 
 
-@pytest.mark.parametrize("source", ["pixabay", "pexels", "europeana-video", "coverr-video"])
+@pytest.mark.parametrize("source", ["pixabay", "europeana-video", "coverr-video"])
 def test_missing_keys_do_not_call_api(source):
     reg = registry()
     assert reg.search(source, "street") == []
@@ -112,22 +112,28 @@ def test_pixabay_selects_real_4k_instead_of_medium(monkeypatch):
 
 
 def test_footage_search_inspects_more_candidates_per_single_api_call(monkeypatch):
-    """#86: do not stop at Pexels 15 / Pixabay 20 first often-offtopic hits."""
+    """#86: do not stop at Pixabay 20 first often-offtopic hits."""
     monkeypatch.setenv("PIXABAY_API_KEY", "test-secret")
-    monkeypatch.setenv("PEXELS_API_KEY", "test-secret")
     reg = registry({"hits": []})
     assert reg.search("pixabay", "volcano eruption") == []
     args = reg.client.get.call_args.kwargs
     assert args["params"]["per_page"] == 60
     assert reg.client.get.call_count == 1
 
-    reg.client.get.reset_mock()
-    reg.client.get.return_value = {"videos": []}
-    assert reg.search("pexels", "volcano eruption") == []
-    args = reg.client.get.call_args.kwargs
-    assert args["params"]["per_page"] == 50
-    assert reg.client.get.call_count == 1
-    assert args["params"]["size"] == "large"
+
+def test_removed_provider_cannot_search_or_pass_license_even_with_old_key(monkeypatch):
+    monkeypatch.setenv("PEXELS_API_KEY", "legacy-key")
+    reg = registry()
+    assert "pexels" not in reg.providers
+    assert "pexels" not in reg.enabled
+    assert all(row["provider"] != "pexels" for row in reg.health())
+    assert reg.search("pexels", "ocean") == []
+    reg.client.get.assert_not_called()
+    assert reg.events[-1]["status"] == "unsupported"
+    assert not LicenseValidator.validate({
+        "id": "PEXELS", "url": "https://www.pexels.com/license/",
+        "creator": "test", "source_page": "https://www.pexels.com/video/test/"
+    })
 
 
 def test_nasa_selects_orig_leaves_resolution_unknown():
@@ -185,8 +191,14 @@ def test_archive_rechecks_metadata_license_and_picks_largest():
         {"metadata": {"licenseurl": "http://creativecommons.org/publicdomain/zero/1.0/", "title": "Ocean"},
          "files": [{"name": "ocean_720.mp4", "width": "1280", "height": "720", "size": "100"},
                    {"name": "ocean.webm", "width": "3840", "height": "2160", "size": "200"}]},
-        {"metadata": {"licenseurl": "https://example.org/reserved"}, "files": [{"name": "bad.mp4"}]}]
+        {"metadata": {"licenseurl": "https://example.org/reserved"}, "files": [{"name": "bad.mp4"}]},
+        # HD-first search found fewer than four candidates; the broad fallback
+        # may repeat IDs, which must not trigger duplicate metadata requests.
+        {"response": {"docs": [{"identifier": "valid"}, {"identifier": "copyrighted"}]}}]
     items = reg.search("archive-video", "ocean")
+    assert reg.client.get.call_count == 4
+    assert 'format:"HD MPEG4"' in reg.client.get.call_args_list[0].kwargs["params"]["q"]
+    assert 'format:"HD MPEG4"' not in reg.client.get.call_args_list[3].kwargs["params"]["q"]
     assert len(items) == 1 and items[0].url.endswith("ocean.webm")
     assert items[0].height == 2160
     assert "licenseurl:\"https://creativecommons.org/publicdomain/zero/1.0/\"" in reg.client.get.call_args_list[0].kwargs["params"]["q"]
@@ -323,7 +335,8 @@ def test_nps_only_approved_broll_with_original_4k_video(monkeypatch):
     assert args == ("https://developer.nps.gov/api/v1/multimedia/videos",)
     assert kwargs["headers"] == {"X-Api-Key": "fake-key"}
     assert kwargs["params"]["q"] == "ocean waves"
-    assert kwargs["params"]["limit"] <= 20
+    assert kwargs["params"]["limit"] == 50
+    assert kwargs["params"]["start"] == 0
 
 
 @pytest.mark.parametrize("overrides", [

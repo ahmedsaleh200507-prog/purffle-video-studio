@@ -109,7 +109,7 @@ def test_long_stock_credentials_checked_before_expensive_voice():
     ) == ["wikimedia-video"]
     assert confirm_long_stock_sources(
         SimpleNamespace(enabled=["pixabay", "pexels", "nasa-video"])
-    ) == ["nasa-video", "pexels", "pixabay"]
+    ) == ["nasa-video", "pixabay"]
 
 
 def test_stock_fallback_keeps_three_distinct_real_sources_without_faking(monkeypatch, tmp_path):
@@ -453,7 +453,7 @@ def test_renderer_respects_separate_real_source_offset(monkeypatch,tmp_path):
 
 
 def test_long_stock_can_complete_with_real_wikimedia_video_without_pexels(monkeypatch,tmp_path):
-    """Pexels registration freeze must not block licensed HD real video."""
+    """Removed provider must not block licensed HD real video."""
     import media_validation
     import long_video
     items=[
@@ -494,14 +494,15 @@ def test_long_stock_can_complete_with_real_wikimedia_video_without_pexels(monkey
     assert len(clips)==3
     assert all(credit["source"]=="wikimedia-video" for _,_,credit in clips)
     assert all(credit["license"]=="CC-BY-4.0" for _,_,credit in clips)
-    assert "pexels" in seen_searches and "wikimedia-video" in seen_searches
+    assert "pexels" not in seen_searches and "wikimedia-video" in seen_searches
     assert all(credit["visual_check"]=="local_clip_screening" for _,_,credit in clips)
 
 
 def test_long_stock_source_list_never_includes_unlicensed_or_image_only_websites():
     from long_video import LONG_STOCK_PROVIDERS
     assert set(LONG_STOCK_PROVIDERS) == {
-        "pixabay","pexels","wikimedia-video",
-        "nasa-video","coverr-video","archive-video"}
+        "pixabay","wikimedia-video",
+        "nasa-video","coverr-video","archive-video","europeana-video","nps-video",
+        "usgs-video","freenaturestock-video"}
     assert len(LONG_STOCK_PROVIDERS)==len(set(LONG_STOCK_PROVIDERS))
     assert LONG_STOCK_PROVIDERS.index("pixabay") < LONG_STOCK_PROVIDERS.index("coverr-video")

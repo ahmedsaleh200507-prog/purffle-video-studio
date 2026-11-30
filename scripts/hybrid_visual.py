@@ -29,9 +29,9 @@ def enabled(topic):
 def synthetic_metadata(text):
     # Reject explicit synthetic-media labels, not absent tags or a weak
     # lexical score. This is not proof of camera origin on its own.
-    return bool(re.search(r"\b(?:cgi|computer.generated|3d (?:render|animation)|"
-                          r"animated illustration|ai.generated|motion graphics|"
-                          r"cartoon animation|video game footage|gameplay)\b",
+    return bool(re.search(r"\b(?:cgi|computer.generated|3d[ -]?(?:render\w*|animation|model)|"
+                          r"animat(?:ion|ed)|illustration|ai[ -]?generated|generative ai|motion graphics|"
+                          r"cartoon|simulation|rendering|video game footage|gameplay)\b",
                           str(text), re.I))
 
 def _unit(value):
