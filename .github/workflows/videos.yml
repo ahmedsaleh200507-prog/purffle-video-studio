@@ -129,6 +129,7 @@ jobs:
       PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
+      PURFFLE_STAGED_VISUAL_REVIEW: '1'
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_MEDIA_FIRST: '1'
       PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled

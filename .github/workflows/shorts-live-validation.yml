@@ -1,5 +1,5 @@
 name: 'Shorts live validation - five real productions'
-run-name: 'Shorts live validation | multilingual and picture quality recheck'
+run-name: 'Shorts live validation | staged local visual review'
 on:
   workflow_dispatch:
   push:

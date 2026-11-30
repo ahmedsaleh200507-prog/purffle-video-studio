@@ -578,6 +578,13 @@ def main(*, script_only=False):
                  'verified_source_opening': footage['opening_review']},
                 duration_seconds=info['duration'])
             stage = 'output_validation'
+        if footage.get("strategy") == "theme_montage" and os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1":
+            stage = "final_visual_qa"
+            from staged_visual_review import audit_rendered
+            final_visual = audit_rendered(video, footage.get("visual_topic",os.environ["VIDEO_TOPIC"]),footage)
+            write_json(target.with_name("final-visual-review.json"),final_visual)
+            if final_visual["state"]=="rejected":
+                raise RuntimeError("final_visual_subject_conflict: rendered clip has corroborated visual contradiction")
         stage = 'full_timeline_qa'
         from output_qa import validate_timeline
         from purffle_shorts.pipeline import END_PAD

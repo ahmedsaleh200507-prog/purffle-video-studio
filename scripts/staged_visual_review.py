@@ -1,0 +1,92 @@
+"""Cheap checks on all candidates; slow local vision only on ranked finalists."""
+from pathlib import Path
+
+def reject_secondary(topic, match):
+    from question_grounding import animal_subjects
+    second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
+    return (len(animal_subjects(topic))==1 and second.get("state")=="observed"
+            and second.get("matching_frames")==0 and second.get("sampled_frames",0)>=3)
+
+def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
+    from opening_impact import _first_frames
+    from hybrid_subject_guard import profile_for, caption_state, apply_caption_votes
+    from question_grounding import animal_subjects
+    from object_framing import review_visibility
+    from visual_language_review import observe
+    times=(.15,max(.2,seconds*.45),max(.3,seconds*.85))
+    frames=_first_frames(Path(path),focus=float(match.get("crop_focus_x",.5)),seconds=times)
+    if len(frames)!=3:
+        return {"state":"rejected","reason":"finalist_frame_decode_failed"}
+    visibility=review_visibility(frames,spec.object)
+    if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny":
+        return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
+    profile=profile_for(topic,opening=False)
+    guard=match.get("hybrid_subject_guard") or {}
+    second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
+    positive=(lambda text:caption_state(profile,text)=="corroborated") if profile else None
+    strong=(guard.get("state")=="corroborated" and second.get("agrees") is True
+            and visibility.get("state")!="tiny")
+    if not profile:
+        from topic_footage import words
+        terms=words(spec.object)
+        positive=lambda text: bool(terms) and terms <= words(text)
+        strong=second.get("agrees") is True
+    review=observe(frames,spec.object,spec.visual_search_query,
+        positive_caption=positive if strong else None,shortlisted=True,force_qwen=opening)
+    match["visual_language_review"]=review
+    if profile:
+        guard=apply_caption_votes(profile,guard,review)
+        match["hybrid_subject_guard"]=guard
+        if guard.get("state")=="contradicted":
+            return {"state":"rejected","reason":"two_caption_models_explicit_conflict",
+                    "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
+        if (guard.get("reason")=="single_caption_conflict" and
+            second.get("state")=="observed" and second.get("agrees") is False):
+            return {"state":"rejected","reason":"caption_and_siglip_subject_conflict",
+                    "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
+    return {"state":"reviewed","visibility":visibility,"sample_times":list(times),
+            "caption_votes":guard.get("caption_votes",{}),"models":review.get("models",{}),
+            "scope":"sampled real portrait frames, not a continuous authenticity certificate"}
+
+def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondary=None):
+    """Sample actual output shots. Only joint explicit contradiction blocks
+    publication; ambiguity is reported instead of inventing certainty."""
+    from opening_impact import _first_frames
+    from media_validation import SceneMatcher
+    from hybrid_subject_guard import profile_for, contrast_review
+    from siglip_review import observe
+    matcher=matcher if matcher is not None else SceneMatcher()
+    frame_reader=frame_reader or _first_frames
+    secondary=secondary or observe
+    rows=[]
+    for scene, timing in zip(footage.get("scenes",[]),footage.get("visual_timeline",[])):
+        start=float(timing["start"]); duration=float(timing["duration"])
+        times=tuple(start+duration*f for f in (.15,.5,.85))
+        subject=scene["plan"]["object"]
+        row={"index":scene["index"],"subject":subject,"sample_times":list(times)}
+        try:
+            frames=frame_reader(video,seconds=times)
+            if len(frames)!=3:
+                raise ValueError("rendered sample decode failed")
+            sig=secondary(frames,subject,subject)
+            profile=profile_for(topic,opening=False)
+            if profile:
+                primary=contrast_review(profile,frames,matcher._similarities)
+            else:
+                captions=[f"A real video frame of {subject}.",
+                          "An unrelated empty scene without the requested subject.",
+                          "A cartoon or artificial illustration."]
+                scores=matcher._similarities(frames,captions)
+                negative=sum(max(s[1:])-s[0]>=.015 for s in scores)
+                positive=sum(s[0]-max(s[1:])>=.004 for s in scores)
+                primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
+            conflict=(primary["state"]=="contradicted" and sig.get("state")=="observed"
+                      and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
+            row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
+                       primary=primary,secondary=sig)
+        except Exception as exc:
+            row.update(state="unavailable",error_type=type(exc).__name__)
+        rows.append(row)
+    state=("rejected" if any(r["state"]=="rejected" for r in rows) else
+           "corroborated" if rows and all(r["state"]=="corroborated" for r in rows) else "reviewed_with_uncertainty")
+    return {"state":state,"shots":rows,"scope":"three actual MP4 frames per shot, not continuous human review"}

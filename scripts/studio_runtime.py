@@ -361,6 +361,8 @@ class StrictVisuals:
                 print(f"[STOCK-FIRST] scene={idx+1} abstract query simplified to {data['visual_search_query']!r}", flush=True)
         from hybrid_visual import active as hybrid_active, synthetic_metadata, rank_candidate, CandidatePool
         relaxed = hybrid_active() and director_contract is None
+        from theme_story import active as theme_active
+        staged = relaxed and theme_active() and os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1"
         spec = SceneSpec.from_dict(data)
         scene = {"index": idx + 1, "plan": data, "required_seconds": need,
                  "status": "searching", "rejections": []}
@@ -417,7 +419,7 @@ class StrictVisuals:
             except Exception as exc:
                 scene["verified_library_error"]=type(exc).__name__
         def commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase):
-            if relaxed and "hybrid_subject_guard" not in match:
+            if relaxed and not staged and "hybrid_subject_guard" not in match:
                 # Spend the slow Florence/Qwen budget on the winning clip
                 # rather than its discarded alternative. Their descriptions
                 # inform the writer; unavailable captions never block footage.
@@ -932,11 +934,11 @@ class StrictVisuals:
                         profile = profile_for(topic, opening=(idx == 0 and not opening_fallback()))
                         if profile:
                             from hybrid_subject_guard import subject_too_small, PROFILES
-                            if any(profile is PROFILES[k] for k in ("zebra","dolphin")) and subject_too_small(match):
+                            if not staged and any(profile is PROFILES[k] for k in ("zebra","dolphin")) and subject_too_small(match):
                                 raise ValueError("theme_subject_too_small: animal is barely visible in sampled frames")
                             final_frames = frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
                             match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
-                                profile, final_frames, self.matcher, spec)
+                                profile, final_frames, self.matcher, spec, captions=not staged)
                             from topic_footage import is_black_sand_topic
                             from curiosity_reference_dossiers import exact_kind
                             from fact_checked_topics import verified_documentary_kind
@@ -958,6 +960,10 @@ class StrictVisuals:
                                     ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
+                    if staged and isinstance(self.matcher, SceneMatcher):
+                        from staged_visual_review import reject_secondary
+                        if reject_secondary(topic, match):
+                            raise ValueError("hybrid_subject_secondary_disagreement: independent frame review contradicts subject")
                     if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
                             and isinstance(self.matcher,SceneMatcher)):
                         try:
@@ -1047,7 +1053,24 @@ class StrictVisuals:
                 "max_extra_comparison_seconds": pool.extra_seconds,
                 "max_verified_candidates": pool.cap,
             }
-            return commit_candidate(*winner[1])
+            if not staged or not isinstance(self.matcher, SceneMatcher):
+                return commit_candidate(*winner[1])
+            # Slow models are reserved for ranked finalists, not discarded
+            # candidates. A measured conflict tries the next screened clip.
+            from staged_visual_review import review_shortlisted
+            for _, payload in sorted(pool.rows,key=lambda pair:pair[0],reverse=True):
+                item, _, _, _, path, _, match, *_ = payload
+                result = review_shortlisted(topic, spec, path, float(need), match, opening=idx==0)
+                match["shortlist_review"] = result
+                if result["state"] == "rejected":
+                    self._rejected_candidates.add(rejection_scope(item))
+                    scene["rejections"].append({"source":item.source,"id":item.id,
+                        "reason":result["reason"],"stage":"ranked_finalist_review"})
+                    print("[FINALIST REJECTED]",item.id,result["reason"],flush=True)
+                    continue
+                scene["editorial_selection"]["selected_score"]=match["editorial_rank"]["score"]
+                scene["editorial_selection"]["policy"]="cheap_screen_then_ranked_finalist_review"
+                return commit_candidate(*payload)
         scene["status"] = "failed"
         self.report["state"] = "failed"
         self.report["error"] = f"No verified real video for scene {idx+1}"

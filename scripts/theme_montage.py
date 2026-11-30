@@ -193,7 +193,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             "state":"not_selected_incomplete_pool"}
         if ready and opening.get("state") != "selected":
             opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1])
-        visuals.report.update(strategy="theme_montage",state="footage_ready" if ready else "failed",
+        visuals.report.update(strategy="theme_montage",visual_topic=topic,state="footage_ready" if ready else "failed",
                               preflight_attempts=attempts,opening_review=opening,
                               independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
                               verified_total_seconds=round(sum(capacities),3),narration_blocks=len(script.scenes))
