@@ -122,17 +122,24 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 feedback = ("ANSWER THE EXACT QUESTION: " + str(topic) + ". Name the actual subject and explain the asked mechanism and outcome in plain language using the available sources. "
                             "A life-cycle summary or a different fact is not sufficient. Preserve uncertainty. " + feedback)
             if not refreshed and "unsupported narration scene" in str(exc) and "topic mismatch" not in str(exc) and evidence.method == "model_screened_reference":
-                refreshed=True
                 import json
                 try:
                     checks=json.loads(Path(report).read_text(encoding="utf-8")).get("scene_checks",[])
                 except (OSError,ValueError,TypeError):
                     checks=[]
-                if checks and not any(row.get("supported") is True for row in checks):
+                # Partial approval of tangential facts is not proof the source answers the question.
+                from question_grounding import reference_relevant
+                answer_source_missing = not any(reference_relevant(topic, str(src.get("title","")), str(src.get("excerpt",""))) for src in evidence.sources)
+                missing_mechanism = any(row.get("supported") is False and re.search(
+                    r"source.{0,100}(?:do not|does not|lack|missing|cannot|insufficient|don't).{0,100}(?:explain|mechanism|answer|caus|color|colour)|(?:mechanism|answer).{0,60}(?:not supported|not explain|missing|absent)",
+                    str(row.get("reason","")), re.I) for row in checks)
+                if checks and (answer_source_missing or missing_mechanism or not any(row.get("supported") is True for row in checks)):
+                    refreshed=True
                     try:
                         new=discover_evidence(topic,settings.language,exclude_urls=[s["url"] for s in evidence.sources])
                         evidence=new
-                        feedback += " Use the refreshed reference passages, not the previous unsupported source."
+                        feedback = ("NEW REFERENCES: Discard previous unsupported claims. Answer the exact question " + str(topic)
+                                    + " using the newly retrieved explanation. Open with a concrete surprising supported fact; explain the mechanism in natural speech and finish with a memorable payoff.")
                         print("[RESEARCH] Replaced wholly unsupported source bundle",flush=True)
                     except RuntimeError:
                         # A failed search is not proof that the existing topic-relevant source is unusable.
