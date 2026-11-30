@@ -282,3 +282,30 @@ def test_audience_review_missing_answer_refreshes_sources_before_rewriting(monke
     assert writer.call_count == 2
     assert writer.call_args.args[3].sources[0]["url"] == "https://example.test/new"
     assert result[4].sources[0]["url"] == "https://example.test/new"
+
+
+
+def test_research_native_failure_uses_translated_question_without_replacing_user_topic():
+    from science_sources import Evidence, discover_production_evidence
+    topic = "Warum färben sich Blätter im Herbst bunt?"
+    llm = Mock()
+    llm.complete_json.return_value = {"english_question":"Why do leaves change color in autumn?",
+                                      "queries":["autumn leaf color","leaf pigments chlorophyll"]}
+    actual = Evidence("Why do leaves change color in autumn?",
+                      ({"url":"https://example.test/actual","excerpt":"Retrieved reference"},),
+                      "model_screened_reference")
+    with patch("science_sources.discover_evidence",side_effect=[
+            RuntimeError("science_sources_unavailable: no topic-relevant reference extracts"),actual]) as search:
+        result,plan = discover_production_evidence(topic,"de",llm)
+    assert result.topic==topic and result.sources==actual.sources
+    assert search.call_args.args==("Why do leaves change color in autumn?","en")
+    assert search.call_args.kwargs["extra_queries"]==("autumn leaf color","leaf pigments chlorophyll")
+
+
+def test_actual_duration_drops_low_quality_surplus_picture():
+    from theme_montage import choose_montage_indices
+    capacities=[11.702,4.88,11.702,4.88,4.88,4.88]
+    scores=[89.41,87.8,90.98,87.24,69.84,57.54]
+    keep=choose_montage_indices(37.032,capacities,scores)
+    assert keep==[0,1,2,3,4]
+    assert sum(capacities[i] for i in keep)>=37.032

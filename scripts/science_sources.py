@@ -335,7 +335,7 @@ def _official_kind(topic):
     return verified_documentary_kind(topic)
 
 
-def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=()) -> Evidence:
+def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=()) -> Evidence:
     """Fail closed if no source can be retrieved; no model-generated URLs.
 
     English/German Wikipedia lead paragraphs are bounded reference context
@@ -368,7 +368,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         if primary:
             return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
     queries = tuple(dict.fromkeys((
-        search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
+        *extra_queries, search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
     )))[:5]
     # Exact lexical overlap with the actual query prevents collecting a
     # loosely related encyclopedia article and pretending it proves the user
@@ -476,6 +476,54 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         raise RuntimeError(
             "science_sources_unavailable: no topic-relevant reference extracts" + suffix)
     return Evidence(str(topic), sources, "model_screened_reference")
+
+
+def plan_research_search(llm, topic, language):
+    """Translate the question and suggest lookup terms, never facts or URLs."""
+    schema = {"type":"object","properties":{
+        "english_question":{"type":"string"},
+        "queries":{"type":"array","items":{"type":"string"}}},
+        "required":["english_question","queries"],"additionalProperties":False}
+    try:
+        raw = llm.complete_json(
+            "Translate the exact question into English, preserving its subject and qualifiers. "
+            "Suggest three short English encyclopedia/research search phrases that could retrieve "
+            "an explanation of the exact question, not just its subject. Search terms only, "
+            "no answers, citations, URLs, source titles or invented facts. Return JSON only.",
+            json.dumps({"question":str(topic),"language":language},ensure_ascii=False), schema)
+        question = str(raw["english_question"]).strip()
+        queries = tuple(dict.fromkeys(q.strip() for q in raw["queries"]
+                        if isinstance(q,str) and 2 <= len(q.split()) <= 7
+                        and len(q) <= 100 and not re.search(r"https?://|www\.",q,re.I)))[:3]
+        if not question or len(question)>300 or re.search(r"https?://|www\.",question,re.I):
+            raise ValueError("invalid translated question")
+        return question, queries
+    except Exception as exc:
+        print("[RESEARCH SEARCH PLAN] unavailable:",type(exc).__name__,flush=True)
+        return str(topic), ()
+
+
+def discover_production_evidence(topic, language, llm, *, exclude_urls=(), search_plan=None):
+    """Native retrieval first, then bounded alternate English queries.
+    The original question stays authoritative for writing and editorial review.
+    """
+    plan = search_plan
+    if str(language).startswith("de") and plan is None:
+        plan = plan_research_search(llm,topic,language)
+    try:
+        evidence = discover_evidence(topic,language,exclude_urls=exclude_urls)
+        return evidence, plan
+    except RuntimeError as first:
+        if not str(first).startswith("science_sources_unavailable:"):
+            raise
+        if plan is None:
+            plan = plan_research_search(llm,topic,language)
+        english, queries = plan
+        if not queries and english == topic:
+            raise
+        print("[RESEARCH] Native lookup exhausted; trying alternate English search vocabulary",flush=True)
+        evidence = discover_evidence(english,"en",exclude_urls=exclude_urls,extra_queries=queries)
+        return Evidence(str(topic),evidence.sources,evidence.method), plan
 
 
 # Small editorial bonus ONLY for real, already topic-matching sentences.

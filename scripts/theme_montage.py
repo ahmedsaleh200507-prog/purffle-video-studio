@@ -70,6 +70,7 @@ class ThemePalette:
     planned_seconds: int | None = None
     independent_visual_timeline: bool = True
     extend: object = None
+    finalize: object = None
 
     @property
     def media_map(self):
@@ -137,8 +138,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
     # Alternate long and short interval requests immediately. A clip that
     # is too short for one interval may be exactly right for the next.
-    queue = [(row, need) for row in candidates for need in (normal_need, 5.0)]
-    queue += [(row, need) for row in candidates for need in (7.0, 4.0)]
+    queue = [(row, need) for need in (normal_need, 5.0, 7.0, 4.0) for row in candidates]
     pending = iter(queue)
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
 
@@ -225,9 +225,62 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         with use_theme(), use_hybrid():
             collect(total, final=True)
 
+    def finalize(total):
+        # The estimate is not the final cut. Discard low-ranked surplus shots
+        # only when the exact measured voice still has enough verified seconds.
+        scores = [float(row.get("match",{}).get("editorial_rank",{}).get("score",0))
+                  for row in rows]
+        keep = choose_montage_indices(total, capacities, scores)
+        for group in (items,plans,capacities,rows):
+            group[:] = [group[i] for i in keep]
+        # Prefer the highest-ranked verified shot as the opening, but only
+        # if the existing opening proof also passes for that exact shot.
+        challenger = max(range(len(rows)), key=lambda i: float(
+            rows[i].get("match",{}).get("editorial_rank",{}).get("score",0)))
+        opening = visuals.report.get("opening_review",{})
+        if challenger:
+            try:
+                better = prioritize_opening(topic,[items[challenger]],[plans[challenger]],[rows[challenger]])
+                if better.get("state") == "selected":
+                    for group in (items,plans,capacities,rows):
+                        group.insert(0,group.pop(challenger))
+                    opening = better
+            except RuntimeError:
+                pass  # The previously verified opening remains valid.
+        # If the original opening was removed, establish proof for the new
+        # first clip instead of carrying stale proof from the discarded shot.
+        if keep[0] != 0 and not challenger:
+            opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1])
+        for i,row in enumerate(rows,1):
+            row["index"] = i
+        visuals.report.update(scenes=list(rows),opening_review=opening,
+                              verified_total_seconds=round(sum(capacities),3))
+        visuals._save()
+        _write_plan({"strategy":"theme_montage","topic":topic,"state":"footage_ready",
+                     "narration_blocks":len(script.scenes),"verified_clips":len(items),
+                     "estimated_narration_seconds":round(desired,3),
+                     "verified_total_seconds":round(sum(capacities),3),
+                     "opening_review":opening,"attempts":attempts,
+                     "actual_narration_seconds":round(total,3)})
+
     palette.extend = extend
+    palette.finalize = finalize
     collect(desired)
     return palette
+
+def choose_montage_indices(total, capacities, scores):
+    """Retain the opening plus the strongest clips that cover measured speech."""
+    if len(capacities)!=len(scores) or not capacities:
+        raise ValueError("invalid montage candidates")
+    keep = list(range(len(capacities)))
+    preferred = min(len(keep),max(2,min(5,math.ceil(float(total)/7))))
+    remaining = sum(capacities)
+    for i in sorted(keep[1:],key=lambda i:(scores[i],i)):
+        if len(keep)>preferred and remaining-capacities[i]+1e-6>=total:
+            keep.remove(i)
+            remaining-=capacities[i]
+    return keep
+
 
 @contextmanager
 def use_independent_montage(palette, media_map=None):
@@ -248,8 +301,11 @@ def use_independent_montage(palette, media_map=None):
             # The pinned renderer calls split_shots after voice synthesis and
             # before consuming media_map. Extend in place, not via a second TTS.
             palette.extend(total)
-            if media_map is not None:
-                media_map.update(palette.media_map)
+        if palette.finalize is not None:
+            palette.finalize(total)
+        if media_map is not None:
+            media_map.clear()
+            media_map.update(palette.media_map)
         durations = allocate_durations(total,palette.capacities)
         shots = []
         start = 0.0

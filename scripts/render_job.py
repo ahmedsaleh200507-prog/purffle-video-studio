@@ -174,8 +174,11 @@ def main(*, script_only=False):
             from science_sources import (discover_evidence, screen_narration, use_evidence,
                                          use_review_feedback, rejected_claim_feedback)
             stage = 'science_sources'
+            search_plan = None
             try:
-                evidence = discover_evidence(os.environ['VIDEO_TOPIC'], s.language)
+                from science_sources import discover_production_evidence
+                evidence, search_plan = discover_production_evidence(
+                    os.environ['VIDEO_TOPIC'], s.language, studio.llm)
             except RuntimeError as source_error:
                 from science_sources import write_source_failure
                 write_source_failure(str(source_error),
@@ -189,7 +192,7 @@ def main(*, script_only=False):
                 from simple_story import draft_story
                 palette, screenplay, pick, writer, evidence = draft_theme_story(
                     studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
-                    draft_writer=draft_story, audience_first=True)
+                    draft_writer=draft_story, audience_first=True, search_plan=search_plan)
                 if script_only:
                     result.update(status='script_review_passed', mp4=None, publication_ready=False,
                                   stage='editorial_preflight', narration=[str(x.narration) for x in screenplay.scenes])

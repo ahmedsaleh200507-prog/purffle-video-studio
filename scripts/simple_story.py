@@ -16,6 +16,8 @@ SYSTEM = (
     "Write one connected story, not a list of facts. Sound like a person talking, not a textbook. "
     "Keep it concise, no filler, greeting, engagement request, invented case, exaggeration or false certainty. "
     "Use the strongest supported mechanism; preserve uncertainty and research limitations. "
+    "For phenomena with several causes, explain one supported reason as one reason, not the only real reason. "
+    "Do not claim competing explanations are false or an energetic optimum is universal unless the references establish that. "
     "A rhetorical question or analogy must not introduce an unsupported factual claim. "
     "Keep the central explanation faithful to the sources. A short rhetorical setup or figurative comparison may stand on its own. Do not force a technical fact into every spoken block. "
     "Do not invent facts, numbers or sources. Use the requested language. "

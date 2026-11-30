@@ -945,8 +945,13 @@ class StrictVisuals:
                             requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant','cat_eyeshine','cat_staring','flamingo','flamingo_one_leg','zebra','dolphin')) or profile.get("generic_animal", False)
                             # Reject measured independent disagreement for the two previously misidentified animal topics.
                             secondary = (match.get("crop_subject_proof") or {}).get("siglip_shadow_review", {})
-                            if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant", "zebra", "dolphin"))
-                                    and secondary.get("state") == "observed" and secondary.get("agrees") is False):
+                            from question_grounding import animal_subjects
+                            # A measured 0/3 independent subject result is a strong
+                            # contradiction for ANY single-animal theme, not just
+                            # a list of animals from past production incidents.
+                            if (secondary.get("state") == "observed" and secondary.get("agrees") is False
+                                    and (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant", "zebra", "dolphin"))
+                                         or (len(animal_subjects(topic)) == 1 and secondary.get("matching_frames") == 0))):
                                 raise ValueError("hybrid_subject_secondary_disagreement: SigLIP did not corroborate the requested animal")
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
                                     (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or

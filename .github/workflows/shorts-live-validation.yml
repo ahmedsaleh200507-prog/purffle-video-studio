@@ -1,11 +1,12 @@
 name: 'Shorts live validation - five real productions'
-run-name: 'Shorts live validation | five real MP4s'
+run-name: 'Shorts live validation | multilingual and picture quality recheck'
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - '.github/workflows/shorts-live-validation.yml'
+# Re-run actual production after inspecting the previous four real MP4s.
 permissions:
   contents: read
 jobs:

@@ -63,7 +63,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -218,7 +218,18 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 refreshed = True
                 old_urls = {src["url"] for src in evidence.sources}
                 try:
-                    extra = discover_evidence(topic, settings.language, exclude_urls=old_urls)
+                    if search_plan is None:
+                        # Keep the existing source refresh fast when it can answer.
+                        try:
+                            extra = discover_evidence(topic, settings.language, exclude_urls=old_urls)
+                        except RuntimeError:
+                            from science_sources import discover_production_evidence
+                            extra, search_plan = discover_production_evidence(topic,settings.language,
+                                studio.llm,exclude_urls=old_urls)
+                    else:
+                        from science_sources import discover_production_evidence
+                        extra, search_plan = discover_production_evidence(topic,settings.language,
+                            studio.llm,exclude_urls=old_urls,search_plan=search_plan)
                     fresh = [dict(src, id=f"alternate-{i}") for i, src in enumerate(extra.sources, 1)
                              if src.get("url") not in old_urls and str(src.get("excerpt", "")).strip()]
                     if fresh:
@@ -242,7 +253,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     if audience_first:
         from theme_montage import prepare_theme_pool
         with use_theme(), use_hybrid():
-            palette = prepare_theme_pool(topic, settings, studio.llm, screenplay)
+            visual_topic = search_plan[0] if search_plan and str(settings.language).startswith("de") else topic
+            palette = prepare_theme_pool(visual_topic, settings, studio.llm, screenplay)
         return palette, screenplay, pick, writer, evidence
     # Preserve the legacy entry point for existing regression callers.
     count = len(screenplay.scenes)
