@@ -19,6 +19,9 @@ on:
       - 'scripts/hybrid_visual.py'
       - 'scripts/hybrid_subject_guard.py'
       - 'scripts/visual_language_review.py'
+      - 'scripts/staged_visual_review.py'
+      - 'scripts/object_framing.py'
+      - 'tests/test_staged_visual_review.py'
       - 'tests/test_hybrid_subject_guard.py'
       - 'tests/test_visual_language_review.py'
       - 'scripts/hybrid_studio.py'
@@ -74,7 +77,7 @@ jobs:
       - run: python -m pytest -q tests/test_action_window.py tests/test_106_visual_quality.py
       - run: python -m pytest -q tests/test_hybrid_visual_first.py tests/test_bounded_candidate_pool.py tests/test_entertaining_curiosity.py
       - run: python -m unittest discover -v -s tests -p test_event_theme_review.py
-      - run: python -m pytest -q tests/test_hybrid_subject_guard.py tests/test_visual_language_review.py
+      - run: python -m pytest -q tests/test_hybrid_subject_guard.py tests/test_visual_language_review.py tests/test_staged_visual_review.py
       - run: python -m pytest -q tests/test_single_pipeline_policy.py
       - name: Existing production and full-timeline output regressions
         env:
