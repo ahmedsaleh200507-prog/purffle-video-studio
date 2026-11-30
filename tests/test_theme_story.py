@@ -220,3 +220,14 @@ def test_production_122_wrong_species_and_distant_subject():
     assert len(deterministic_stock_shots(zebra))>=4
     assert deterministic_stock_shots(dolphin)[0]["visual_search_query"]=="dolphin jumping"
     assert all("landscape" not in x["visual_search_query"] for x in deterministic_stock_shots(dolphin))
+
+
+def test_123_dolphin_sources_must_address_leaping():
+    from question_grounding import reference_relevant, narration_relevant, research_family
+    from research_fallback import research_queries
+    topic="Why Do Dolphins Jump Out of the Water?"
+    assert research_family(topic)=="dolphin_leap"
+    assert not reference_relevant(topic,"Dolphin","Dolphins are aquatic mammals with streamlined bodies and a dorsal fin.")
+    assert reference_relevant(topic,"Dolphin swimming","At high swimming speeds, porpoising can reduce energetic costs of travel and breathing.")
+    assert narration_relevant(topic,["Dolphins sometimes leap out of water during fast travel because it can save energy."])
+    assert "porpoising" in research_queries(topic)[0]

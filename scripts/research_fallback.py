@@ -23,6 +23,8 @@ def research_queries(topic, language="en"):
         return ("cat tapetum lucidum", "cat eye reflection night vision", "tapetum lucidum")
     if family == "flamingo_balance":
         return ("flamingo one leg passive support", "flamingo unipedal stance thermoregulation", "flamingo one leg")
+    if family == "dolphin_leap":
+        return ("dolphin porpoising energy efficiency", "why do dolphins jump aerial behaviour", "dolphin leaping communication")
     variants = []
     if len(tokens) >= 3:
         variants.append(" ".join(tokens[:5]))
@@ -64,6 +66,9 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
         queries = ('EXT_ID:7386574 AND SRC:MED', 'TITLE_ABS:cat AND TITLE_ABS:"tapetum lucidum"')
     elif family == "flamingo_balance":
         queries = ('EXT_ID:28539457 AND SRC:MED', 'TITLE_ABS:flamingo AND (TITLE_ABS:unipedal OR TITLE_ABS:"one leg")')
+    elif family == "dolphin_leap":
+        queries = ('EXT_ID:16884864 AND SRC:MED',
+                   'TITLE_ABS:dolphin AND (TITLE_ABS:porpoising OR TITLE_ABS:leaping OR TITLE_ABS:jumping)')
     else:
         tokens = [w for w in tokens if w not in {"turn","produce","happen","really","actually","cause","make","get","use","why","how","dont","don","they","when","down","does","during","bend"}]
         if len(tokens)<2:
@@ -138,6 +143,10 @@ def university_sources(client, topic, *, exclude_urls=()):
     primary = "https://science.nasa.gov/moon/eclipses/"
     if not result and research_family(topic) == "lunar_red" and primary not in exclude_urls:
         return _university_sources_once(client, topic, exclude_urls=(*exclude_urls, primary))
+    if research_family(topic) == "dolphin_leap":
+        primary_dolphin = "https://ocean.si.edu/ocean-life/marine-mammals/whales"
+        if not result and primary_dolphin not in exclude_urls:
+            return _university_sources_once(client, topic, exclude_urls=(*exclude_urls, primary_dolphin))
     return result
 
 def _university_sources_once(client, topic, *, exclude_urls=()):
@@ -167,6 +176,15 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
     elif family == "giraffe_drinking":
         url = "https://pure.au.dk/portal/en/publications/hemodynamics-and-drinking-in-the-giraffe/"
         title = "Hemodynamics and Drinking in the Giraffe — Aarhus University"
+    elif family == "dolphin_leap":
+        candidates = (
+            ("https://ocean.si.edu/ocean-life/marine-mammals/whales", "Whales and Dolphins — Smithsonian Ocean"),
+            ("https://www.usgs.gov/publications/dolphin-swimming-a-review", "Dolphin swimming: A review — USGS"),
+        )
+        selected = next(((u,t) for u,t in candidates if u not in exclude_urls), None)
+        if not selected:
+            return []
+        url, title = selected
     else:
         return []
     if url in exclude_urls:
@@ -214,6 +232,10 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
             relevant = [row for row in parser.rows if re.search(r"blood pressure|blood flow|hemodynamic|myogenic|carotid|jugular", row, re.I)]
             relevant.sort(key=lambda row: 0 if re.search(r"blood pressure|blood flow", row, re.I)
                           and re.search(r"lower|drinking", row, re.I) else 1)
+        elif family == "dolphin_leap":
+            relevant = [row for row in parser.rows if re.search(r"porpois|leap|jump|breach", row, re.I)
+                        and re.search(r"energ|efficien|drag|communicat|social|breath|travel|swim", row, re.I)]
+            relevant.sort(key=lambda row: 0 if re.search(r"porpois|leap", row, re.I) and re.search(r"energ|efficien", row, re.I) else 1)
         else:
             relevant=[row for row in parser.rows if re.search(r"fung\w*|ophiocordyceps",row,re.I)
                       and re.search(r"muscl\w*|brain|bit\w*|behavio\w*|climb\w*|spore\w*|unknown|hypothesi\w*",row,re.I)]
@@ -223,7 +245,7 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
         excerpt=" ".join(relevant)[:3100]
         if len(excerpt)<100 or not reference_relevant(topic,title,excerpt):
             return []
-        return [{"id":"university-1","title":title,"url":url,"tier":"official_science" if family=="lunar_red" else "university_research",
+        return [{"id":"university-1","title":title,"url":url,"tier":"official_science" if family in {"lunar_red","dolphin_leap"} else "university_research",
                  "excerpt":excerpt,"license":"Source publication terms; use as reference only"}]
     except (requests.RequestException,OSError,ValueError,TypeError,AttributeError,RuntimeError):
         return []

@@ -21,6 +21,8 @@ def research_family(topic):
         return "cat_eyeshine"
     if re.search(r"\bflamingos?\b", t) and re.search(r"one leg|one-legged|ein(?:em|es)? bein", t):
         return "flamingo_balance"
+    if re.search(r"\b(?:dolphins?|delfine?)\b", t) and re.search(r"jump|leap|breach|porpois|spring|sprung", t):
+        return "dolphin_leap"
     return None
 
 def research_subject_matches(topic, text):
@@ -38,6 +40,8 @@ def research_subject_matches(topic, text):
         return bool(re.search(r"\b(?:cats?|feline\w*|katzen?)\b|tapetum lucidum", text))
     if family == "flamingo_balance":
         return bool(re.search(r"flamingo\w*|phoenicopter\w*", text))
+    if family == "dolphin_leap":
+        return bool(re.search(r"dolphin\w*|delfin\w*|tursiops|delphin\w*", text))
     return True
 
 _INTENT = (
@@ -111,6 +115,9 @@ def answer_signal(topic, text):
     if family == "flamingo_balance":
         return int(bool(re.search(r"one leg|one-legged|unipedal|single.leg|einbein|einem bein", text, re.I)
                         and re.search(r"heat|thermoregulat|warm|muscl|passiv|joint|balance|gravity|wärme|gelenk|muskel|gleichgewicht", text, re.I)))
+    if family == "dolphin_leap":
+        return int(bool(re.search(r"jump|leap|breach|porpois|aerial|spring|sprung", text, re.I)
+                        and re.search(r"energ|efficien|drag|resistan|communicat|signal|social|play|breath|forag|travel|widerstand|kommunik|atm|spiel", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):

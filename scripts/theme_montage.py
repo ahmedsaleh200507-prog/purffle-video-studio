@@ -111,7 +111,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 not related_to_topic(topic, obj, query) or synthetic_metadata(obj + " " + query)):
             continue
         seen.add(query.casefold())
-        candidates.append(_scene_data({**row,"action":"ambient"}))
+        candidates.append(_scene_data({"main_character":"","location":"","time":"",
+                                       **row,"action":"ambient"}))
     desired = total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
