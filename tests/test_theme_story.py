@@ -45,3 +45,18 @@ def test_octopus_and_geyser_explicit_conflicts():
     from hybrid_subject_guard import profile_for, caption_state
     assert caption_state(profile_for("Why do octopuses have three hearts?"),"a cuttlefish")=="contradicted"
     assert caption_state(profile_for("Wie entstehen Geysire?"),"rain on a window")=="contradicted"
+
+
+def test_script_only_uses_same_quality_gates_but_never_searches_or_renders(monkeypatch,tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science.json"))
+    screenplay=SimpleNamespace(scenes=[SimpleNamespace(narration="An unusual natural event has a surprising explanation."),
+                                       SimpleNamespace(narration="The complete explanation connects the facts to the question.")])
+    studio=SimpleNamespace(llm=Mock(),draft=Mock(return_value=(screenplay,None,None)))
+    evidence=Evidence("test",(),"model_screened_reference")
+    with patch("editorial_quality.assess",return_value={"state":"passed"}) as editor, patch("science_sources.screen_narration") as science, patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script") as save, patch("media_first.prepare_verified_palette") as search:
+        result=draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence,script_only=True)
+    assert result[0] is None and result[1] is screenplay
+    science.assert_called_once()
+    editor.assert_called_once()
+    save.assert_called_once()
+    search.assert_not_called()

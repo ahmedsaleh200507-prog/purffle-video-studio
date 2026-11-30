@@ -1,0 +1,98 @@
+name: 'Editorial preflight - production 120 regression'
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/editorial-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  editorial-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
+      PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
+      PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
+      PURFFLE_CLOUD_MODEL_ROUTER: '1'
+      PURFFLE_RELIABLE_MODEL_PROFILE: ${{ vars.PURFFLE_RELIABLE_MODEL_PROFILE || '1' }}
+      PURFFLE_LOCAL_LLM: '1'
+      PURFFLE_LOCAL_QUALITY: '1'
+      PURFFLE_API_INTERVAL_SECONDS: '1.6'
+      PURFFLE_NARRATOR_LOCK: '1'
+      PURFFLE_THEME_SCRIPT_FIRST: '1'
+      PURFFLE_MEDIA_FIRST: '1'
+      PURFFLE_STRICT: '1'
+      LANGUAGE: en
+      RESOLUTION: 1080x1920
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install pinned production dependencies
+        run: |
+          pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
+      - name: Restore local text model cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
+            .cache/local-llm/llama-b12644.tar.gz
+          key: purffle-qwen-quality-v1-${{ runner.os }}
+      - name: Run the real production text pipeline for both failed topics
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys, json
+          from pathlib import Path
+          cases = [
+              ("moon", "Why Does the Moon Turn Blood Red During an Eclipse?"),
+              ("giraffe", "Why Don't Giraffes Faint When They Bend Down to Drink?"),
+          ]
+          results = []
+          for name, topic in cases:
+              target = Path("editorial-preflight") / name
+              target.mkdir(parents=True, exist_ok=True)
+              env = dict(os.environ, VIDEO_TOPIC=topic, SCIENCE_REPORT=str(target/"science-report.json"),
+                         JOB_RESULT=str(target/"job-result.json"), PURFFLE_REVIEWED_SCRIPT=str(target/"reviewed-script.json"),
+                         OUTPUT_DIR=str(target/"render"))
+              try:
+                  proc = subprocess.run([sys.executable, "-c", "from render_job import main; raise SystemExit(main(script_only=True))"],
+                                        env=env, timeout=840)
+                  code = proc.returncode
+              except subprocess.TimeoutExpired:
+                  code = 124
+              try:
+                  report = json.loads((target/"job-result.json").read_text())
+                  quality = json.loads((target/"editorial-quality-report.json").read_text())
+                  selected = next(a for a in quality["attempts"] if a["attempt"] == quality["selected_attempt"])
+                  passed = (code == 0 and report["status"] == "script_review_passed"
+                            and report["mp4"] is None and report["publication_ready"] is False
+                            and quality["state"] == "passed" and len(selected["scores"]) == 7
+                            and all(v == 10 for v in selected["scores"].values())
+                            and all(selected[k] is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")))
+              except (OSError, ValueError, TypeError, KeyError, StopIteration):
+                  passed = False
+              results.append({"topic":topic,"passed":passed,"exit_code":code})
+          Path("editorial-preflight/results.json").write_text(json.dumps(results,indent=2))
+          print(json.dumps(results,indent=2))
+          if not all(r["passed"] for r in results):
+              raise SystemExit("Real editorial preflight failed; no video was attempted")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editorial-preflight
+          path: editorial-preflight/
+          if-no-files-found: warn
+          retention-days: 7
