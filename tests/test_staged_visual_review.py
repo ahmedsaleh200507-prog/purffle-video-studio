@@ -62,3 +62,12 @@ def test_autumn_waterfall_is_not_colorful_foliage():
     with patch("opening_impact._first_frames",return_value=[1,2,3]),patch("object_framing.review_visibility",return_value={"state":"uncertain"}),patch("event_theme_review.observe_theme",return_value=theme),patch("visual_language_review.observe",return_value=review):
         result=review_shortlisted(topic,spec,"clip",6,{"hybrid_subject_guard":{"state":"corroborated"}})
     assert result["state"]=="rejected"
+
+
+def test_finalist_theme_budget_is_separate(monkeypatch):
+    import event_theme_review as review
+    monkeypatch.setenv("PURFFLE_EVENT_THEME_REVIEW","1")
+    monkeypatch.setattr(review,"_COUNTS",{"event":0,"theme":6,"finalist_theme":0})
+    result=review.observe("finalist_theme",[1,2,3],["target","alternative"],scorer=lambda f,p:[[.4,.1]]*3)
+    assert result["state"]=="observed" and result["matching_frames"]==3
+    assert review._COUNTS["finalist_theme"]==1

@@ -4,7 +4,7 @@ import os
 import threading
 
 _LOCK=threading.Lock()
-_COUNTS={"event":0,"theme":0}
+_COUNTS={"event":0,"theme":0,"finalist_theme":0}
 _LIMITS={"event":4,"theme":6,"finalist_theme":16}
 
 def compare(rows, expected):
