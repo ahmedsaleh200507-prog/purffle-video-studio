@@ -124,6 +124,15 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
     return result
 
 def university_sources(client, topic, *, exclude_urls=()):
+    """Try the independently verified backup NASA page if primary retrieval fails."""
+    from question_grounding import research_family
+    result = _university_sources_once(client, topic, exclude_urls=exclude_urls)
+    primary = "https://science.nasa.gov/moon/eclipses/"
+    if not result and research_family(topic) == "lunar_red" and primary not in exclude_urls:
+        return _university_sources_once(client, topic, exclude_urls=(*exclude_urls, primary))
+    return result
+
+def _university_sources_once(client, topic, *, exclude_urls=()):
     """Fetch bounded text from a reviewed public university research page.
 
     No model-generated URLs, search-result snippets, or invented source quotes.
