@@ -27,7 +27,6 @@ jobs:
       PURFFLE_NARRATOR_LOCK: '1'
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_MEDIA_FIRST: '1'
-      PURFFLE_STRICT: '1'
       LANGUAGE: en
       RESOLUTION: 1080x1920
       OMP_NUM_THREADS: '2'
@@ -51,6 +50,8 @@ jobs:
             .cache/local-llm/llama-b12644.tar.gz
           key: purffle-qwen-quality-v1-${{ runner.os }}
       - name: Run the real production text pipeline for both failed topics
+        env:
+          PURFFLE_STRICT: '1'
         run: |
           python - <<'PY'
           import os, subprocess, sys, json
