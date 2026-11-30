@@ -100,3 +100,27 @@ def test_simple_writer_fails_without_source_before_call():
     with pytest.raises(RuntimeError,match="science_sources_unavailable"):
         story_payload(llm,"test","en",Evidence("test",(),"model_screened_reference"))
     llm.complete_json.assert_not_called()
+
+
+def test_121_sources_and_visuals_keep_exact_phenomenon():
+    from question_grounding import reference_relevant
+    from topic_footage import deterministic_stock_shots
+    from hybrid_subject_guard import profile_for, PROFILES, caption_state
+    from theme_story import theme_candidates
+    cat = "Why Do Cats' Eyes Glow in the Dark?"
+    flamingo = "Why Do Flamingos Stand on One Leg?"
+    assert not reference_relevant(cat,"Cat's eye (road)","A cat's eye is a reflective road safety device.")
+    assert not reference_relevant(cat,"Black-footed cat","The black-footed cat hunts at night.")
+    assert reference_relevant(cat,"The morphology of the cat tapetum lucidum","The tapetum lucidum reflects light back through the retina for night vision in cats.")
+    assert reference_relevant(flamingo,"Flamingo balance","Flamingos stand on one leg using passive joint support.")
+    assert not reference_relevant(flamingo,"Flamingo range","Flamingos inhabit lakes and wetlands.")
+    for topic,subject in [(cat,"cat"),(flamingo,"flamingo")]:
+        seeds=deterministic_stock_shots(topic)
+        assert seeds and all(s["object"]==subject for s in seeds)
+        scene=SimpleNamespace(object="bird",visual_search_query="bird heat loss diagram")
+        common=[{"object":"bird","visual_search_query":"bird standing","action":"ambient"}]
+        alternatives=theme_candidates(topic,scene,common,0)
+        assert alternatives and all(s["object"]==subject for s in alternatives)
+    assert profile_for(cat,opening=True) is PROFILES["cat_eyeshine"]
+    assert profile_for(flamingo,opening=True) is PROFILES["flamingo_one_leg"]
+    assert caption_state(profile_for(cat,opening=True),"a sleeping cat with closed eyes")=="contradicted"

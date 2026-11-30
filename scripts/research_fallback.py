@@ -19,6 +19,10 @@ def research_queries(topic, language="en"):
         return ("lunar eclipse Rayleigh scattering", "lunar eclipse atmospheric refraction", "lunar eclipse")
     if family == "giraffe_drinking":
         return ("giraffe drinking blood pressure", "giraffe hemodynamics", "giraffe circulation")
+    if family == "cat_eyeshine":
+        return ("cat tapetum lucidum", "cat eye reflection night vision", "tapetum lucidum")
+    if family == "flamingo_balance":
+        return ("flamingo one leg passive support", "flamingo unipedal stance thermoregulation", "flamingo one leg")
     variants = []
     if len(tokens) >= 3:
         variants.append(" ".join(tokens[:5]))
@@ -56,6 +60,10 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
         return []
     elif family == "giraffe_drinking":
         queries = ('EXT_ID:40260757 AND SRC:MED', 'TITLE_ABS:giraffe AND (TITLE_ABS:drinking OR TITLE_ABS:hemodynamics)')
+    elif family == "cat_eyeshine":
+        queries = ('EXT_ID:7386574 AND SRC:MED', 'TITLE_ABS:cat AND TITLE_ABS:"tapetum lucidum"')
+    elif family == "flamingo_balance":
+        queries = ('EXT_ID:28539457 AND SRC:MED', 'TITLE_ABS:flamingo AND (TITLE_ABS:unipedal OR TITLE_ABS:"one leg")')
     else:
         tokens = [w for w in tokens if w not in {"turn","produce","happen","really","actually","cause","make","get","use","why","how","dont","don","they","when","down","does","during","bend"}]
         if len(tokens)<2:

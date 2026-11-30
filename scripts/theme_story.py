@@ -26,7 +26,18 @@ def theme_candidates(topic, scene, common, index):
     from hybrid_visual import synthetic_metadata
     from studio_runtime import SCENE_FIELDS
     # For visible qualifiers, preserve the audited specific query vocabulary.
-    specific = is_black_sand_topic(topic) or is_glowing_ocean_topic(topic) or is_lava_ocean_topic(topic)
+    from question_grounding import research_family
+    family = research_family(topic)
+    specific = (is_black_sand_topic(topic) or is_glowing_ocean_topic(topic) or is_lava_ocean_topic(topic)
+                or family in {"cat_eyeshine", "flamingo_balance"})
+    if family in {"cat_eyeshine", "flamingo_balance"}:
+        from topic_footage import deterministic_stock_shots
+        # Never spend the budget searching abstract mechanisms or generic birds.
+        common = deterministic_stock_shots(topic)
+        if family == "cat_eyeshine" and index == 0:
+            common = common[:3]  # Opening must show the actual eyeshine.
+        if family == "flamingo_balance" and index == 0:
+            common = common[:1]  # Opening should show the asked one-leg posture.
     hints = []
     if not specific:
         obj = str(getattr(scene, "object", "") or "").strip()

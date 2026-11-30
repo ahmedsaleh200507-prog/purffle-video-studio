@@ -70,7 +70,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "Do not demand academic completeness, exact technical terminology, a literal source quotation for each scene, "
             "or every secondary detail. Allow ordinary paraphrases, rounded descriptions, clearly figurative comparisons, "
             "rhetorical questions and omission of nonessential details. The central explanation and surprising fact must "
-            "be supported by the references; do not approve invented facts, materially misleading claims, or speculation "
+            "be supported by the actual reference excerpts, not your own background knowledge. If the references are about a different subject or do not explain the asked phenomenon, mark no_unsupported_or_misleading_claims false even if you already know the correct answer. Do not approve invented facts, materially misleading claims, or speculation "
             "stated as established fact. Preserve important uncertainty. The no_unsupported_or_misleading_claims flag "
             "means no MATERIAL factual error, not exact wording or exhaustive citation. exact_question_answered means "
             "the main question is answered clearly, not that every technical detail is covered. "

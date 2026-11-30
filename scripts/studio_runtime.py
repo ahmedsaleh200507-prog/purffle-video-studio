@@ -919,7 +919,7 @@ class StrictVisuals:
                     match["dynamic_crop"]=dynamic_review
                     if relaxed and isinstance(self.matcher, SceneMatcher):
                         from hybrid_subject_guard import profile_for, review_candidate
-                        profile = profile_for(topic)
+                        profile = profile_for(topic, opening=(idx == 0))
                         if profile:
                             final_frames = frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
                             match["hybrid_subject_guard"], match["visual_language_review"] = review_candidate(
@@ -929,7 +929,7 @@ class StrictVisuals:
                             from fact_checked_topics import verified_documentary_kind
                             # A broad sand/beach match cannot prove the visible black-sand qualifier.
                             from hybrid_subject_guard import PROFILES
-                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant'))
+                            requires_positive_subject = any(profile is PROFILES[key] for key in ('octopus','geyser','ocean_glow','lava_ocean','aurora','mantis_shrimp','zombie_ant','cat_eyeshine','flamingo','flamingo_one_leg'))
                             # Reject measured independent disagreement for the two previously misidentified animal topics.
                             secondary = (match.get("crop_subject_proof") or {}).get("siglip_shadow_review", {})
                             if (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant"))

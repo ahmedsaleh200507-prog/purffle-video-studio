@@ -7,6 +7,24 @@ import re
 import math
 
 PROFILES = {
+    "cat_eyeshine": {
+        "positive": ("A real domestic cat in darkness with visibly bright reflective glowing pupils.", "A cat at night with two luminous reflective eyes."),
+        "negative": ("A domestic cat with ordinary non-glowing eyes in daylight.", "A sleeping cat with closed eyes.", "A road reflector or artificial light without a cat."),
+        "caption_positive": r"\b(?:glowing eyes|reflective eyes|eyeshine|eyes glow|eyes glowing|eyes shine|luminous eyes)\b",
+        "caption_negative": r"\b(?:daylight|closed eyes|road reflector|street light|sleeping cat)\b",
+    },
+    "flamingo": {
+        "positive": ("A real pink flamingo with long legs and a curved bill.", "Real flamingos standing or wading in water."),
+        "negative": ("A duck, swan or other waterbird without flamingo features.", "An empty pond or vegetation without a flamingo.", "A diagram or illustration of a bird."),
+        "caption_positive": r"\bflamingos?\b",
+        "caption_negative": r"\b(?:ducks?|swans?|geese|goose|diagram|illustration)\b",
+    },
+    "flamingo_one_leg": {
+        "positive": ("A real flamingo standing on one visible supporting leg, its other leg tucked up.", "A pink flamingo resting balanced on one leg."),
+        "negative": ("A flamingo walking or standing on both legs.", "A duck or other waterbird.", "A closeup of a flamingo head with no visible legs."),
+        "caption_positive": r"\b(?:one leg|one-legged|single leg)\b",
+        "caption_negative": r"\b(?:both legs|two legs|walking|duck|swan)\b",
+    },
     "mantis_shrimp": {
         "positive": ("A real mantis shrimp (stomatopod) underwater with stalked eyes and raptorial front limbs.",
                      "A real peacock mantis shrimp on the seabed."),
@@ -92,11 +110,17 @@ PROFILES = {
 }
 
 
-def profile_for(topic):
+def profile_for(topic, *, opening=False):
     from curiosity_reference_dossiers import exact_kind
     from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
     terms = words(topic)
     normalized = str(topic).casefold()
+    from question_grounding import research_family
+    family = research_family(topic)
+    if family == "cat_eyeshine":
+        return PROFILES["cat_eyeshine" if opening else "cat_staring"]
+    if family == "flamingo_balance":
+        return PROFILES["flamingo_one_leg" if opening else "flamingo"]
     if ({"mantis", "shrimp"} <= terms or "stomatopod" in terms
             or "fangschreckenkrebs" in normalized):
         return PROFILES["mantis_shrimp"]

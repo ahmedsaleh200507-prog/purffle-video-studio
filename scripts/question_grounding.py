@@ -5,7 +5,7 @@ from topic_footage import words
 _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
-_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven".split())
+_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko".split())
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()
@@ -17,6 +17,10 @@ def research_family(topic):
         return "lunar_red"
     if re.search(r"\b(?:giraffes?|giraffen?)\b", t) and re.search(r"drink|trink|faint|ohnmacht|blood pressure|blutdruck|bend|beug", t):
         return "giraffe_drinking"
+    if re.search(r"\b(?:cats?|katzen?)\b", t) and re.search(r"eye|augen", t) and re.search(r"glow|shin|reflect|dark|night|leucht|dunkel|nacht", t):
+        return "cat_eyeshine"
+    if re.search(r"\bflamingos?\b", t) and re.search(r"one leg|one-legged|ein(?:em|es)? bein", t):
+        return "flamingo_balance"
     return None
 
 def research_subject_matches(topic, text):
@@ -30,6 +34,10 @@ def research_subject_matches(topic, text):
         return bool(re.search(r"\b(?:moon|mond|blutmond|lunar|mondfinsternis)\b", text) and re.search(r"eclips|finsternis", text))
     if family == "giraffe_drinking":
         return bool(re.search(r"\b(?:giraffes?|giraffen?)\b", text))
+    if family == "cat_eyeshine":
+        return bool(re.search(r"\b(?:cats?|feline\w*|katzen?)\b|tapetum lucidum", text))
+    if family == "flamingo_balance":
+        return bool(re.search(r"flamingo\w*|phoenicopter\w*", text))
     return True
 
 _INTENT = (
@@ -65,6 +73,8 @@ def reference_relevant(topic, title, excerpt):
             return False
     if research_family(topic) == "lunar_red" and re.search(r"prophec|astrolog|apocalyp|prophezei|horoskop", title, re.I):
         return False
+    if research_family(topic) == "cat_eyeshine" and re.search(r"road|roadway|traffic|pavement|studs?|straße|fahrbahn", title, re.I):
+        return False
     if not research_subject_matches(topic, title + ' ' + excerpt):
         return False
     subjects = animal_subjects(topic)
@@ -95,6 +105,12 @@ def answer_signal(topic, text):
         return int(bool(re.search(r"blood pressure|blood flow|blutdruck|blutfluss|perfusion|circulat|kreislauf", text, re.I)
                         and re.search(r"lower|drink|head down|bend|trink|senk|beug", text, re.I)
                         and re.search(r"resistan|arter|regulat|constrict|unchanged|heart rate|myogenic|vessel|reflex|steady|stable|maintain|gefäß|regulier|herzfrequenz|gleich", text, re.I)))
+    if family == "cat_eyeshine":
+        return int(bool(re.search(r"tapetum|reflective layer|reflect\w*|spiegelschicht|reflekt", text, re.I)
+                        and re.search(r"retina|receptor|eye|vision|light|netzhaut|auge|licht", text, re.I)))
+    if family == "flamingo_balance":
+        return int(bool(re.search(r"one leg|one-legged|unipedal|single.leg|einbein|einem bein", text, re.I)
+                        and re.search(r"heat|thermoregulat|warm|muscl|passiv|joint|balance|gravity|wärme|gelenk|muskel|gleichgewicht", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):

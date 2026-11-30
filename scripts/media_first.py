@@ -68,9 +68,11 @@ def _grounded_candidates(topic, llm=None):
     # Preserve existing proven subject ranking for already curated topics;
     # hurricane footage needs actual cyclone-first establishing shots.
     from topic_footage import is_steel_ship_floating_topic, is_glowing_ocean_topic, is_black_sand_topic
+    from question_grounding import research_family
     prioritized = (
         seeds + curated
-        if "hurricane" in topic.casefold()
+        if research_family(topic) in {"cat_eyeshine", "flamingo_balance"}
+        or "hurricane" in topic.casefold()
         or is_steel_ship_floating_topic(topic)
         or is_glowing_ocean_topic(topic)
         or is_black_sand_topic(topic)

@@ -58,7 +58,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
@@ -415,6 +415,11 @@ def deterministic_stock_shots(topic: str):
     elif family == "giraffe_drinking":
         choices = [("giraffe", q) for q in ("giraffe drinking water", "giraffe bends down waterhole",
                    "giraffe raises head after drinking", "giraffe close up neck")]
+    elif family == "cat_eyeshine":
+        choices = [("cat", q) for q in ("cat glowing eyes night", "cat eyeshine dark", "cat eyes low light", "cat eyes close up")]
+    elif family == "flamingo_balance":
+        choices = [("flamingo", q) for q in ("flamingo standing one leg", "flamingo in shallow water",
+                   "flamingo close up", "flamingos standing", "flamingo resting", "flamingo flock")]
     elif is_lava_ocean_topic(topic):
         # #77 incorrectly picked four generic ocean clips; the visual hook
         # must show lava/volcanic activity or fail before spending on voice.
