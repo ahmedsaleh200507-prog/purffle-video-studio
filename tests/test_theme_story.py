@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import pytest
@@ -169,3 +170,33 @@ def test_montage_uses_whole_topic_and_recovers_after_failed_opening(monkeypatch,
     assert [s.narration for s in script.scenes]==original
     assert v.report["strategy"]=="theme_montage"
     assert all(row["status"]=="selected" for row in v.report["scenes"])
+
+
+def test_independent_montage_adapter_preserves_speech_timeline_and_restores_renderer(monkeypatch,tmp_path):
+    import sys
+    from dataclasses import dataclass
+    from theme_montage import ThemePalette,use_independent_montage
+    @dataclass
+    class Shot:
+        index:int
+        start:float
+        end:float
+        part:int=0
+        @property
+        def duration(self): return self.end-self.start
+    original=Mock()
+    pipeline=SimpleNamespace(SceneTiming=Shot,split_shots=original)
+    monkeypatch.setitem(sys.modules,"purffle_shorts",SimpleNamespace(pipeline=pipeline))
+    report=tmp_path/"footage.json"
+    report.write_text("{}")
+    monkeypatch.setenv("FOOTAGE_REPORT",str(report))
+    palette=ThemePalette("test",[],[object() for _ in range(3)],set(),[],[5.,9.,8.],18)
+    spoken=[Shot(0,0,12),Shot(1,12,18)]
+    with use_independent_montage(palette):
+        shots=pipeline.split_shots(spoken,[],0)
+        assert len(shots)==3 and [s.index for s in shots]==[0,1,2]
+        assert shots[-1].end==18 and spoken[0].end==12
+        assert sum(s.duration for s in shots)==pytest.approx(18)
+        assert all(s.duration<=c for s,c in zip(shots,palette.capacities))
+    assert pipeline.split_shots is original
+    assert len(json.loads(report.read_text())["visual_timeline"])==3
