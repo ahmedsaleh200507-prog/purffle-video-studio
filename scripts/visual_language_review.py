@@ -12,6 +12,8 @@ _LOCK = threading.RLock()
 _COUNTS = {"florence": 0, "qwen": 0}
 _LIMITS = {"florence": 2, "qwen": 1}
 _FAILED = set()
+_SHORTLIST_COUNTS = {"florence":0,"qwen":0}
+_SHORTLIST_LIMITS = {"florence":16,"qwen":8}
 
 def enabled():
     return os.environ.get("PURFFLE_VLM_SHADOW") == "1"
@@ -42,7 +44,7 @@ def _infer_sequence(frames):
         gc.collect()
 
 
-def observe(frames, subject, query, *, positive_caption=None):
+def observe(frames, subject, query, *, positive_caption=None, shortlisted=False, force_qwen=False):
     if not enabled():
         return {"state": "disabled"}
     if not frames:
@@ -52,7 +54,7 @@ def observe(frames, subject, query, *, positive_caption=None):
               "models": {}, "scope": "single sampled frame captions; no acceptance or action verdict"}
     with _LOCK:
         for key in ("florence", "qwen"):
-            if key == "qwen" and positive_caption is not None:
+            if key == "qwen" and positive_caption is not None and not force_qwen:
                 first = result["models"].get("florence", {})
                 if first.get("state") == "observed" and positive_caption(first.get("caption", "")):
                     result["models"][key] = {"state": "not_needed_corroborated"}
@@ -62,14 +64,16 @@ def observe(frames, subject, query, *, positive_caption=None):
                 continue
             from hybrid_visual import active as hybrid_active
             limit = (3 if key == "florence" else 2) if hybrid_active() else _LIMITS[key]
-            if _COUNTS[key] >= limit:
+            counts = _SHORTLIST_COUNTS if shortlisted else _COUNTS
+            limit = _SHORTLIST_LIMITS[key] if shortlisted else limit
+            if counts[key] >= limit:
                 result["models"][key] = {"state": "budget_exhausted"}
                 continue
-            _COUNTS[key] += 1
+            counts[key] += 1
             t = time.monotonic()
             try:
                 multi=(key=="qwen" and len(frames)>=3 and
-                       os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1")
+                       (shortlisted or os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1"))
                 indices=[0,len(frames)//2,len(frames)-1] if multi else [result["sample_index"]]
                 answer=(_infer_sequence([frames[i] for i in indices]) if multi
                         else _infer(key,frames[indices[0]]))

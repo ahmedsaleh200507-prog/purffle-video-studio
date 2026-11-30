@@ -209,3 +209,25 @@ def best_object_window(detections, times, duration, window):
     return {"state":"shadow_proposal","start":round(-negative_start,3),"end":round(end,3),
             "mean_detection_score":round(score,4),"presence_fraction":round(presence,4),
             "sample_count":n,"scope":"object presence only; no action or production trim validation"}
+
+
+
+def review_visibility(frames, subject):
+    """Measure accepted boxes on actual portrait pixels, even native vertical.
+    Missing/ambiguous detections are unknown, not proof of an absent subject.
+    """
+    if not enabled() or len(frames)<3:
+        return {"state":"unavailable","reason":"disabled_or_insufficient_frames"}
+    try:
+        from object_region_review import corroborate
+        rows=[corroborate(frame,subject,detect(frame,subject))["accepted"] for frame in frames]
+        areas=[max(((d["box"][2]-d["box"][0])*(d["box"][3]-d["box"][1])
+                    for d in row),default=0.) for row in rows]
+        measured=[a for a in areas if a>0]
+        state=("tiny" if len(measured)>=2 and max(measured)<.022 else
+               "visible" if len(measured)>=2 and max(measured)>=.022 else "uncertain")
+        return {"state":state,"sampled_frames":len(frames),"detected_frames":len(measured),
+                "box_area_fractions":[round(a,5) for a in areas],
+                "model":MODEL,"scope":"corroborated subject boxes on sampled portrait frames"}
+    except Exception as exc:
+        return {"state":"unavailable","error_type":type(exc).__name__}

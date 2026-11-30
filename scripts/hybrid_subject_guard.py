@@ -241,10 +241,12 @@ def contrast_review(profile, frames, scorer):
             "scope": "uncalibrated cropped frame comparisons, not action or origin proof"}
 
 
-def review_candidate(profile, frames, matcher, spec):
+def review_candidate(profile, frames, matcher, spec, *, captions=True):
     contrast = contrast_review(profile, frames, matcher._similarities)
     if contrast["state"] == "contradicted":
         return contrast, {"state": "not_needed_clip_contradiction"}
+    if not captions:
+        return contrast, {"state":"deferred_to_shortlist"}
     from visual_language_review import observe
     try:
         positive = (lambda text: caption_state(profile, text) == "corroborated")
@@ -252,6 +254,11 @@ def review_candidate(profile, frames, matcher, spec):
             positive_caption=positive if contrast["state"]=="corroborated" else None)
     except Exception as exc:
         review = {"state": "unavailable", "error_type": type(exc).__name__}
+    return apply_caption_votes(profile, contrast, review), review
+
+
+def apply_caption_votes(profile, contrast, review):
+    contrast = dict(contrast)
     votes = {name: caption_state(profile, row.get("caption", ""))
              for name, row in review.get("models", {}).items()
              if row.get("state") == "observed"}
@@ -260,4 +267,4 @@ def review_candidate(profile, frames, matcher, spec):
         contrast.update(state="contradicted", reason="two_caption_models_explicit_conflict")
     elif "contradicted" in votes.values():
         contrast.update(state="uncertain", reason="single_caption_conflict")
-    return contrast, review
+    return contrast

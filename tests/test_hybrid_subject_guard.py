@@ -32,11 +32,11 @@ def test_profiles_are_narrow_and_bilingual():
     assert any("domestic cat" in p["visual_search_query"] for p in seed_plans("Why Do Cats Stare at Nothing?"))
 
 def test_multi_frame_contrast_rejects_majority_wrong_not_single_frame():
-    wrong=[.22,.21,.31,.20,.20]
-    good=[.32,.29,.20,.21,.21]
+    wrong=[.22,.21,.31,.20,.20,.20]
+    good=[.32,.29,.20,.21,.21,.20]
     assert contrast_review(CAT,[1,2,3],lambda f,c:[wrong,wrong,good])["state"]=="contradicted"
     assert contrast_review(CAT,[1,2,3],lambda f,c:[good,good,wrong])["state"]=="corroborated"
-    near=[.24,.23,.24,.23,.20]
+    near=[.24,.23,.24,.23,.20,.20]
     assert contrast_review(CAT,[1,2,3],lambda f,c:[near]*3)["state"]=="uncertain"
 
 def test_bad_scores_fail_closed():
@@ -46,7 +46,7 @@ def test_bad_scores_fail_closed():
         contrast_review(CAT,[1],lambda f,c:[])
 
 def test_two_caption_models_can_reject_clips_before_pool():
-    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29,.2,.2,.2]]*3)
+    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29]+[.2]*(len(c)-2)]*3)
     review={"models":{"florence":{"state":"observed","caption":"A tiger."},
                       "qwen":{"state":"observed","caption":"A tiger in a forest."}}}
     with patch("visual_language_review.observe",return_value=review):
@@ -54,7 +54,7 @@ def test_two_caption_models_can_reject_clips_before_pool():
     assert result["reason"]=="two_caption_models_explicit_conflict"
 
 def test_missing_or_single_caption_is_not_a_new_hard_failure():
-    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29,.2,.2,.2]]*3)
+    matcher=SimpleNamespace(_similarities=lambda f,c:[[.31,.29]+[.2]*(len(c)-2)]*3)
     for review in ({"state":"disabled"},{"models":{"florence":{"state":"observed","caption":"A tiger."}}}):
         with patch("visual_language_review.observe",return_value=review):
             result,_=review_candidate(CAT,[1,2,3],matcher,SPEC)
