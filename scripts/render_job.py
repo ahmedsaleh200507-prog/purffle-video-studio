@@ -79,10 +79,20 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
                 range(1, len(scenes) + 1)):
             raise RuntimeError(
                 'visual_director_sequence_mismatch: spoken scene and verified clip order differ')
-    if report.get('strategy') in ('hybrid_visual_first', 'theme_script_first'):
+    if report.get('strategy') in ('hybrid_visual_first', 'theme_script_first', 'theme_montage'):
         if any(not row.get('match', {}).get('crop_subject_proof', {}).get('verified')
                or not row.get('match', {}).get('editorial_rank') for row in scenes):
             raise RuntimeError('hybrid_visual_first_missing_actual_crop_proof')
+    if report.get("strategy") == "theme_montage":
+        track = report.get("visual_timeline") or []
+        if len(track) != len(scenes) or any(
+                row.get("index") != i+1 or float(row.get("duration",0)) <= 0
+                or float(row.get("duration",0)) > float(scenes[i].get("verified_seconds",0)) + .002
+                or abs(float(row.get("start",-1)) - (float(track[i-1]["end"]) if i else 0)) > .003
+                for i,row in enumerate(track)):
+            raise RuntimeError("theme_montage_unverified_timeline")
+        if abs(float(track[-1]["end"]) - float(info["duration"])) > .5:
+            raise RuntimeError("theme_montage_duration_mismatch")
     # Exactly the same bound is checked during candidate selection and
     # FFmpeg segment preparation. Scene reports retain the measured resize.
     from media_validation import portrait_crop_allowed
@@ -529,15 +539,17 @@ def main(*, script_only=False):
                 os.environ.get('RETENTION_REPORT',
                                str(target.with_name('retention-report.json'))),
                 storyboard_audit)
-            logging.info('V4 factual storyboard %d scenes matched %d independently '
+            logging.info('Approved narration: %d speech blocks; %d independently '
                          'verified unique moving footage clips, duration goal=%ds',
                          script_scene_count, len(palette.items), planned_seconds)
             stage = 'production'
             # Voice identity/audio/word captions policy is UNCHANGED. Upstream
             # consumes only fully screened local media_map paths, not URLs.
-            made = studio.produce(screenplay, pick, writer, upload=False,
-                                  media_map=palette.media_map,
-                                  credits=palette.credits)
+            from theme_montage import use_independent_montage
+            with use_independent_montage(palette):
+                made = studio.produce(screenplay, pick, writer, upload=False,
+                                      media_map=palette.media_map,
+                                      credits=palette.credits)
         else:
             made = studio.make(os.environ['VIDEO_TOPIC'], upload=False)
         if not made.ok or not made.video:

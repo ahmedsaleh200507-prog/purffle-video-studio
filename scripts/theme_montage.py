@@ -1,0 +1,228 @@
+"""A real footage montage independent of speech blocks.
+
+Search the visible topic once, gather individually screened moving clips, and
+allocate their verified intervals against the actual narrated duration. No
+narration rewrites, images, unverified loops or repeated footage.
+"""
+from contextvars import ContextVar
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+import json
+import math
+import os
+import re
+import time
+
+_OPENING_FALLBACK = ContextVar("thematic_opening_fallback", default=False)
+
+def opening_fallback():
+    return _OPENING_FALLBACK.get()
+
+@contextmanager
+def allow_subject_opening(value):
+    token = _OPENING_FALLBACK.set(bool(value))
+    try:
+        yield
+    finally:
+        _OPENING_FALLBACK.reset(token)
+
+def total_target(script, language):
+    count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in script.scenes)))
+    return min(59.0, count / (2.0 if str(language).startswith("de") else 2.25) + 2.0)
+
+def allocate_durations(total, capacities):
+    """Balance cut lengths, redistribute time when one verified clip is short."""
+    total = float(total)
+    limits = [float(x) for x in capacities]
+    if not math.isfinite(total) or total <= 0 or not limits or any(
+            not math.isfinite(c) or c <= 0 for c in limits):
+        raise ValueError("theme_montage_invalid_duration")
+    if sum(limits) + 1e-6 < total:
+        raise RuntimeError("theme_montage_insufficient_verified_seconds: actual narration exceeds verified footage")
+    durations = [0.0] * len(limits)
+    remaining = total
+    active = list(range(len(limits)))
+    while active:
+        share = remaining / len(active)
+        short = [i for i in active if limits[i] < share]
+        if not short:
+            for i in active:
+                durations[i] = share
+            break
+        for i in short:
+            durations[i] = limits[i]
+            remaining -= limits[i]
+            active.remove(i)
+    if min(durations) < 1.0:
+        raise RuntimeError("theme_montage_shots_too_short_for_safe_cuts")
+    return durations
+
+@dataclass
+class ThemePalette:
+    topic: str
+    plans: list
+    items: list
+    credits: set
+    attempts: list
+    capacities: list
+    target_seconds: float
+    planned_seconds: int | None = None
+    independent_visual_timeline: bool = True
+
+    @property
+    def media_map(self):
+        return {(i, 0): item for i, item in enumerate(self.items)}
+
+def _write_plan(data):
+    from batch import write_json
+    write_json(Path(os.getenv("MEDIA_FIRST_REPORT", "media-first-plan.json")), data)
+
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520):
+    from media_first import _grounded_candidates
+    from topic_footage import deterministic_stock_shots, related_to_topic
+    from studio_runtime import StrictVisuals, _scene_data
+    from hybrid_visual import synthetic_metadata
+    from question_grounding import research_family
+    from opening_impact import prioritize_opening
+    visuals = visuals if visuals is not None else StrictVisuals(settings)
+    family = research_family(topic)
+    seeds = deterministic_stock_shots(topic)
+    common = _grounded_candidates(topic)
+    if not common:
+        common = _grounded_candidates(topic, llm)
+    specific_opening = family in {"cat_eyeshine", "flamingo_balance"}
+    exact = seeds[:3] if family == "cat_eyeshine" else seeds[:1] if family == "flamingo_balance" else []
+    if family == "cat_eyeshine":
+        common = seeds + [
+            dict(object="cat", visual_search_query=q, action="ambient")
+            for q in ("cat close up night", "cat face close up", "cat walking")]
+    elif family == "flamingo_balance":
+        common = seeds
+    seen = set()
+    candidates = []
+    for row in list(seeds) + list(common):
+        obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
+        if (not query or query.casefold() in seen or
+                not related_to_topic(topic, obj, query) or synthetic_metadata(obj + " " + query)):
+            continue
+        seen.add(query.casefold())
+        candidates.append(_scene_data({**row,"action":"ambient"}))
+    desired = total_target(script, settings.language)
+    # Three to five shots preferred; more short real shots are allowed if
+    # necessary. This target is based on total speech, never scene count.
+    preferred = max(3, min(5, math.ceil(desired / 8)))
+    normal_need = min(12.0, max(5.0, desired / preferred + 0.4))
+    dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
+    dest.mkdir(parents=True, exist_ok=True)
+    items, plans, capacities, rows, attempts = [], [], [], [], []
+    deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
+    # Prefer the actual phenomenon for the hook, but if no such licensed
+    # video can be verified, use a verified real subject shot instead.
+    opening_queries = {row["visual_search_query"] for row in exact}
+    queue = [(row, normal_need, False) for row in candidates if row["visual_search_query"] in opening_queries]
+    queue += [(row, normal_need, specific_opening) for row in candidates]
+    queue += [(row, 4.5, specific_opening) for row in candidates]
+    queue += [(row, normal_need, specific_opening) for row in candidates]
+    for plan, need, fallback in queue[:28]:
+        if time.monotonic() >= deadline or len(items) >= 8:
+            break
+        if len(items) >= 2 and sum(capacities) >= desired:
+            break
+        query = plan["visual_search_query"]
+        # Every attempted opening is index zero until a real opening is
+        # accepted. A failed first query cannot bypass the opening screen.
+        idx = len(items)
+        visuals._shot_deadline = min(deadline, time.monotonic() + 65)
+        start = len(visuals.report["scenes"])
+        try:
+            with allow_subject_opening(idx == 0 and fallback):
+                item = visuals.for_scene(idx, query, json.dumps(plan), topic, need, dest)
+        except RuntimeError as exc:
+            if "No suitable verified REAL VIDEO" not in str(exc):
+                raise
+            attempts.append({"query":query,"status":"rejected","requested_seconds":need,
+                             "opening":idx==0,"reason":str(exc)[:220]})
+            continue
+        selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
+        if len(selected) != 1:
+            raise RuntimeError("theme_montage_inconsistent_selection")
+        # Do not render beyond the interval the matcher actually inspected.
+        cap = min(float(item.duration), float(need)) - .12
+        if not math.isfinite(cap) or cap <= 0:
+            raise RuntimeError("theme_montage_invalid_verified_interval")
+        if idx == 0:
+            selected[0]["opening_phenomenon_preferred"] = bool(specific_opening and not fallback)
+            selected[0]["opening_subject_fallback"] = bool(specific_opening and fallback)
+        selected[0]["verified_seconds"] = round(cap, 3)
+        selected[0]["visual_mode"] = "theme_montage"
+        selected[0]["illustrative_not_exact_event"] = True
+        items.append(item)
+        plans.append(_scene_data(selected[0].get("plan", plan)))
+        capacities.append(cap)
+        rows.append(selected[0])
+        attempts.append({"query":query,"status":"selected","requested_seconds":need,
+                         "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
+    # If conservative estimation overstates actual speech length, permit
+    # TTS to establish the real duration, then enforce exact coverage.
+    word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in script.scenes)))
+    minimum = word_count / 3.0 + .6
+    ready = len(items) >= 2 and sum(capacities) >= minimum
+    opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1]) if ready else {
+        "state":"not_selected_incomplete_pool"}
+    visuals.report.update(strategy="theme_montage",state="footage_ready" if ready else "failed",
+                          preflight_attempts=attempts,opening_review=opening,
+                          independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
+                          verified_total_seconds=round(sum(capacities),3),narration_blocks=len(script.scenes))
+    if ready:
+        visuals.report["scenes"] = rows
+        visuals.report.pop("error", None)
+    else:
+        visuals.report["error"] = "theme_montage_insufficient_verified_seconds: not enough genuine topic footage"
+    visuals._save()
+    _write_plan({"strategy":"theme_montage","topic":topic,"state":visuals.report["state"],
+                 "narration_blocks":len(script.scenes),"verified_clips":len(items),
+                 "estimated_narration_seconds":round(desired,3),
+                 "verified_total_seconds":round(sum(capacities),3),
+                 "opening_review":opening,"attempts":attempts})
+    if not ready:
+        raise RuntimeError(visuals.report["error"])
+    print(f"[THEME MONTAGE] {len(items)} verified clips, {sum(capacities):.1f}s of independent picture coverage",flush=True)
+    return ThemePalette(str(topic),plans,items,visuals.credits.copy(),attempts,capacities,desired)
+
+@contextmanager
+def use_independent_montage(palette):
+    """Adapt the pinned renderer's SHOT timing only. Speech, its line starts,
+    captions, original script and metadata still use the unchanged narration.
+    Each worker is single-process and the patch is restored in finally.
+    """
+    if not getattr(palette,"independent_visual_timeline",False):
+        yield
+        return
+    from purffle_shorts import pipeline
+    original = pipeline.split_shots
+    def independent(timeline, words, max_seconds):
+        total = float(timeline[-1].end)
+        durations = allocate_durations(total,palette.capacities)
+        shots = []
+        start = 0.0
+        for i,duration in enumerate(durations):
+            end = total if i == len(durations)-1 else start + duration
+            shots.append(pipeline.SceneTiming(i,start,end))
+            start = end
+        path = Path(os.getenv("FOOTAGE_REPORT","footage-report.json"))
+        if path.is_file():
+            from batch import write_json
+            report = json.loads(path.read_text(encoding="utf-8"))
+            report["visual_timeline"] = [
+                {"index":i+1,"start":round(s.start,3),"end":round(s.end,3),
+                 "duration":round(s.duration,3),"verified_seconds":round(palette.capacities[i],3)}
+                for i,s in enumerate(shots)]
+            report["actual_narration_with_end_pad_seconds"] = round(total,3)
+            write_json(path,report)
+        return shots
+    pipeline.split_shots = independent
+    try:
+        yield
+    finally:
+        pipeline.split_shots = original

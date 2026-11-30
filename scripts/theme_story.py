@@ -214,8 +214,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     if script_only:
         # Explicit diagnostic mode: no footage, no TTS, no MP4, no publication status.
         return None, screenplay, pick, writer, evidence
-    # Keep the approved speech exactly as written. Search broad topic-related
-    # real shots in narrative-block order, for their own required duration.
+    # Production uses an independent montage, not one clip per spoken block.
+    if audience_first:
+        from theme_montage import prepare_theme_pool
+        with use_theme(), use_hybrid():
+            palette = prepare_theme_pool(topic, settings, studio.llm, screenplay)
+        return palette, screenplay, pick, writer, evidence
+    # Preserve the legacy entry point for existing regression callers.
     count = len(screenplay.scenes)
     with use_theme(), use_hybrid():
         palette = prepare_verified_palette(topic, settings, studio.llm, storyboard=screenplay,

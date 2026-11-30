@@ -124,3 +124,48 @@ def test_121_sources_and_visuals_keep_exact_phenomenon():
     assert profile_for(cat,opening=True) is PROFILES["cat_eyeshine"]
     assert profile_for(flamingo,opening=True) is PROFILES["flamingo_one_leg"]
     assert caption_state(profile_for(cat,opening=True),"a sleeping cat with closed eyes")=="contradicted"
+
+
+def test_montage_duration_is_independent_of_narration_count():
+    from theme_montage import allocate_durations, ThemePalette
+    caps=[4.5,8,10,9]
+    result=allocate_durations(26,caps)
+    assert len(result)==4 and sum(result)==pytest.approx(26)
+    assert all(0 < length <= cap for length,cap in zip(result,caps))
+    assert result[0]==4.5
+    with pytest.raises(RuntimeError,match="insufficient_verified_seconds"):
+        allocate_durations(40,caps)
+    palette=ThemePalette("test",[],[SimpleNamespace(duration=c) for c in caps],set(),[],caps,26)
+    from media_first import validate_narration_timing
+    validate_narration_timing(palette,SimpleNamespace(scenes=[SimpleNamespace(narration="A different number of speech blocks.")]*3))
+
+def test_montage_uses_whole_topic_and_recovers_after_failed_opening(monkeypatch,tmp_path):
+    from theme_montage import prepare_theme_pool, opening_fallback
+    from types import SimpleNamespace
+    monkeypatch.setenv("MEDIA_FIRST_WORK_DIR",str(tmp_path/"clips"))
+    monkeypatch.setenv("MEDIA_FIRST_REPORT",str(tmp_path/"plan.json"))
+    topic="Why Do Flamingos Stand on One Leg?"
+    script=SimpleNamespace(scenes=[SimpleNamespace(narration="A long approved narration about the surprising balance of flamingos in water.")]*3)
+    original=[s.narration for s in script.scenes]
+    calls=[]
+    class Visuals:
+        def __init__(self):
+            self.report={"scenes":[]}
+            self.credits=set()
+        def _save(self): pass
+        def for_scene(self,idx,query,payload,topic,need,dest):
+            calls.append((idx,query,opening_fallback()))
+            if len(calls)==1:
+                self.report["scenes"].append({"index":idx+1,"status":"failed"})
+                raise RuntimeError("No suitable verified REAL VIDEO")
+            self.report["scenes"].append({"index":idx+1,"status":"selected","plan":json.loads(payload)})
+            return SimpleNamespace(duration=need+.5,source="test",id=str(len(calls)))
+    v=Visuals()
+    with patch("media_first._grounded_candidates",return_value=[]),patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
+        result=prepare_theme_pool(topic,SimpleNamespace(language="en"),Mock(),script,visuals=v)
+    assert calls[0][0]==calls[1][0]==0 and not calls[0][2] and calls[1][2]
+    assert len(result.items)>=2 and all("flamingo" in c[1] for c in calls)
+    assert sum(result.capacities)>=result.target_seconds
+    assert [s.narration for s in script.scenes]==original
+    assert v.report["strategy"]=="theme_montage"
+    assert all(row["status"]=="selected" for row in v.report["scenes"])

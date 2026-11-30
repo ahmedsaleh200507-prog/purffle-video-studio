@@ -621,6 +621,12 @@ def validate_narration_timing(palette, script, language="en"):
     """
     if not palette:
         return
+    if getattr(palette, "independent_visual_timeline", False):
+        # Exact total audio length is known only after TTS; the montage
+        # adapter validates it before rendering every independent shot.
+        if len(palette.items) != len(palette.capacities) or len(palette.items) < 2:
+            raise RuntimeError("theme_montage_invalid_palette")
+        return
     if len(script.scenes) != len(palette.items):
         raise RuntimeError("media_first_script_mismatch: scene count differs from validated clips")
     words_per_sec = 2.0 if str(language).startswith("de") else 2.25
