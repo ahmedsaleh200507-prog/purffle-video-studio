@@ -157,3 +157,26 @@ def test_119_specific_real_footage_queries():
     assert moon and all("eclipse" in row["visual_search_query"] or "moon" in row["visual_search_query"] for row in moon)
     assert giraffe and all("giraffe" in row["visual_search_query"] for row in giraffe)
     assert any("drinking" in row["visual_search_query"] for row in giraffe)
+
+
+@pytest.mark.parametrize("second_quote,first_verdict,expected", [
+    ("Blue light scatters more readily in Earth's atmosphere than red light.", True, True),
+    ("This invented quote does not exist anywhere in the source.", True, False),
+    ("Blue light scatters more readily in Earth's atmosphere than red light.", False, False),
+])
+def test_120_citation_repair_never_bypasses_science_gate(tmp_path,second_quote,first_verdict,expected):
+    from science_sources import screen_narration
+    quote = "Blue light scatters more readily in Earth's atmosphere than red light."
+    source = {"id":"nasa","title":"Lunar eclipse","url":"https://example.test/source",
+              "tier":"official_science","license":"fixture","excerpt":quote}
+    bundle = Evidence(MOON, (source,), "model_screened_reference")
+    script = SimpleNamespace(scenes=[SimpleNamespace(narration="During a lunar eclipse, red light reaches the Moon because blue light scatters more in Earth's atmosphere.")])
+    def row(verdict,citation):
+        return {"checks":[{"scene":1,"supported":verdict,"source_id":"nasa","quote":citation,"reason":"Assess source passage."}]}
+    with patch("science_sources._strict_science_review_json",side_effect=[row(first_verdict,""),row(True,second_quote)]) as review:
+        if expected:
+            screen_narration(script,bundle,Mock(),path=tmp_path/"science.json")
+        else:
+            with pytest.raises(RuntimeError,match="unsupported narration scene"):
+                screen_narration(script,bundle,Mock(),path=tmp_path/"science.json")
+        assert review.call_count == (2 if first_verdict else 1)
