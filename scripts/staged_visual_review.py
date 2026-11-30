@@ -21,6 +21,12 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
     if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny":
         return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
     profile=profile_for(topic,opening=False)
+    from event_theme_review import observe_theme
+    theme_spec={"positive":" ".join(profile["positive"]),"negatives":profile["negative"]} if profile else None
+    theme=observe_theme(frames,topic,spec.object,theme_spec,shortlisted=True)
+    match["theme_review"]=theme
+    theme_conflict=(theme.get("state")=="observed" and theme.get("matching_frames")==0
+                    and theme.get("sampled_frames",0)>=3)
     guard=match.get("hybrid_subject_guard") or {}
     second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
     positive=(lambda text:caption_state(profile,text)=="corroborated") if profile else None
@@ -32,7 +38,8 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
         positive=lambda text: bool(terms) and terms <= words(text)
         strong=second.get("agrees") is True
     review=observe(frames,spec.object,spec.visual_search_query,
-        positive_caption=positive if strong else None,shortlisted=True,force_qwen=opening)
+        positive_caption=positive if strong and not theme_conflict else None,
+        shortlisted=True,force_qwen=opening or theme_conflict)
     match["visual_language_review"]=review
     if profile:
         guard=apply_caption_votes(profile,guard,review)
@@ -41,10 +48,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
             return {"state":"rejected","reason":"two_caption_models_explicit_conflict",
                     "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
         if (guard.get("reason")=="single_caption_conflict" and
-            second.get("state")=="observed" and second.get("agrees") is False):
+            (theme_conflict or (second.get("state")=="observed" and second.get("agrees") is False))):
             return {"state":"rejected","reason":"caption_and_siglip_subject_conflict",
                     "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
-    return {"state":"reviewed","visibility":visibility,"sample_times":list(times),
+    return {"state":"reviewed","visibility":visibility,"theme_review":theme,"sample_times":list(times),
             "caption_votes":guard.get("caption_votes",{}),"models":review.get("models",{}),
             "scope":"sampled real portrait frames, not a continuous authenticity certificate"}
 
@@ -68,8 +75,10 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             frames=frame_reader(video,seconds=times)
             if len(frames)!=3:
                 raise ValueError("rendered sample decode failed")
-            sig=secondary(frames,subject,subject)
             profile=profile_for(topic,opening=False)
+            from hybrid_subject_guard import PROFILES
+            semantic_subject="colorful autumn foliage" if profile is PROFILES["autumn_leaf_color"] else subject
+            sig=secondary(frames,semantic_subject,semantic_subject)
             if profile:
                 primary=contrast_review(profile,frames,matcher._similarities)
             else:

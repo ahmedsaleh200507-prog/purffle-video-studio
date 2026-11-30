@@ -101,6 +101,15 @@ PROFILES = {
         "caption_positive": r"\b(?:black sand|dark sand|black sandy|dark sandy|black volcanic sand)\b",
         "caption_negative": r"\b(?:pebbles?|golden sand|white sand|beige sand|rocky coast|rounded stones|coastal road|rugged.*rocky)\b",
     },
+    "autumn_leaf_color": {
+        "positive": ("Real autumn foliage with clearly visible yellow, orange or red leaves.",
+                     "Colorful autumn leaves on trees, on the ground, or falling through the air."),
+        "negative": ("A waterfall in a lush green forest with no visible autumn foliage.",
+                     "A summer forest of green trees with no yellow orange or red leaves.",
+                     "A river or mountain landscape without colorful autumn leaves."),
+        "caption_positive": r"\b(?:autumn|fall foliage|yellow leaves|orange leaves|red leaves|colorful leaves|golden leaves|golden foliage)\b",
+        "caption_negative": r"\b(?:waterfalls?|lush green|green forest|green foliage|summer forest)\b",
+    },
     "cat_staring": {
         "positive": ("A real video frame of a domestic pet cat.",
                      "A house cat or kitten looking around."),
@@ -130,6 +139,9 @@ def profile_for(topic, *, opening=False):
     normalized = str(topic).casefold()
     from question_grounding import research_family
     family = research_family(topic)
+    if (re.search(r"\b(?:autumn|fall|herbst)\b",normalized) and
+            re.search(r"\b(?:leaves|leaf|foliage|blätter|laub)\b",normalized)):
+        return PROFILES["autumn_leaf_color"]
     if family == "cat_eyeshine":
         return PROFILES["cat_eyeshine" if opening else "cat_staring"]
     if family == "flamingo_balance":

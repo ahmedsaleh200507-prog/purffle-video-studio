@@ -80,6 +80,17 @@ def _write_plan(data):
     from batch import write_json
     write_json(Path(os.getenv("MEDIA_FIRST_REPORT", "media-first-plan.json")), data)
 
+def interval_requests(candidates, normal_need):
+    """Interleave short intervals early; never exhaust a whole long-only round."""
+    candidates=list(candidates)
+    for i,row in enumerate(candidates):
+        yield row, normal_need if i==0 else min(7.,normal_need)
+        yield row, 4.5
+    for need in (9.,5.5,3.5):
+        for row in candidates:
+            yield row, need
+
+
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic
@@ -131,15 +142,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     preferred = max(3, min(5, math.ceil(desired / 8)))
     # Longer screened intervals give the montage usable flexibility without
     # requiring every clip to match a spoken block.
-    normal_need = min(13.0, max(7.0, desired / preferred + 2.0))
+    normal_need = min(9.0, max(6.0, desired / preferred + 1.0))
     dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
     # Alternate long and short interval requests immediately. A clip that
     # is too short for one interval may be exactly right for the next.
-    queue = [(row, need) for need in (normal_need, 5.0, 7.0, 4.0) for row in candidates]
-    pending = iter(queue)
+    pending = iter(interval_requests(candidates,normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
 
     def collect(target, *, final=False):
@@ -187,7 +197,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         palette.credits.update(visuals.credits)
         word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in script.scenes)))
         minimum = target if final else word_count / 3.0 + .6
-        ready = len(items) >= 2 and sum(capacities) + 1e-6 >= minimum
+        # Initial coverage is provisional: actual speech may be substantially
+        # shorter than the conservative word estimate. The exact TTS boundary
+        # must still extend or fail closed before any MP4 is rendered.
+        ready = len(items) >= 2 and (sum(capacities) + 1e-6 >= minimum or not final)
         opening = (visuals.report.get("opening_review") or
                    prioritize_opening(topic,items[:1],plans[:1],rows[:1])) if ready else {
             "state":"not_selected_incomplete_pool"}
@@ -196,7 +209,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         visuals.report.update(strategy="theme_montage",visual_topic=topic,state="footage_ready" if ready else "failed",
                               preflight_attempts=attempts,opening_review=opening,
                               independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
-                              verified_total_seconds=round(sum(capacities),3),narration_blocks=len(script.scenes))
+                              verified_total_seconds=round(sum(capacities),3),narration_blocks=len(script.scenes),
+                              provisional_picture_coverage=not final and sum(capacities)<minimum)
         if ready:
             visuals.report["scenes"] = list(rows)
             visuals.report.pop("error", None)

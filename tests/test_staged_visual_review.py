@@ -40,3 +40,25 @@ def test_actual_mp4_samples_each_shot_and_rejects_joint_conflict():
         secondary=lambda *a:{"state":"observed","matching_frames":0,"sampled_frames":3})
     assert seen==[5.6,7,8.4]
     assert review["state"]=="rejected"
+
+
+def test_short_intervals_are_tried_before_long_round_exhausts_budget():
+    from theme_montage import interval_requests
+    rows=list(interval_requests(["first","second","third"],9))
+    assert rows[:4]==[("first",9),("first",4.5),("second",7.),("second",4.5)]
+    assert all(need<=9 for _,need in rows)
+
+def test_autumn_waterfall_is_not_colorful_foliage():
+    from hybrid_subject_guard import caption_state
+    topic="Why do leaves turn colorful in autumn?"
+    profile=profile_for(topic)
+    assert caption_state(profile,"A waterfall in a lush green forest.")=="contradicted"
+    assert caption_state(profile,"Yellow leaves covering the ground.")=="corroborated"
+    assert profile_for("Warum färben sich Blätter im Herbst bunt?")==profile
+    review={"models":{"florence":{"state":"observed","caption":"A waterfall."},
+                      "qwen":{"state":"observed","caption":"A waterfall in a lush green forest."}}}
+    spec=SimpleNamespace(object="Autumn forest",visual_search_query="autumn forest path")
+    theme={"state":"observed","matching_frames":0,"sampled_frames":3}
+    with patch("opening_impact._first_frames",return_value=[1,2,3]),patch("object_framing.review_visibility",return_value={"state":"uncertain"}),patch("event_theme_review.observe_theme",return_value=theme),patch("visual_language_review.observe",return_value=review):
+        result=review_shortlisted(topic,spec,"clip",6,{"hybrid_subject_guard":{"state":"corroborated"}})
+    assert result["state"]=="rejected"

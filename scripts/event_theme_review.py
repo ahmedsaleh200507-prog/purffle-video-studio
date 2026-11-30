@@ -5,7 +5,7 @@ import threading
 
 _LOCK=threading.Lock()
 _COUNTS={"event":0,"theme":0}
-_LIMITS={"event":4,"theme":6}
+_LIMITS={"event":4,"theme":6,"finalist_theme":16}
 
 def compare(rows, expected):
     if not rows or len(rows)!=expected or any(len(r)!=2 for r in rows):
@@ -51,11 +51,11 @@ def observe(kind,frames,prompts,scorer=None):
     except Exception as exc:
         return {"state":"unavailable","error_type":type(exc).__name__}
 
-def observe_theme(frames,topic,subject,specification=None):
+def observe_theme(frames,topic,subject,specification=None,*,shortlisted=False):
     if specification:
         positive=specification["positive"]
         negative=" ".join(specification["negatives"])
     else:
         positive=f"Real documentary imagery of {subject}, illustrating {topic}."
         negative=f"Unrelated scenery or an empty background without {subject}."
-    return observe("theme",frames,[positive[:400],negative[:400]])
+    return observe("finalist_theme" if shortlisted else "theme",frames,[positive[:400],negative[:400]])

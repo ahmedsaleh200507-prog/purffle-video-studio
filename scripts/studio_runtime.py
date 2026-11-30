@@ -964,7 +964,7 @@ class StrictVisuals:
                         from staged_visual_review import reject_secondary
                         if reject_secondary(topic, match):
                             raise ValueError("hybrid_subject_secondary_disagreement: independent frame review contradicts subject")
-                    if (os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
+                    if (not staged and os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
                             and isinstance(self.matcher,SceneMatcher)):
                         try:
                             from event_theme_review import observe_theme
