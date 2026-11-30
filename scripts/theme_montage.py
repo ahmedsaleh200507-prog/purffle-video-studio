@@ -212,7 +212,20 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             raise RuntimeError(visuals.report["error"])
         print(f"[THEME MONTAGE] {len(items)} verified clips, {sum(capacities):.1f}s of independent picture coverage",flush=True)
 
-    palette.extend = lambda total: collect(total, final=True)
+    def extend(total):
+        # TTS runs after the initial context has exited. Re-enter exactly the
+        # same theme-only picture policy, never the legacy sentence director.
+        nonlocal deadline, pending
+        from itertools import chain
+        from theme_story import use_theme
+        from hybrid_visual import use_hybrid
+        now = time.monotonic()
+        deadline = min(max(deadline, now + 90), now + 150)
+        pending = chain(pending, ((row, need) for row in candidates for need in (6.5, 3.5)))
+        with use_theme(), use_hybrid():
+            collect(total, final=True)
+
+    palette.extend = extend
     collect(desired)
     return palette
 

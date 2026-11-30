@@ -2,6 +2,38 @@ name: '01 - Shorts Video Maker (9:16)'
 # Show a distinct, explicit manual production run rather than the latest PR title.
 run-name: "Purffle Shorts | Production #${{ github.run_number }}"
 on:
+  workflow_call:
+    inputs:
+      video_1:
+        required: true
+        type: string
+      video_2:
+        required: false
+        type: string
+      video_3:
+        required: false
+        type: string
+      video_4:
+        required: false
+        type: string
+      video_5:
+        required: false
+        type: string
+      video_6:
+        required: false
+        type: string
+      video_7:
+        required: false
+        type: string
+      video_8:
+        required: false
+        type: string
+      video_9:
+        required: false
+        type: string
+      video_10:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       video_1:
@@ -97,7 +129,9 @@ jobs:
       PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
-      PURFFLE_HYBRID_VISUAL_FIRST: '1'  # broad stock, actual frame ranking, then script
+      PURFFLE_THEME_SCRIPT_FIRST: '1'
+      PURFFLE_MEDIA_FIRST: '1'
+      PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled
       # Compare up to two source-screened drafts; keep the first valid draft if the alternate fails.
       PURFFLE_CREATIVE_COMPARE: ${{ vars.PURFFLE_CREATIVE_COMPARE || '1' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -128,7 +162,8 @@ jobs:
       PURFFLE_VERIFIED_LIBRARY: '1'
       PURFFLE_EVENT_THEME_REVIEW: '1'
       PURFFLE_SHORTS_PORTRAIT_FIRST: '1'
-      PURFFLE_AUTO_720_FALLBACK: '1'
+      # A 720p rerender is not the requested 1080x1920 deliverable.
+      PURFFLE_AUTO_720_FALLBACK: '0'
       # Relax absolute similarity, not subject-vs-negative or motion checks.
       PURFFLE_CLIP_THRESHOLD: '0.20'
       PURFFLE_SINGLE_SHORTS_PIPELINE: '1'  # one reviewed render path; failed remains failed
@@ -365,6 +400,31 @@ jobs:
         with:
           path: media_cache/api
           key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ matrix.slot }}
+      - name: Export actual MP4 review frames
+        if: always() && steps.selected.outputs.render == 'true'
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          for path in Path("finished").glob("video_*/report.json"):
+              report = json.loads(path.read_text())
+              if report.get("status") != "ok" or not report.get("mp4"):
+                  continue
+              video = Path(report["mp4"])
+              if not video.is_file():
+                  continue
+              duration = float(subprocess.check_output([
+                  "ffprobe","-v","error","-show_entries","format=duration",
+                  "-of","default=noprint_wrappers=1:nokey=1",str(video)], text=True))
+              folder = path.parent / "actual-mp4-frames"
+              folder.mkdir(exist_ok=True)
+              for i, fraction in enumerate((.02,.18,.36,.54,.72,.90), 1):
+                  seconds = min(duration-.15, max(.1,duration*fraction))
+                  subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-ss",str(seconds),
+                      "-i",str(video),"-frames:v","1","-vf","scale=360:640",
+                      str(folder/f"{i:02d}-{seconds:.2f}s.jpg")],check=True,timeout=30)
+          PY
       - name: Remove transient render work
         if: always() && steps.selected.outputs.render == 'true'
         run: |

@@ -1,0 +1,20 @@
+name: 'Shorts live validation - five real productions'
+run-name: 'Shorts live validation | five real MP4s'
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/shorts-live-validation.yml'
+permissions:
+  contents: read
+jobs:
+  actual-production:
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why Do Flamingos Stand on One Leg?'
+      video_2: 'en|Why Do Cats Eyes Glow in the Dark?'
+      video_3: 'en|Why Do Zebras Have Stripes?'
+      video_4: 'en|Why Do Dolphins Jump Out of the Water?'
+      video_5: 'de|Warum färben sich Blätter im Herbst bunt?'
