@@ -624,6 +624,8 @@ def validate_narration_timing(palette, script, language="en"):
     if getattr(palette, "independent_visual_timeline", False):
         # Exact total audio length is known only after TTS; the montage
         # adapter validates it before rendering every independent shot.
+        if callable(getattr(palette,"start",None)) and not palette.items and not palette.capacities:
+            return  # Measured speech triggers the one shared pool before rendering.
         if len(palette.items) != len(palette.capacities) or len(palette.items) < 2:
             raise RuntimeError("theme_montage_invalid_palette")
         return

@@ -254,7 +254,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
         from theme_montage import prepare_theme_pool
         with use_theme(), use_hybrid():
             visual_topic = search_plan[0] if search_plan and str(settings.language).startswith("de") else topic
-            palette = prepare_theme_pool(visual_topic, settings, studio.llm, screenplay)
+            if os.getenv("PURFFLE_VOICE_FIRST_POOL")=="1":
+                palette = prepare_theme_pool(visual_topic, settings, studio.llm, screenplay,defer_until_voice=True)
+            else:
+                palette = prepare_theme_pool(visual_topic, settings, studio.llm, screenplay)
         return palette, screenplay, pick, writer, evidence
     # Preserve the legacy entry point for existing regression callers.
     count = len(screenplay.scenes)

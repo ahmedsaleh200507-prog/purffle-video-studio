@@ -71,6 +71,7 @@ class ThemePalette:
     independent_visual_timeline: bool = True
     extend: object = None
     finalize: object = None
+    start: object = None
 
     @property
     def media_map(self):
@@ -91,7 +92,16 @@ def interval_requests(candidates, normal_need):
             yield row, need
 
 
-def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520):
+def candidate_interval(requested, reported_duration):
+    """Short known clips can compete immediately; the real probe still decides."""
+    try:
+        reported=float(reported_duration or 0)
+    except (ValueError,TypeError):
+        reported=0.
+    return min(float(requested),reported-.25) if math.isfinite(reported) and reported>=3.75 else float(requested)
+
+
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic
     from studio_runtime import StrictVisuals, _scene_data
@@ -99,6 +109,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     from question_grounding import research_family, animal_subjects
     from opening_impact import prioritize_opening
     visuals = visuals if visuals is not None else StrictVisuals(settings)
+    if defer_until_voice and isinstance(visuals,StrictVisuals):
+        from footage_search import TopicCandidateCatalog
+        visuals._topic_catalog=TopicCandidateCatalog(visuals.registry,topic)
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
@@ -129,7 +142,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         {"object": getattr(scene, "object", ""),
          "visual_search_query": getattr(scene, "visual_search_query", "")}
         for scene in script.scenes]
-    for row in list(common) + list(seeds) + hints:
+    # Prefer directly filmable qualifier-specific seeds when the topic has one.
+    ordered = list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
+    for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         if (not obj.strip() or not query.strip() or query.casefold() in seen or
                 not related_to_topic(topic, obj, query) or synthetic_metadata(obj + " " + query)):
@@ -140,6 +155,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         candidates.append(_scene_data(dict(main_character="", location="", time="",
                                            object=obj.strip(), visual_search_query=query.strip(),
                                            action="ambient")))
+    if not candidates:
+        raise RuntimeError("theme_montage_no_grounded_queries: no filmable topic query survived")
     desired = total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
@@ -160,7 +177,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         while len(items) < 12 and time.monotonic() < deadline:
-            if sum(capacities) >= target and len(items) >= (2 if final else preferred):
+            if sum(capacities) >= target and len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
                 break
             try:
                 plan, need = next(pending)
@@ -168,7 +185,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 break
             query = plan["visual_search_query"]
             idx = len(items)
-            visuals._shot_deadline = min(deadline, time.monotonic() + 45)
+            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice else 45))
             start = len(visuals.report["scenes"])
             try:
                 with allow_subject_opening(idx == 0):
@@ -182,7 +199,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
             if len(selected) != 1:
                 raise RuntimeError("theme_montage_inconsistent_selection")
-            cap = min(float(item.duration), float(need)) - .12
+            cap = min(float(item.duration), float(selected[0].get("required_seconds",need))) - .12
             if not math.isfinite(cap) or cap <= 0:
                 raise RuntimeError("theme_montage_invalid_verified_interval")
             row = selected[0]
@@ -220,6 +237,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             visuals.report.pop("error", None)
         else:
             visuals.report["error"] = "theme_montage_insufficient_verified_seconds: not enough genuine topic footage"
+        catalog=getattr(visuals,"_topic_catalog",None)
+        if catalog is not None:
+            visuals.report["topic_catalog"]=catalog.stats()
         visuals._save()
         _write_plan({"strategy":"theme_montage","topic":topic,"state":visuals.report["state"],
                      "narration_blocks":len(script.scenes),"verified_clips":len(items),
@@ -287,9 +307,29 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                      "opening_review":opening,"attempts":attempts,
                      "actual_narration_seconds":round(total,3)})
 
+    def start(total):
+        # Called at the pinned renderer's post-TTS/pre-media boundary, once.
+        # All visual work uses the measured audio duration, not a word guess.
+        nonlocal deadline, pending, desired, preferred
+        from theme_story import use_theme
+        from hybrid_visual import use_hybrid
+        if items:
+            raise RuntimeError("theme_montage_started_twice")
+        desired=float(total)
+        palette.target_seconds=desired
+        preferred=max(3,min(5,math.ceil(desired/7)))
+        normal=min(10.,max(4.5,desired/preferred+1.))
+        pending=iter(interval_requests(candidates,normal))
+        deadline=time.monotonic()+max(30,min(780,float(budget_seconds)+120))
+        with use_theme(),use_hybrid():
+            collect(desired,final=True)
+
     palette.extend = extend
     palette.finalize = finalize
-    collect(desired)
+    if defer_until_voice:
+        palette.start=start
+    else:
+        collect(desired)
     return palette
 
 def choose_montage_indices(total, capacities, scores):
@@ -321,12 +361,19 @@ def use_independent_montage(palette, media_map=None):
         total = float(timeline[-1].end)
         if not 0 < total < 60:
             raise RuntimeError("short_duration_invalid: actual speech must be under 60 seconds")
+        if getattr(palette,"start",None) is not None:
+            begin=palette.start
+            palette.start=None
+            begin(total)
         if sum(palette.capacities) + 1e-6 < total and palette.extend is not None:
             # The pinned renderer calls split_shots after voice synthesis and
             # before consuming media_map. Extend in place, not via a second TTS.
             palette.extend(total)
         if palette.finalize is not None:
             palette.finalize(total)
+        if os.getenv("PURFFLE_VLM_REUSE")=="1":
+            from visual_language_review import release_engines
+            release_engines()
         if media_map is not None:
             media_map.clear()
             media_map.update(palette.media_map)

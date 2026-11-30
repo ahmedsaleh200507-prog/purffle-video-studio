@@ -360,6 +360,7 @@ class StrictVisuals:
                 data["visual_search_query"] = (subject + " " + data["action"])[:120]
                 print(f"[STOCK-FIRST] scene={idx+1} abstract query simplified to {data['visual_search_query']!r}", flush=True)
         from hybrid_visual import active as hybrid_active, synthetic_metadata, rank_candidate, CandidatePool
+        requested_need = float(need)
         relaxed = hybrid_active() and director_contract is None
         from theme_story import active as theme_active
         staged = relaxed and theme_active() and os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1"
@@ -401,7 +402,12 @@ class StrictVisuals:
         # and downloads before the next provider gets any opportunity.
         portrait_first = os.environ.get("PURFFLE_SHORTS_PORTRAIT_FIRST","0")=="1"
         deferred=[]
-        if portrait_first:
+        catalog = getattr(self,"_topic_catalog",None) if staged else None
+        if catalog is not None:
+            batches=catalog.batches(spec.object,queries,source_order,attempt_deadline,
+                eligible=lambda item: item.key not in self.used and item.key not in self._technical_rejections
+                    and rejection_scope(item) not in self._rejected_candidates)
+        elif portrait_first:
             batches=discover_portrait_first(self.registry,source_order,queries,attempt_deadline,deferred)
         else:
             batches=((src,items,"any",attempt_deadline) for src,items in
@@ -453,6 +459,7 @@ class StrictVisuals:
             if source == "coverr-video":
                 item.url = license_info["source_page"]
             scene.update({"status": "selected", "source": source, "id": item.id,
+                          "required_seconds": float(match.get("verified_interval_seconds",requested_need)),
                           "director_contract": director_contract,
                           "source_url": item.url, "downloaded_file": str(path),
                           "sha256": actual_digest, "original_sha256": digest, "quality": quality, "match": match,
@@ -480,7 +487,7 @@ class StrictVisuals:
         # A shorter verified window or a non-opening shot can be valid.
         def rejection_scope(item):
             return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
-                    item.key, round(float(need), 3), idx == 0)
+                    item.key, round(requested_need, 3), idx == 0)
 
         pool = CandidatePool()
         protected_hashes = set()
@@ -488,6 +495,7 @@ class StrictVisuals:
         pooled_keys = set()
         pooled_urls = set()
         for source, candidates, orientation_phase, phase_deadline in batches:
+            need=requested_need
             if relaxed and pool.should_stop(time.monotonic()):
                 break
             print(f"[SOURCE CHECK] {source}: {len(candidates)} candidates scene={idx+1} phase={orientation_phase}", flush=True)
@@ -647,6 +655,10 @@ class StrictVisuals:
             # candidates must still pass actual video and crop inference.
             subject_only_attempts = 0
             for score, item, url_key in ranked[:max_candidates]:
+                need=requested_need
+                if catalog is not None:
+                    from theme_montage import candidate_interval
+                    need=candidate_interval(requested_need,item.duration)
                 if relaxed and pool.should_stop(time.monotonic()):
                     break
                 if item.extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check":
@@ -982,6 +994,7 @@ class StrictVisuals:
                     item.width, item.height = int(quality["width"]), int(quality["height"])
                     item.duration = float(quality["duration"])
                     actual_digest=self.downloader.digest(path)
+                    match["verified_interval_seconds"]=float(need)
                     item.extra.update({"quality": quality, "match": match, "start": 0.0,
                                        "strict_validated": True, "sha256": actual_digest,
                                        "original_sha256": digest})
@@ -1064,7 +1077,7 @@ class StrictVisuals:
             from staged_visual_review import review_shortlisted
             for _, payload in sorted(pool.rows,key=lambda pair:pair[0],reverse=True):
                 item, _, _, _, path, _, match, *_ = payload
-                result = review_shortlisted(topic, spec, path, float(need), match, opening=idx==0)
+                result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0)
                 match["shortlist_review"] = result
                 if result["state"] == "rejected":
                     self._rejected_candidates.add(rejection_scope(item))

@@ -37,6 +37,7 @@ ALIASES = {
     "fog": {"fog", "foggy", "mist", "haze"},
     "lightning": {"lightning", "thunderstorm", "thunder", "storm"},
     "forest": {"forest", "woods", "trees", "tree"},
+    "leaf": {"leaf","leaves","foliage","laub","blätter","blatt"},
     "desert": {"desert", "dunes", "sand"},
     "ocean": {"ocean", "sea", "marine", "underwater"},
     "snow": {"snow", "snowfall", "snowing", "blizzard"},
@@ -105,7 +106,9 @@ def words(value: str) -> set[str]:
     for word in re.findall(r"[a-zäöüß]+", str(value).lower()):
         if len(word) < 3:
             continue
-        if word in {"octopuses", "octopi"}:
+        if word == "leaves":
+            word = "leaf"
+        elif word in {"octopuses", "octopi"}:
             word = "octopus"
         elif word == "buses":
             word = "bus"
@@ -154,6 +157,13 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     the subject lightning is unrelated to how volcanic islands emerge.
     Avoid treating that textual coincidence as visual-topic evidence.
     """
+    from question_grounding import research_family
+    if research_family(topic)=="autumn_leaf_color":
+        # The visible subject must be foliage, not a generic green landscape.
+        obj_terms,query_terms=words(obj),words(query)
+        return bool(obj_terms & {"leaf","foliage","tree","forest","maple"} and
+                    query_terms & {"autumn","fall","red","yellow","orange","golden","colorful","colourful"} and
+                    query_terms & {"leaf","foliage","tree","forest","maple"})
     wanted = subject_terms(topic)
     object_words = words(obj)
     query_words = words(query)
@@ -409,7 +419,9 @@ def deterministic_stock_shots(topic: str):
     t = words(topic)
     from question_grounding import research_family
     family = research_family(topic)
-    if family == "lunar_red":
+    if family == "autumn_leaf_color":
+        choices = [("autumn leaves",q) for q in ("autumn leaves","colorful autumn foliage","red maple leaves","yellow autumn leaves","fall leaves falling","autumn trees orange foliage")]
+    elif family == "lunar_red":
         choices = [("moon", q) for q in ("total lunar eclipse blood moon", "red moon lunar eclipse timelapse",
                    "copper red eclipsed moon", "blood moon telescope footage")]
     elif family == "giraffe_drinking":

@@ -14,24 +14,61 @@ _LIMITS = {"florence": 2, "qwen": 1}
 _FAILED = set()
 _SHORTLIST_COUNTS = {"florence":0,"qwen":0}
 _SHORTLIST_LIMITS = {"florence":16,"qwen":8}
+_ENGINES = {}
 
 def enabled():
     return os.environ.get("PURFFLE_VLM_SHADOW") == "1"
 
+def _available_memory():
+    """Conservative Linux host/cgroup headroom; unknown means no dual cache."""
+    from pathlib import Path
+    try:
+        rows=Path("/proc/meminfo").read_text().splitlines()
+        available=int(next(r.split()[1] for r in rows if r.startswith("MemAvailable:")))*1024
+        root=Path("/sys/fs/cgroup")
+        limit=(root/"memory.max").read_text().strip() if (root/"memory.max").exists() else "max"
+        if limit!="max":
+            available=min(available,int(limit)-int((root/"memory.current").read_text()))
+        return max(0,available)
+    except (OSError,ValueError,StopIteration):
+        return 0
+
+
+def release_engines():
+    with _LOCK:
+        _ENGINES.clear()
+        gc.collect()
+
+
+def _get_engine(key):
+    from visual_language_audit import load_engine
+    if os.getenv("PURFFLE_VLM_REUSE")!="1":
+        return load_engine(key)
+    if key not in _ENGINES:
+        if _available_memory()<5*1024**3:
+            release_engines()
+        _ENGINES[key]=load_engine(key)
+        print("[VLM ENGINE LOAD]",key,flush=True)
+    else:
+        print("[VLM ENGINE REUSE]",key,flush=True)
+    return _ENGINES[key]
+
+
 def _infer(key, frame):
-    from visual_language_audit import load_engine, caption
-    processor, model = load_engine(key)
+    from visual_language_audit import caption
+    processor, model = _get_engine(key)
     try:
         image = frame.copy()
         image.thumbnail((640, 640))
         return caption(key, processor, model, image)
     finally:
         del model, processor
-        gc.collect()
+        if os.getenv("PURFFLE_VLM_REUSE")!="1":
+            gc.collect()
 
 def _infer_sequence(frames):
-    from visual_language_audit import load_engine, caption_frames
-    processor,model=load_engine("qwen")
+    from visual_language_audit import caption_frames
+    processor,model=_get_engine("qwen")
     try:
         images=[]
         for frame in frames:
@@ -41,7 +78,8 @@ def _infer_sequence(frames):
         return caption_frames(processor,model,images)
     finally:
         del model,processor
-        gc.collect()
+        if os.getenv("PURFFLE_VLM_REUSE")!="1":
+            gc.collect()
 
 
 def observe(frames, subject, query, *, positive_caption=None, shortlisted=False, force_qwen=False):
@@ -84,6 +122,8 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                     result["scope"]="ordered sampled frame descriptions; no acceptance or continuous action verdict"
             except Exception as exc:
                 _FAILED.add(key)
+                _ENGINES.pop(key,None)
+                gc.collect()
                 result["models"][key] = {"state": "unavailable", "error_type": type(exc).__name__,
                     "error_detail": str(exc)[:300] if isinstance(exc, ImportError) else "see error type"}
         print("[VLM SHADOW]", result, flush=True)

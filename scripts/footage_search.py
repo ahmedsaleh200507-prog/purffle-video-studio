@@ -91,3 +91,83 @@ def discover_portrait_first(registry, sources, queries, deadline, deferred, *, w
                 items.append(item)
         if items:
             yield source,items,"landscape_fallback",deadline
+
+
+def topic_source_order(topic, sources):
+    """Prioritize relevant existing indexes; never introduce a new provider."""
+    from topic_footage import words
+    terms=words(topic)
+    text=str(topic).casefold()
+    if terms & {"moon","planet","space","rocket","mars","sun","astronaut","eclipse","galaxy","telescope"}:
+        preferred=("nasa-video","wikimedia-video","pixabay","coverr-video")
+    elif terms & {"volcano","lava","earthquake","geyser","glacier","geology","hurricane"}:
+        preferred=("usgs-video","nps-video","wikimedia-video","pixabay","coverr-video")
+    elif terms & {"forest","leaf","leaves","foliage","autumn","river","mountain","waterfall","flower"} or "herbst" in text:
+        preferred=("pixabay","freenaturestock-video","wikimedia-video","nps-video","coverr-video")
+    else:
+        preferred=("pixabay","wikimedia-video","coverr-video","freenaturestock-video")
+    allowed=[s for s in dict.fromkeys(sources) if "pexels" not in s.casefold()]
+    return [s for s in preferred if s in allowed]+[s for s in allowed if s not in preferred]
+
+
+class TopicCandidateCatalog:
+    """One per-video candidate catalog. Query results are NOT approvals.
+    Each consumer receives fresh copies; duration, license and pixels are
+    still checked by StrictVisuals. No signed URL is persisted to disk.
+    """
+    def __init__(self,registry,topic):
+        self.registry=registry
+        self.topic=topic
+        self.searched=set()
+        self.entries={}
+        self.searches=0
+        self.reused=0
+
+    def stats(self):
+        return {"unique_provider_queries":self.searches,
+                "catalog_assets":len({k[2] for k in self.entries}),
+                "reused_candidate_offers":self.reused}
+
+    def batches(self,subject,queries,sources,deadline,*,eligible=lambda item:True):
+        from copy import deepcopy
+        subject=str(subject).casefold().strip()
+        sources=topic_source_order(self.topic,sources)
+        offered=set()
+
+        def emit(sources):
+            for source in sources:
+                rows=[item for (obj,src,key),item in self.entries.items()
+                      if obj==subject and src==source and key not in offered
+                      and eligible(item)]
+                rows.sort(key=lambda i:(not (i.height>i.width>0),
+                                        -min(i.width or 0,i.height or 0),i.rank))
+                for start in range(0,len(rows),4):
+                    if time.monotonic()>=deadline:
+                        return
+                    chunk=rows[start:start+4]
+                    offered.update(i.key for i in chunk)
+                    yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
+
+        for batch in emit(sources):
+            self.reused+=len(batch[1])
+            yield batch
+        # First use broad/topic-specialized indexes, then other existing
+        # providers only as recovery. All queries share the same catalog.
+        groups=(sources[:3],sources[3:])
+        queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
+        for group in groups:
+            for query in queries:
+                if time.monotonic()>=deadline:
+                    return
+                pending=[s for s in group if (s,query.casefold()) not in self.searched
+                         and s not in getattr(self.registry,"_circuit",())]
+                if not pending:
+                    continue
+                search_deadline=min(deadline,time.monotonic()+14)
+                for source,items in discover(self.registry,pending,[query],search_deadline):
+                    self.searched.add((source,query.casefold()))
+                    self.searches+=1
+                    for item in items:
+                        key=(subject,source,item.key)
+                        self.entries.setdefault(key,deepcopy(item))
+                yield from emit(group)

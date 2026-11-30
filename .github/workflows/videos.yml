@@ -130,6 +130,8 @@ jobs:
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
       PURFFLE_STAGED_VISUAL_REVIEW: '1'
+      PURFFLE_VOICE_FIRST_POOL: '1'
+      PURFFLE_VLM_REUSE: '1'
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_MEDIA_FIRST: '1'
       PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled

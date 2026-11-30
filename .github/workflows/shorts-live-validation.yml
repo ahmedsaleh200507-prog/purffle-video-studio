@@ -1,12 +1,24 @@
-name: 'Shorts live validation - five real productions'
-run-name: 'Shorts live validation | non-graphic stock and answer-source recovery'
+name: 'Shorts live validation - user-selected topics'
+run-name: 'Shorts live validation | manually selected topics'
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/shorts-live-validation.yml'
-# Re-run actual production after inspecting the previous four real MP4s.
+    inputs:
+      video_1:
+        description: 'en|Topic or de|Thema'
+        required: true
+        type: string
+      video_2:
+        required: false
+        type: string
+      video_3:
+        required: false
+        type: string
+      video_4:
+        required: false
+        type: string
+      video_5:
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -14,8 +26,8 @@ jobs:
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
-      video_1: 'en|Why Do Flamingos Stand on One Leg?'
-      video_2: 'en|Why Do Cats Eyes Glow in the Dark?'
-      video_3: 'en|Why Do Zebras Have Stripes?'
-      video_4: 'en|Why Do Dolphins Jump Out of the Water?'
-      video_5: 'de|Warum färben sich Blätter im Herbst bunt?'
+      video_1: ${{ inputs.video_1 }}
+      video_2: ${{ inputs.video_2 }}
+      video_3: ${{ inputs.video_3 }}
+      video_4: ${{ inputs.video_4 }}
+      video_5: ${{ inputs.video_5 }}
