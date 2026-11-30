@@ -173,7 +173,7 @@ def _blue_sky_scientific_article(title: str, extract: str) -> bool:
 @contextmanager
 def use_review_feedback(feedback):
     """One redraft receives only bounded, independently rejected claim text."""
-    token = _REVIEW_FEEDBACK.set(str(feedback or "")[:1250])
+    token = _REVIEW_FEEDBACK.set(str(feedback or "")[:2300])
     try:
         yield
     finally:
@@ -963,6 +963,27 @@ def screen_narration(script, bundle: Evidence, llm, *, path=None):
                     accepted = _validate_model_scene_checks(checks, scenes, bundle)
                     break
                 time.sleep(2 * (review_attempt + 1))
+        # A positive verdict with a missing/malformed quotation is a citation
+        # formatting failure, not approval. Retry ONLY those rows once and
+        # require fresh exact source text. Explicit negative verdicts are never
+        # retried for a more favourable answer.
+        repairable = [i for i, (raw, validated) in enumerate(zip(checks, accepted))
+                      if raw.get("supported") is True and not validated["supported"]
+                      and not validated["quote"]
+                      and not re.search(r"\b(?:unsupported|not supported|not stated|not established|contradict\w*)\b",
+                                        str(raw.get("reason", "")), re.I)]
+        if repairable:
+            try:
+                repaired = _strict_science_review_json(
+                    llm, system + " Some previous positive verdicts lacked a literal citation. Reassess all scenes from scratch. "
+                    "Do not approve a scene merely because it previously received a positive verdict. "
+                    "Every positive verdict MUST contain a contiguous 20–300 character quotation copied from the supplied source.",
+                    source_text + "\n\nNARRATION TO CHECK:\n" + script_text, schema)
+                repaired_rows = _validate_model_scene_checks(repaired.get("checks"), scenes, bundle)
+                for i in repairable:
+                    accepted[i] = repaired_rows[i]
+            except (RuntimeError, ValueError, TypeError, KeyError, AttributeError, StopIteration):
+                pass
         if not all(row["supported"] for row in accepted):
             _report(report, bundle, "failed", checks=accepted,
                     error="source passage cannot substantiate all scene claims")
