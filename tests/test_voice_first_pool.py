@@ -73,3 +73,19 @@ def test_real_voice_duration_precedes_search_and_map_is_filled_in_place(monkeypa
         assert calls and palette.target_seconds==18
         assert len(media)==len(shots)>=2 and shots[-1].end==18
         assert sum(s.duration for s in shots)==pytest.approx(18)
+
+
+def test_caption_engine_reused_only_when_enabled(monkeypatch):
+    import visual_language_review as review
+    loader=Mock(side_effect=lambda key:(object(),object()))
+    monkeypatch.setitem(sys.modules,"visual_language_audit",SimpleNamespace(load_engine=loader))
+    monkeypatch.setenv("PURFFLE_VLM_REUSE","1")
+    monkeypatch.setattr(review,"_ENGINES",{})
+    monkeypatch.setattr(review,"_available_memory",lambda:8*1024**3)
+    a=review._get_engine("florence")
+    assert review._get_engine("florence") is a
+    review._get_engine("qwen")
+    assert review._get_engine("florence") is a
+    assert loader.call_count==2
+    review.release_engines()
+    assert not review._ENGINES

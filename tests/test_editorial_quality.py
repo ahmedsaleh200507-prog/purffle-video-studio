@@ -224,3 +224,21 @@ def test_audience_first_combines_review_and_keeps_source_report(monkeypatch,tmp_
     legacy.assert_not_called()
     search.assert_not_called()
     assert json.loads((tmp_path/"science.json").read_text())["state"]=="audience_editorial_review"
+
+
+def test_audience_central_claim_must_have_actual_passage(monkeypatch):
+    monkeypatch.setenv("PURFFLE_EVIDENCE_ANCHORS","1")
+    quote="Passive support can maintain the one-legged posture without active muscular force."
+    source={"id":"s1","excerpt":quote}
+    evidence=Evidence("Why? ",(source,),"model_screened_reference")
+    draft=story("Flamingos can use passive support to stand on one leg.")
+    result=good()
+    result["anchors"]=[{"scene":1,"claim":"use passive support to stand on one leg","source_id":"s1","quote":quote,"role":"mechanism"}]
+    llm=Mock()
+    llm.complete_json.return_value=result
+    review=assess(llm,"Why?","en",draft,evidence,audience_first=True)
+    assert review["state"]=="passed" and review["claim_anchors"][0]["quote"]==quote
+    result["anchors"][0]["quote"]="The animal uses no energy at all while standing."
+    review=assess(llm,"Why?","en",draft,evidence,audience_first=True)
+    assert review["state"]=="revision_required"
+    assert not review["no_unsupported_or_misleading_claims"]

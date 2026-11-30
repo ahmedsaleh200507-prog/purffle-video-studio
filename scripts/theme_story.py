@@ -122,7 +122,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
                             error="" if quality["state"] == "passed" else str(quality.get("revision") or quality.get("error_type") or "review rejected"),
-                            checks=[])
+                            checks=quality.get("claim_anchors",[]))
                 else:
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
             quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),

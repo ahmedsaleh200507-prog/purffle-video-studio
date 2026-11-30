@@ -1,7 +1,7 @@
 """Bounded optional caption observations; never decide footage acceptance.
 
 Reuse the pinned audited engines. Limit CPU inference per worker process and
-release models after use. A caption is evidence, not proof of an action.
+optionally reuse engines with memory headroom. A caption is evidence, not proof of an action.
 """
 import gc
 import os

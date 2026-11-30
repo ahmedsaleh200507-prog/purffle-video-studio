@@ -120,6 +120,7 @@ class TopicCandidateCatalog:
         self.topic=topic
         self.searched=set()
         self.entries={}
+        self.query_results={}
         self.searches=0
         self.reused=0
 
@@ -159,6 +160,10 @@ class TopicCandidateCatalog:
             for query in queries:
                 if time.monotonic()>=deadline:
                     return
+                for source in group:
+                    for item in self.query_results.get((source,query.casefold()),()):
+                        self.entries.setdefault((subject,source,item.key),item)
+                yield from emit(group)
                 pending=[s for s in group if (s,query.casefold()) not in self.searched
                          and s not in getattr(self.registry,"_circuit",())]
                 if not pending:
@@ -167,6 +172,7 @@ class TopicCandidateCatalog:
                 for source,items in discover(self.registry,pending,[query],search_deadline):
                     self.searched.add((source,query.casefold()))
                     self.searches+=1
+                    self.query_results[(source,query.casefold())]=[deepcopy(item) for item in items]
                     for item in items:
                         key=(subject,source,item.key)
                         self.entries.setdefault(key,deepcopy(item))
