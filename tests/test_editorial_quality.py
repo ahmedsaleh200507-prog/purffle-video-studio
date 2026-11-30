@@ -183,3 +183,44 @@ def test_targeted_revision_rejects_bad_edits(edits):
     with pytest.raises(ValueError):
         revise_scenes(llm, "test", "en", Evidence("test", (), "model_screened_reference"), (original,None,None), "Improve.")
     assert original.scenes[0].narration == "Original weak opening."
+
+
+def test_audience_first_accepts_strong_nine_without_inflating_scores():
+    llm = Mock()
+    result = good()
+    result["scores"] = {k:9 for k in DIMENSIONS}
+    llm.complete_json.return_value = result
+    review = assess(llm,"Why?","en",story("A strong answer."),Evidence("Why?",(),"model_screened_reference"),audience_first=True)
+    assert review["state"] == "passed" and review["minimum_each"] == 8
+    assert review["target_score"] == 10 and all(v == 9 for v in review["scores"].values())
+
+@pytest.mark.parametrize("flag", ["exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims"])
+def test_audience_first_never_accepts_material_false_flag(flag):
+    llm=Mock()
+    result=good()
+    result[flag]=False
+    llm.complete_json.return_value=result
+    assert assess(llm,"Why?","en",story("A strong answer."),Evidence("Why?",(),"model_screened_reference"),audience_first=True)["state"]=="revision_required"
+
+def test_audience_first_requires_engaging_hook_and_curiosity():
+    llm=Mock()
+    result=good()
+    result["scores"]["curiosity"]=7
+    llm.complete_json.return_value=result
+    assert assess(llm,"Why?","en",story("A weak answer."),Evidence("Why?",(),"model_screened_reference"),audience_first=True)["state"]=="revision_required"
+
+def test_audience_first_combines_review_and_keeps_source_report(monkeypatch,tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science.json"))
+    draft=story("A surprising natural event has a clear explanation.","The evidence explains why the event really happens.")
+    studio=SimpleNamespace(llm=Mock(),draft=Mock(return_value=(draft,None,None)))
+    evidence=Evidence("test",({"id":"s","url":"https://example.test","title":"Source","excerpt":"A source passage supports the main explanation.","tier":"research_abstract"},),"model_screened_reference")
+    result=good()
+    result["scores"]={k:9 for k in DIMENSIONS}
+    studio.llm.complete_json.return_value=result
+    with patch("science_sources.screen_narration") as legacy,patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"),patch("media_first.prepare_verified_palette") as search:
+        out=draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence,script_only=True,audience_first=True)
+    assert out[1] is draft
+    studio.llm.complete_json.assert_called_once()
+    legacy.assert_not_called()
+    search.assert_not_called()
+    assert json.loads((tmp_path/"science.json").read_text())["state"]=="audience_editorial_review"

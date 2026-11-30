@@ -81,7 +81,8 @@ jobs:
                   passed = (code == 0 and report["status"] == "script_review_passed"
                             and report["mp4"] is None and report["publication_ready"] is False
                             and quality["state"] == "passed" and len(selected["scores"]) == 7
-                            and all(v == 10 for v in selected["scores"].values())
+                            and selected["minimum_each"] == 8
+                            and all(v >= 8 for v in selected["scores"].values())
                             and all(selected[k] is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")))
               except (OSError, ValueError, TypeError, KeyError, StopIteration):
                   passed = False

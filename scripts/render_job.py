@@ -179,7 +179,7 @@ def main(*, script_only=False):
                 from simple_story import draft_story
                 palette, screenplay, pick, writer, evidence = draft_theme_story(
                     studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
-                    draft_writer=draft_story)
+                    draft_writer=draft_story, audience_first=True)
                 if script_only:
                     result.update(status='script_review_passed', mp4=None, publication_ready=False,
                                   stage='editorial_preflight', narration=[str(x.narration) for x in screenplay.scenes])

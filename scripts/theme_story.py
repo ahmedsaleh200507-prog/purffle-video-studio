@@ -52,7 +52,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -62,7 +62,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     from media_first import prepare_verified_palette, validate_narration_timing
     from hybrid_visual import use_hybrid
     from short_recovery import save_reviewed_script
-    from editorial_quality import assess, MIN_SCORE
+    from editorial_quality import assess, MIN_SCORE, AUDIENCE_MIN_SCORE
     from batch import write_json
     from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
@@ -97,12 +97,23 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             audit_storyboard(topic, screenplay, settings.language)
             if estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
-            with model_role("fact_reviewer",exclude=set(writer_role["accepted"])) as fact_role:
-                screen_narration(screenplay, evidence, studio.llm, path=report)
-            # Quality is mandatory even if a factual script already passed.
-            # Prefer another model where the router exposes writer identity.
+            fact_role = {"accepted":[]}
+            if not audience_first:
+                with model_role("fact_reviewer",exclude=set(writer_role["accepted"])) as fact_role:
+                    screen_narration(screenplay, evidence, studio.llm, path=report)
+            # Audience-first production combines material factual accuracy and
+            # editorial quality in one independent review, not per-scene quote copying.
             with model_role("creative_reviewer",exclude=set(writer_role["accepted"])) as editor_role:
-                quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
+                if audience_first:
+                    if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
+                        raise RuntimeError("science_sources_unavailable: no source text for review")
+                    quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
+                    from science_sources import _report
+                    _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
+                            error="" if quality["state"] == "passed" else str(quality.get("revision") or quality.get("error_type") or "review rejected"),
+                            checks=[])
+                else:
+                    quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
             quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])),
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
@@ -114,9 +125,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             if quality["state"]=="unavailable":
                 raise RuntimeError("editorial_quality_unavailable: no valid quality assessment")
             if quality["state"]!="passed":
-                weak=", ".join(f"{k}={v}/10" for k,v in quality["scores"].items() if v<MIN_SCORE)
+                minimum = AUDIENCE_MIN_SCORE if audience_first else MIN_SCORE
+                weak=", ".join(f"{k}={v}/10" for k,v in quality["scores"].items() if v<minimum)
                 raise RuntimeError("editorial_quality_rejected: "+weak+"; "+quality["revision"])
-            print("[EDITORIAL QUALITY] Script scored 10/10 on every editorial dimension before footage search",flush=True)
+            print("[EDITORIAL QUALITY] Audience-first material-fact and story review passed" if audience_first else "[EDITORIAL QUALITY] Script scored 10/10 on every editorial dimension before footage search",flush=True)
             break
         except (RuntimeError, ValueError, TypeError) as exc:
             if not quality_attempts or quality_attempts[-1]["attempt"] != attempt + 1:

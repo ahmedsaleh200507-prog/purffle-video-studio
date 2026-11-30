@@ -17,7 +17,7 @@ SYSTEM = (
     "Keep it concise, no filler, greeting, engagement request, invented case, exaggeration or false certainty. "
     "Use the strongest supported mechanism; preserve uncertainty and research limitations. "
     "A rhetorical question or analogy must not introduce an unsupported factual claim. "
-    "Every spoken block must include at least one directly supported fact. "
+    "Keep the central explanation faithful to the sources. A short rhetorical setup or figurative comparison may stand on its own. Do not force a technical fact into every spoken block. "
     "Do not invent facts, numbers or sources. Use the requested language. "
     "The footage department works later; give it only a real, visible English subject and simple search query. "
     "Do not describe footage aloud. Return JSON only."
