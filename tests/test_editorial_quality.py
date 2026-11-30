@@ -242,3 +242,11 @@ def test_audience_central_claim_must_have_actual_passage(monkeypatch):
     review=assess(llm,"Why?","en",draft,evidence,audience_first=True)
     assert review["state"]=="revision_required"
     assert not review["no_unsupported_or_misleading_claims"]
+
+
+def test_125_real_but_irrelevant_quote_cannot_support_mechanism():
+    from editorial_quality import validate_claim_anchors
+    line="Hummingbirds can adjust their wings to fly backwards."
+    quote="It uses its bill to drink nectar from flowers with long corollas."
+    anchors=[{"scene":1,"claim":line,"quote":quote,"source_id":"s","role":"mechanism"}]
+    assert not validate_claim_anchors(anchors,[line],[{"id":"s","excerpt":quote}],topic="Why do hummingbirds fly backwards?")

@@ -197,11 +197,14 @@ def animal_metadata_conflict(topic, metadata):
     if len(animals) != 1:
         return False
     animal = next(iter(animals))
-    if animal not in {"zebra","dolphin"}:
+    if animal not in {"zebra","dolphin","hummingbird","chameleon","crow"}:
         return False
     tags = words(metadata)
-    alternatives = ({"horse","sheep","goat","elk","deer","cow","cattle"} if animal=="zebra"
-                    else {"whale","shark"})
+    alternatives = {"zebra":{"horse","sheep","goat","elk","deer","cow","cattle"},
+                    "dolphin":{"whale","shark"},
+                    "hummingbird":{"waterfall","drone","snowball","blossom","bloom","flower","tree","forest"},
+                    "chameleon":{"snake","iguana","gecko","frog","robot"},
+                    "crow":{"jackdaw","raven","magpie"}}[animal]
     acceptable = {animal} | ({"porpoise"} if animal=="dolphin" else set())
     return bool(tags & alternatives) and not bool(tags & acceptable)
 

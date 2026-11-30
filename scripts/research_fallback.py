@@ -11,6 +11,10 @@ def research_queries(topic, language="en"):
               if w not in STOP and w not in {"warum","wie","was","sind","die","der","das","wir","uns"}]
     from question_grounding import research_family
     family = research_family(topic)
+    if family == "hummingbird_backward":
+        return ("hummingbird backward flight kinematics","hummingbird backward flight aerodynamics","hummingbird flight wing stroke")
+    if family == "chameleon_color":
+        return ("chameleon photonic crystals colour change","panther chameleon guanine nanocrystals","chameleon skin iridophores")
     if family == "autumn_leaf_color":
         return (("Autumn leaf color","autumn leaf pigments chlorophyll","leaf senescence carotenoids anthocyanins")
                 if language=="en" else ("Laubfärbung","Herbstfärbung","Chlorophyllabbau Herbst Blätter"))
@@ -60,6 +64,10 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
     elif family == "mantis_light":
         queries = ('EXT_ID:31304967 AND SRC:MED OR EXT_ID:16169943 AND SRC:MED OR EXT_ID:15103366 AND SRC:MED',
                    'TITLE_ABS:"mantis shrimp" AND TITLE_ABS:cavitation')
+    elif family == "hummingbird_backward":
+        queries = ('EXT_ID:23014570 AND SRC:MED','TITLE_ABS:hummingbird AND TITLE_ABS:"backward flight"')
+    elif family == "chameleon_color":
+        queries = ('EXT_ID:25757068 AND SRC:MED','TITLE_ABS:chameleon AND (TITLE_ABS:iridophores OR TITLE_ABS:"photonic crystals")')
     elif family == "autumn_leaf_color":
         queries = ('TITLE_ABS:"leaf senescence" AND TITLE_ABS:chlorophyll AND (TITLE_ABS:carotenoids OR TITLE_ABS:anthocyanins)',
                    'TITLE_ABS:"autumn" AND TITLE_ABS:chlorophyll AND TITLE_ABS:leaves')

@@ -31,7 +31,7 @@ WRITER_BRIEF = (
     "The visuals are chosen later; do not describe stock clips aloud."
 )
 
-def validate_claim_anchors(anchors,texts,sources):
+def validate_claim_anchors(anchors,texts,sources,*,topic=""):
     """Check that the model's central claim and evidence quote both exist.
     This checks provenance, not whether the quote logically proves the claim.
     """
@@ -39,6 +39,8 @@ def validate_claim_anchors(anchors,texts,sources):
     by_id={str(s.get("id","")):normalize(s.get("excerpt","")) for s in sources}
     if not isinstance(anchors,list) or not 1<=len(anchors)<=4:
         return []
+    from question_grounding import research_family, answer_signal
+    family=research_family(topic)
     valid=[]
     for row in anchors:
         if not isinstance(row,dict):
@@ -51,6 +53,8 @@ def validate_claim_anchors(anchors,texts,sources):
         if (type(scene) is not int or not 1<=scene<=len(texts) or len(claim)<12 or
                 claim not in normalize(texts[scene-1]) or len(quote)<20 or
                 not source_id or quote not in by_id.get(source_id,"") or role not in {"mechanism","surprise"}):
+            return []
+        if role=="mechanism" and family in {"hummingbird_backward","chameleon_color"} and not answer_signal(topic,quote):
             return []
         valid.append({**row,"supported":True,"scope":"model-selected central claim and exact reference quotation; not full-scene verification"})
     return valid if any(row["role"]=="mechanism" for row in valid) else []
@@ -127,7 +131,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                 or any(type(result[k]) is not bool for k in flags)
                 or not isinstance(result["revision"],str)):
             raise ValueError("invalid editorial result")
-        anchors=validate_claim_anchors(result.get("anchors"),texts,evidence.sources) if anchored else []
+        anchors=validate_claim_anchors(result.get("anchors"),texts,evidence.sources,topic=topic) if anchored else []
         if anchored and result["no_unsupported_or_misleading_claims"] and not anchors:
             result["no_unsupported_or_misleading_claims"]=False
             result["revision"]=(result["revision"]+" Central mechanism evidence missing or quotation not found in the retrieved reference. Keep only the explanation directly supported by the source.").strip()

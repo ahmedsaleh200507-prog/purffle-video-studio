@@ -121,6 +121,7 @@ class TopicCandidateCatalog:
         self.searched=set()
         self.entries={}
         self.query_results={}
+        self.excluded=set()
         self.searches=0
         self.reused=0
 
@@ -139,7 +140,7 @@ class TopicCandidateCatalog:
             for source in sources:
                 rows=[item for (obj,src,key),item in self.entries.items()
                       if obj==subject and src==source and key not in offered
-                      and eligible(item)]
+                      and key not in self.excluded and eligible(item)]
                 rows.sort(key=lambda i:(not (i.height>i.width>0),
                                         -min(i.width or 0,i.height or 0),i.rank))
                 for start in range(0,len(rows),4):

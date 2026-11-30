@@ -629,6 +629,11 @@ class StrictVisuals:
                 except Exception as exc:
                     self._rejected_candidates.add(rejection_key)
                     reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
+                    if catalog is not None and any(marker in reason for marker in (
+                            "offtopic_bioluminescence:", "offtopic_lava_ocean:",
+                            "explicit_wrong_animal_metadata:", "explicit_synthetic_footage_metadata",
+                            "graphic_or_predation_footage_not_for_general_education")):
+                        catalog.excluded.add(item.key)
                     scene["rejections"].append({"source": source, "id": item.id, "reason": reason,
                                                 "stage": "metadata_preflight"})
                     print(f"[REJECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} preflight={reason}", flush=True)

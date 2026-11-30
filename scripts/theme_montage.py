@@ -173,7 +173,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     pending = iter(interval_requests(candidates,normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
 
-    def collect(target, *, final=False):
+    def collect(target, *, final=False, allow_partial=False):
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         while len(items) < 12 and time.monotonic() < deadline:
@@ -246,7 +246,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                      "estimated_narration_seconds":round(desired,3),
                      "verified_total_seconds":round(sum(capacities),3),
                      "opening_review":opening,"attempts":attempts})
-        if not ready:
+        if not ready and not (allow_partial and items):
             raise RuntimeError(visuals.report["error"])
         print(f"[THEME MONTAGE] {len(items)} verified clips, {sum(capacities):.1f}s of independent picture coverage",flush=True)
 
@@ -322,7 +322,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         pending=iter(interval_requests(candidates,normal))
         deadline=time.monotonic()+max(30,min(780,float(budget_seconds)+120))
         with use_theme(),use_hybrid():
-            collect(desired,final=True)
+            collect(desired,final=True,allow_partial=True)
 
     palette.extend = extend
     palette.finalize = finalize
@@ -365,10 +365,12 @@ def use_independent_montage(palette, media_map=None):
             begin=palette.start
             palette.start=None
             begin(total)
-        if sum(palette.capacities) + 1e-6 < total and palette.extend is not None:
+        if (len(palette.items)<2 or sum(palette.capacities) + 1e-6 < total) and palette.extend is not None:
             # The pinned renderer calls split_shots after voice synthesis and
             # before consuming media_map. Extend in place, not via a second TTS.
             palette.extend(total)
+        if len(palette.items)<2:
+            raise RuntimeError("theme_montage_insufficient_unique_clips")
         if palette.finalize is not None:
             palette.finalize(total)
         if os.getenv("PURFFLE_VLM_REUSE")=="1":

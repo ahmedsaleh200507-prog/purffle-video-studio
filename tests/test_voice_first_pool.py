@@ -89,3 +89,42 @@ def test_caption_engine_reused_only_when_enabled(monkeypatch):
     assert loader.call_count==2
     review.release_engines()
     assert not review._ENGINES
+
+
+def test_measured_voice_pool_recovery_runs_after_initial_shortfall(monkeypatch,tmp_path):
+    @dataclass
+    class Shot:
+        index:int
+        start:float
+        end:float
+        @property
+        def duration(self): return self.end-self.start
+    pipeline=SimpleNamespace(SceneTiming=Shot,split_shots=Mock())
+    monkeypatch.setitem(sys.modules,"purffle_shorts",SimpleNamespace(pipeline=pipeline))
+    monkeypatch.setenv("FOOTAGE_REPORT",str(tmp_path/"absent.json"))
+    monkeypatch.setenv("PURFFLE_VLM_REUSE","0")
+    from theme_montage import ThemePalette
+    palette=ThemePalette("test",[],[],set(),[],[],20)
+    def start(total):
+        palette.items.extend([object(),object()])
+        palette.capacities.extend([10,9.67])
+    def extend(total):
+        palette.items.append(object())
+        palette.capacities.append(4)
+    palette.start=Mock(side_effect=start)
+    palette.extend=Mock(side_effect=extend)
+    media=palette.media_map
+    with use_independent_montage(palette,media):
+        shots=pipeline.split_shots([Shot(0,0,20)],[],0)
+    palette.extend.assert_called_once_with(20)
+    assert len(shots)==len(media)==3 and shots[-1].end==20
+
+def test_new_wildlife_topics_search_the_named_animal():
+    from question_grounding import animal_subjects
+    from hybrid_subject_guard import animal_metadata_conflict
+    for animal in ("hummingbird","chameleon","axolotl"):
+        topic=f"Why do {animal}s do that?"
+        assert animal_subjects(topic)=={animal}
+        assert deterministic_stock_shots(topic)
+    assert animal_metadata_conflict("Why do hummingbirds fly backwards?","waterfall, trees, drone, flight")
+    assert not animal_metadata_conflict("Why do hummingbirds fly backwards?","hummingbird, flower, wings")

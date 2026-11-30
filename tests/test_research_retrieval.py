@@ -220,3 +220,18 @@ def test_autumn_source_must_explain_color_change_not_just_leaf_or_moth():
 def test_animal_research_not_metaphorical_balance_test_or_robot():
     assert not reference_relevant("Why do flamingos stand on one leg?","Relationship between physical development and coordinative abilities in adolescent girls","The flamingo one leg test measured muscle balance.")
     assert not reference_relevant("Why do dolphins jump?","Quantifying the leaping motion using a bionic robotic dolphin platform","Dolphin leaping and energy efficiency were modeled.")
+
+
+def test_125_answer_specific_research_and_ocean_routing():
+    from question_grounding import research_family,answer_signal
+    from fact_checked_topics import verified_documentary_kind
+    humming="Why do hummingbirds fly backwards?"
+    chameleon="How do chameleons really change color?"
+    assert research_family(humming)=="hummingbird_backward"
+    assert research_family(chameleon)=="chameleon_color"
+    assert not reference_relevant(humming,"Sword-billed hummingbird","It uses its bill to drink nectar from flowers and hawks for insects.")
+    assert not reference_relevant(chameleon,"Bioinspired Photodriven Camouflaged Soft Robot","Chameleon guanine lattice reflects different wavelengths.")
+    assert answer_signal(humming,"Hummingbirds adjust their wing kinematics during backward flight.")
+    assert answer_signal(chameleon,"Chameleons tune guanine crystal lattice spacing and change reflected wavelengths.")
+    assert verified_documentary_kind("Why Do Some Ocean Waves Glow Blue at Night?")=="ocean_glow_bioluminescence"
+    assert verified_documentary_kind("Why do ocean waves form?")=="ocean_waves"

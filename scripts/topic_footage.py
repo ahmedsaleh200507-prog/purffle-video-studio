@@ -59,7 +59,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin hummingbird chameleon axolotl
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat

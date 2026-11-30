@@ -737,7 +737,9 @@ def verified_documentary_kind(topic: str) -> str | None:
         and tokens & {"form", "formed", "create", "created", "cause", "causes",
                       "why", "how", "entstehen", "entsteht", "warum", "wie"}
         and not (tokens & {"tsunami", "tsunamis", "tidal", "tides",
-                           "rogue", "earthquake", "erdbeben", "swell"})):
+                           "rogue", "earthquake", "erdbeben", "swell",
+                           "glow", "glows", "glowing", "shine", "shines", "shining",
+                           "leuchtet", "leuchten", "bioluminescence", "biolumineszenz"})):
         return "ocean_waves"
     if (tokens & {"lava", "lavastrom"}
         and tokens & {"ocean", "sea", "seawater", "meer", "meerwasser"}

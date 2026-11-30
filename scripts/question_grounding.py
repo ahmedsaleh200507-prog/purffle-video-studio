@@ -5,10 +5,14 @@ from topic_footage import words
 _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
-_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko".split())
+_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl".split())
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()
+    if re.search(r"\b(?:hummingbirds?|kolibris?)\b",t) and re.search(r"backward|reverse|rückwärts|rueckwaerts",t):
+        return "hummingbird_backward"
+    if re.search(r"\b(?:chameleons?|chamäleons?)\b",t) and re.search(r"colou?r|farbe|färb",t):
+        return "chameleon_color"
     if re.search(r"\b(?:autumn|fall|herbst)\b",t) and re.search(r"\b(?:leaf|leaves|foliage|laub|blätter)\b",t):
         return "autumn_leaf_color"
     if re.search(r"\b(?:ants?|ameisen)\b", t) and re.search(r"fung\w*|pilz\w*|zombi\w*|ophiocordyceps", t):
@@ -30,6 +34,10 @@ def research_family(topic):
 def research_subject_matches(topic, text):
     family = research_family(topic)
     text = str(text).casefold()
+    if family == "hummingbird_backward":
+        return bool(re.search(r"hummingbird|trochilid|kolibri|calypte",text))
+    if family == "chameleon_color":
+        return bool(re.search(r"chameleon|chamäleon|furcifer",text))
     if family == "autumn_leaf_color":
         return bool(re.search(r"\b(?:leaf|leaves|foliage|laub|blätter|blatt)\b",text))
     if family == "fungal_ant":
@@ -86,10 +94,10 @@ def reference_relevant(topic, title, excerpt):
     # A clinical flamingo balance test or a robotic dolphin is not an
     # animal physiology paper, even if its abstract mentions the animal.
     family = research_family(topic)
-    if family in {"flamingo_balance","cat_eyeshine","dolphin_leap"}:
+    if family in {"flamingo_balance","cat_eyeshine","dolphin_leap","hummingbird_backward","chameleon_color"}:
         if not research_subject_matches(topic,title):
             return False
-        if re.search(r"\b(?:robotic|robot|bionic|adolescent girls|patients|clinical trial)\b",title,re.I) and not re.search(r"robot|bionic|clinical",topic,re.I):
+        if re.search(r"\b(?:robotic|robot|bionic|bioinspired|transistors?|adolescent girls|patients|clinical trial)\b",title,re.I) and not re.search(r"robot|bionic|clinical",topic,re.I):
             return False
     if not research_subject_matches(topic, title + ' ' + excerpt):
         return False
@@ -106,6 +114,10 @@ def has_answer_intent(topic):
 
 def answer_signal(topic, text):
     family = research_family(topic)
+    if family == "hummingbird_backward":
+        return int(bool(re.search(r"backward|reverse|rückwärts|rueckwaerts",text,re.I) and re.search(r"kinematic|wing|stroke|body angle|lift|aerodynamic|flügel|flügelbewegung|flugmechanik",text,re.I)))
+    if family == "chameleon_color":
+        return int(bool(re.search(r"guanine|iridophor|chromatophor|photonic|pigment|guaninkristall",text,re.I) and re.search(r"reflect|wavelength|spacing|lattice|rearrang|structural colo[u]?r|reflekt|wellenläng|abstand",text,re.I)))
     if family == "autumn_leaf_color":
         return int(bool(re.search(r"chlorophyll",text,re.I) and
                         re.search(r"carotenoid|anthocyan|pigment|farbstoff|karotinoid",text,re.I) and
