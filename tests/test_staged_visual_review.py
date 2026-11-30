@@ -71,3 +71,18 @@ def test_finalist_theme_budget_is_separate(monkeypatch):
     result=review.observe("finalist_theme",[1,2,3],["target","alternative"],scorer=lambda f,p:[[.4,.1]]*3)
     assert result["state"]=="observed" and result["matching_frames"]==3
     assert review._COUNTS["finalist_theme"]==1
+
+
+def test_zebra_predation_metadata_and_caption_are_not_safe_stock():
+    from staged_visual_review import graphic_wildlife_metadata,graphic_wildlife_caption
+    topic="Why do zebras have stripes?"
+    assert graphic_wildlife_metadata(topic,"lion, zebra, hunting, predator, prey, feast, kill, brutal")
+    assert not graphic_wildlife_metadata(topic,"zebra, wildlife, grass, stripes")
+    assert graphic_wildlife_caption(topic,"The main visible subject is a lion as it feeds on a zebra.")
+    assert not graphic_wildlife_caption(topic,"A zebra grazing with no blood or wounds.")
+    spec=SimpleNamespace(object="zebra",visual_search_query="zebra")
+    review={"models":{"qwen":{"state":"observed","caption":"The main visible subject is a lion as it feeds on a zebra."}}}
+    with patch("opening_impact._first_frames",return_value=[1,2,3]),patch("object_framing.review_visibility",return_value={"state":"uncertain"}),patch("event_theme_review.observe_theme",return_value={"state":"observed","matching_frames":3,"sampled_frames":3}),patch("visual_language_review.observe",return_value=review):
+        result=review_shortlisted(topic,spec,"clip",6,{"hybrid_subject_guard":{"state":"corroborated"}})
+    assert result["state"]=="rejected"
+    assert result["reason"]=="graphic_or_predation_caption"

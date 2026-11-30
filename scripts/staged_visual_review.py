@@ -1,5 +1,29 @@
 """Cheap checks on all candidates; slow local vision only on ranked finalists."""
 from pathlib import Path
+import re
+
+
+def graphic_wildlife_metadata(topic, text):
+    """General educational stock should not show animal carcasses or gore."""
+    from question_grounding import animal_subjects
+    if not animal_subjects(topic):
+        return False
+    text=str(text).casefold()
+    if re.search(r"\b(?:gore|bloody carcass|animal carcass|disembowel\w*|eviscerat\w*|bloody kill)\b",text):
+        return True
+    return bool(re.search(r"\b(?:kill|killing|carcass|brutal|bloody|blood|dead animal)\b",text) and
+                re.search(r"\b(?:predator|prey|hunting|carnivore|feast|feeding|lion|tiger|shark)\b",text))
+
+
+def graphic_wildlife_caption(topic,text):
+    from question_grounding import animal_subjects
+    text=str(text).casefold()
+    if not animal_subjects(topic):
+        return False
+    if re.search(r"\b(?:no|not|without)\b.{0,30}\b(?:blood|gore|carcass|dead|feeding)\b",text):
+        return False
+    return bool(re.search(r"\b(?:carcass|gore|bloodied|bloody flesh|exposed organs|dead animal|torn flesh)\b",text) or
+                re.search(r"\b(?:lion|tiger|leopard|predator|hyena|carnivore|shark)\b.{0,100}\b(?:feeds? on|feeding on|eats?|eating|devours?|devouring)\b.{0,100}\b(?:zebra|prey|animal|carcass|body|flesh|deer|antelope)\b",text))
 
 def reject_secondary(topic, match):
     from question_grounding import animal_subjects
@@ -41,6 +65,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
         positive_caption=positive if strong and not theme_conflict else None,
         shortlisted=True,force_qwen=opening or theme_conflict)
     match["visual_language_review"]=review
+    for model,row in review.get("models",{}).items():
+        if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
+            return {"state":"rejected","reason":"graphic_or_predation_caption",
+                    "model":model,"visibility":visibility}
     if profile:
         guard=apply_caption_votes(profile,guard,review)
         match["hybrid_subject_guard"]=guard

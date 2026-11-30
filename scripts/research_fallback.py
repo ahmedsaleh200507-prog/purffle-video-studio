@@ -11,6 +11,9 @@ def research_queries(topic, language="en"):
               if w not in STOP and w not in {"warum","wie","was","sind","die","der","das","wir","uns"}]
     from question_grounding import research_family
     family = research_family(topic)
+    if family == "autumn_leaf_color":
+        return (("Autumn leaf color","autumn leaf pigments chlorophyll","leaf senescence carotenoids anthocyanins")
+                if language=="en" else ("Laubfärbung","Herbstfärbung","Chlorophyllabbau Herbst Blätter"))
     if family == "fungal_ant":
         return ("Ophiocordyceps unilateralis", "fungal parasite ant behavior", "zombie ant fungus")
     if family == "mantis_light":
@@ -57,6 +60,9 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
     elif family == "mantis_light":
         queries = ('EXT_ID:31304967 AND SRC:MED OR EXT_ID:16169943 AND SRC:MED OR EXT_ID:15103366 AND SRC:MED',
                    'TITLE_ABS:"mantis shrimp" AND TITLE_ABS:cavitation')
+    elif family == "autumn_leaf_color":
+        queries = ('TITLE_ABS:"leaf senescence" AND TITLE_ABS:chlorophyll AND (TITLE_ABS:carotenoids OR TITLE_ABS:anthocyanins)',
+                   'TITLE_ABS:"autumn" AND TITLE_ABS:chlorophyll AND TITLE_ABS:leaves')
     elif family == "lunar_red":
         # Astronomy is outside the biomedical index's main scope.
         return []
@@ -143,6 +149,12 @@ def university_sources(client, topic, *, exclude_urls=()):
     primary = "https://science.nasa.gov/moon/eclipses/"
     if not result and research_family(topic) == "lunar_red" and primary not in exclude_urls:
         return _university_sources_once(client, topic, exclude_urls=(*exclude_urls, primary))
+    if research_family(topic) == "autumn_leaf_color":
+        primary_leaf = "https://harvardforest.fas.harvard.edu/education-opportunities/classic-outreach-resources/autumn-foliage-color/leaf-science/leaf-process/"
+        if primary_leaf not in exclude_urls:
+            alternate = _university_sources_once(client,topic,exclude_urls=(*exclude_urls,primary_leaf))
+            if alternate:
+                result += [dict(row,id="university-2" if result else "university-1") for row in alternate]
     if research_family(topic) == "dolphin_leap":
         primary_dolphin = "https://ocean.si.edu/ocean-life/marine-mammals/whales"
         if not result and primary_dolphin not in exclude_urls:
@@ -176,6 +188,15 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
     elif family == "giraffe_drinking":
         url = "https://pure.au.dk/portal/en/publications/hemodynamics-and-drinking-in-the-giraffe/"
         title = "Hemodynamics and Drinking in the Giraffe — Aarhus University"
+    elif family == "autumn_leaf_color":
+        candidates = (
+            ("https://harvardforest.fas.harvard.edu/education-opportunities/classic-outreach-resources/autumn-foliage-color/leaf-science/leaf-process/", "The Process of Leaf Color Change — Harvard Forest"),
+            ("https://hort.extension.wisc.edu/articles/leaf-color-change-autumn/", "Leaf Color Change in Autumn — Wisconsin Horticulture"),
+        )
+        selected = next(((u,t) for u,t in candidates if u not in exclude_urls),None)
+        if not selected:
+            return []
+        url,title=selected
     elif family == "dolphin_leap":
         candidates = (
             ("https://ocean.si.edu/ocean-life/marine-mammals/whales", "Whales and Dolphins — Smithsonian Ocean"),
@@ -232,6 +253,9 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
             relevant = [row for row in parser.rows if re.search(r"blood pressure|blood flow|hemodynamic|myogenic|carotid|jugular", row, re.I)]
             relevant.sort(key=lambda row: 0 if re.search(r"blood pressure|blood flow", row, re.I)
                           and re.search(r"lower|drinking", row, re.I) else 1)
+        elif family == "autumn_leaf_color":
+            relevant=[row for row in parser.rows if re.search(r"chlorophyll|carotenoid|anthocyanin",row,re.I)]
+            relevant.sort(key=lambda row: 0 if re.search(r"chlorophyll",row,re.I) and re.search(r"carotenoid|anthocyanin",row,re.I) else 1)
         elif family == "dolphin_leap":
             relevant = [row for row in parser.rows if re.search(r"porpois|leap|jump|breach", row, re.I)
                         and re.search(r"energ|efficien|drag|communicat|social|breath|travel|swim", row, re.I)]

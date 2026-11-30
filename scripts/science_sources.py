@@ -364,7 +364,8 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     if family:
         from research_fallback import university_sources
         primary = university_sources(client, topic, exclude_urls=excluded)
-        primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
+        if family != "autumn_leaf_color" or not primary:
+            primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
         if primary:
             return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
     queries = tuple(dict.fromkeys((
@@ -510,6 +511,13 @@ def discover_production_evidence(topic, language, llm, *, exclude_urls=(), searc
     plan = search_plan
     if str(language).startswith("de") and plan is None:
         plan = plan_research_search(llm,topic,language)
+    if exclude_urls and str(language).startswith("de") and plan and plan[0]!=topic:
+        try:
+            extra=discover_evidence(plan[0],"en",exclude_urls=exclude_urls,extra_queries=plan[1])
+            return Evidence(str(topic),extra.sources,extra.method),plan
+        except RuntimeError as first:
+            if not str(first).startswith("science_sources_unavailable:"):
+                raise
     try:
         evidence = discover_evidence(topic,language,exclude_urls=exclude_urls)
         return evidence, plan

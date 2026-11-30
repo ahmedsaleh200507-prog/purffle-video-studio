@@ -9,6 +9,8 @@ _ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile o
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()
+    if re.search(r"\b(?:autumn|fall|herbst)\b",t) and re.search(r"\b(?:leaf|leaves|foliage|laub|blätter)\b",t):
+        return "autumn_leaf_color"
     if re.search(r"\b(?:ants?|ameisen)\b", t) and re.search(r"fung\w*|pilz\w*|zombi\w*|ophiocordyceps", t):
         return "fungal_ant"
     if re.search(r"mantis shrimp|stomatopod\w*|fangschreckenkrebs\w*", t) and re.search(r"light|flash|cavitation|licht|blitz|kavitation", t):
@@ -28,6 +30,8 @@ def research_family(topic):
 def research_subject_matches(topic, text):
     family = research_family(topic)
     text = str(text).casefold()
+    if family == "autumn_leaf_color":
+        return bool(re.search(r"\b(?:leaf|leaves|foliage|laub|blätter|blatt)\b",text))
     if family == "fungal_ant":
         return bool(re.search(r"\b(?:ants?|ameisen)\b", text) and re.search(r"fung\w*|pilz\w*|ophiocordyceps", text))
     if family == "mantis_light":
@@ -79,6 +83,14 @@ def reference_relevant(topic, title, excerpt):
         return False
     if research_family(topic) == "cat_eyeshine" and re.search(r"road|roadway|traffic|pavement|studs?|straße|fahrbahn", title, re.I):
         return False
+    # A clinical flamingo balance test or a robotic dolphin is not an
+    # animal physiology paper, even if its abstract mentions the animal.
+    family = research_family(topic)
+    if family in {"flamingo_balance","cat_eyeshine","dolphin_leap"}:
+        if not research_subject_matches(topic,title):
+            return False
+        if re.search(r"\b(?:robotic|robot|bionic|adolescent girls|patients|clinical trial)\b",title,re.I) and not re.search(r"robot|bionic|clinical",topic,re.I):
+            return False
     if not research_subject_matches(topic, title + ' ' + excerpt):
         return False
     subjects = animal_subjects(topic)
@@ -94,6 +106,10 @@ def has_answer_intent(topic):
 
 def answer_signal(topic, text):
     family = research_family(topic)
+    if family == "autumn_leaf_color":
+        return int(bool(re.search(r"chlorophyll",text,re.I) and
+                        re.search(r"carotenoid|anthocyan|pigment|farbstoff|karotinoid",text,re.I) and
+                        re.search(r"autumn|fall|senescen|herbst|abbau|break\s*down|zerf[aä]ll",text,re.I)))
     if family == "fungal_ant":
         return int(bool(re.search(r"manipulat\w*|behavio[u]?r\w*|muscle\w*|mandibl\w*|climb\w*|biting|verhalten|muskel\w*", text, re.I)))
     if family == "mantis_light":

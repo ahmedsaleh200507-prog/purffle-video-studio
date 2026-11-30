@@ -603,6 +603,10 @@ class StrictVisuals:
                         score = 0.0  # injected test matchers have no metadata model
                     from scene_relevance import metadata_evidence
                     evidence = metadata_evidence(data, item.text, director_contract)
+                    if staged:
+                        from staged_visual_review import graphic_wildlife_metadata
+                        if graphic_wildlife_metadata(topic,item.text):
+                            raise ValueError("graphic_or_predation_footage_not_for_general_education")
                     if relaxed:
                         from hybrid_subject_guard import animal_metadata_conflict
                         if animal_metadata_conflict(topic, item.text):

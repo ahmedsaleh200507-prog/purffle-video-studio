@@ -110,6 +110,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         common = [dict(object=animal, visual_search_query=q, action="ambient")
                   for q in (animal, animal+" close up", animal+" wildlife", animal+" moving")]
         seeds = [row for row in seeds if row.get("object") == animal]
+        if animal=="dolphin":
+            # Specific real footage search terms before generic wildlife aliases.
+            common=[dict(object=animal,visual_search_query=q,action="ambient") for q in
+                    ("dolphin","dolphins swimming underwater","dolphin jumping","bottlenose dolphin","dolphin swimming","dolphins ocean")]+common[1:]
     else:
         common = _grounded_candidates(topic)
         if not common and not seeds:
@@ -234,8 +238,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         from theme_story import use_theme
         from hybrid_visual import use_hybrid
         now = time.monotonic()
-        deadline = min(max(deadline, now + 90), now + 150)
-        pending = chain(pending, ((row, need) for row in candidates for need in (6.5, 3.5)))
+        # Recovery must try new subject searches, not spend the extra time
+        # replaying the long initial queue. No eligibility rule is weakened.
+        deadline = now + 300
+        attempted={a["query"] for a in attempts}
+        fresh=[row for row in candidates if row["visual_search_query"] not in attempted]
+        old=[row for row in candidates if row["visual_search_query"] in attempted]
+        pending = chain(((row,need) for row in fresh for need in (6.5,3.5)),
+                        ((row,need) for row in old for need in (3.5,6.5)),pending)
         with use_theme(), use_hybrid():
             collect(total, final=True)
 

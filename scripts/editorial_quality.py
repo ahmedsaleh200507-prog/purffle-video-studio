@@ -73,6 +73,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "be supported by the actual reference excerpts, not your own background knowledge. If the references are about a different subject or do not explain the asked phenomenon, mark no_unsupported_or_misleading_claims false even if you already know the correct answer. Do not approve invented facts, materially misleading claims, or speculation "
             "stated as established fact. Preserve important uncertainty. A supported explanation is not proof that all other "
             "causes are false. Reject absolute exclusions, universal claims or superlatives when the source supports only a limited mechanism. "
+            "Require direct evidence for numeric multipliers such as doubles vision, energetic optima, zero energy expenditure, and excluding competing biological functions. A mechanism involving muscle force is not a measurement of metabolic energy. A robotic model alone cannot establish wild animal motivation. "
             "The no_unsupported_or_misleading_claims flag "
             "means no MATERIAL factual error, not exact wording or exhaustive citation. exact_question_answered means "
             "the main question is answered clearly, not that every technical detail is covered. "

@@ -201,3 +201,22 @@ def test_source_seed_only_for_exact_question_with_retrieved_support(topic,url,ex
     assert not seed_payload(topic + " in a different context","en",evidence)
     assert not seed_payload(topic,"de",evidence)
     assert not seed_payload(topic,"en",Evidence(topic,({"url":url,"excerpt":"Unrelated."},),"model_screened_reference"))
+
+
+def test_autumn_source_must_explain_color_change_not_just_leaf_or_moth():
+    topic="Warum färben sich Blätter im Herbst bunt?"
+    assert not reference_relevant(topic,"Fall webworm","A moth whose larvae eat leaves in fall.")
+    assert not reference_relevant(topic,"Leaf","Leaves are green due to chlorophyll.")
+    paragraph="In autumn, leaves lose chlorophyll. Carotenoid pigments become visible and red anthocyanin pigments may be newly produced in some leaves."
+    assert reference_relevant(topic,"The Process of Leaf Color Change",paragraph)
+    client=Mock()
+    client.get.return_value=Response(("<html><p>"+paragraph+"</p></html>").encode())
+    rows=university_sources(client,topic)
+    assert len(rows)==2
+    assert rows[0]["url"].startswith("https://harvardforest.fas.harvard.edu/")
+    assert rows[1]["url"].startswith("https://hort.extension.wisc.edu/")
+    assert rows[0]["excerpt"]==paragraph
+
+def test_animal_research_not_metaphorical_balance_test_or_robot():
+    assert not reference_relevant("Why do flamingos stand on one leg?","Relationship between physical development and coordinative abilities in adolescent girls","The flamingo one leg test measured muscle balance.")
+    assert not reference_relevant("Why do dolphins jump?","Quantifying the leaping motion using a bionic robotic dolphin platform","Dolphin leaping and energy efficiency were modeled.")
