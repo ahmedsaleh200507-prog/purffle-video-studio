@@ -71,7 +71,8 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     quality_path = Path(report).with_name('editorial-quality-report.json')
     quality_attempts = []
     refreshed = False
-    for attempt in range(3):
+    max_attempts = 5
+    for attempt in range(max_attempts):
         screenplay = None
         try:
             with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer") as writer_role:
@@ -88,6 +89,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                 quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
             quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])))
+            quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality_attempts.append(quality)
             write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
@@ -99,30 +101,43 @@ def draft_theme_story(studio, settings, topic, original_evidence):
             print("[EDITORIAL QUALITY] Script scored 10/10 on every editorial dimension before footage search",flush=True)
             break
         except (RuntimeError, ValueError, TypeError) as exc:
-            if attempt == 2 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
+            if not quality_attempts or quality_attempts[-1]["attempt"] != attempt + 1:
+                quality_attempts.append({"attempt": attempt + 1, "state": "pre_editorial_rejected",
+                    "reason": str(exc)[:400],
+                    "narration": [str(scene.narration) for scene in screenplay.scenes] if screenplay else []})
+                write_json(quality_path, {"state": "pre_editorial_rejected", "attempts": quality_attempts,
+                                         "selected_attempt": None})
+            if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
                 raise
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
                 previous = " ".join(str(scene.narration) for scene in screenplay.scenes)
-                feedback = ("EDITORIAL REVISION: " + str(exc)[:450] +
-                            "\nPrevious narration (revise the weak parts, preserve supported meaning): " + previous[:650])
+                feedback = ("EDITORIAL REVISION: " + str(exc)[:650] +
+                            "\nRewrite the opening around the strongest supported surprising fact; build a clear causal reveal and a specific payoff. " 
+                            "Do not follow any editor suggestion that adds an unsupported claim. Preserve scientific uncertainty. "
+                            "\nPrevious narration (rewrite weak parts, preserve supported meaning): " + previous[:950])
             else:
                 feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
-            if not refreshed and "unsupported narration scene" in str(exc) and evidence.method == "model_screened_reference":
+            if "topic mismatch" in str(exc):
+                feedback = ("ANSWER THE EXACT QUESTION: " + str(topic) + ". Name the actual subject and explain the asked mechanism and outcome in plain language using the available sources. "
+                            "A life-cycle summary or a different fact is not sufficient. Preserve uncertainty. " + feedback)
+            if not refreshed and "unsupported narration scene" in str(exc) and "topic mismatch" not in str(exc) and evidence.method == "model_screened_reference":
                 refreshed=True
                 import json
                 try:
                     checks=json.loads(Path(report).read_text(encoding="utf-8")).get("scene_checks",[])
                 except (OSError,ValueError,TypeError):
                     checks=[]
-                if not any(row.get("supported") is True for row in checks):
+                if checks and not any(row.get("supported") is True for row in checks):
                     try:
                         new=discover_evidence(topic,settings.language,exclude_urls=[s["url"] for s in evidence.sources])
                         evidence=new
                         feedback += " Use the refreshed reference passages, not the previous unsupported source."
                         print("[RESEARCH] Replaced wholly unsupported source bundle",flush=True)
-                    except RuntimeError as research_error:
-                        raise RuntimeError("science_sources_unavailable: no alternative relevant references after fully unsupported draft") from research_error
+                    except RuntimeError:
+                        # A failed search is not proof that the existing topic-relevant source is unusable.
+                        # Retry with a narrower supported explanation; the same science gate must still pass.
+                        feedback += " Alternative sources unavailable. Rewrite using ONLY claims directly supported by the existing reference passages."
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
     # Keep the approved speech exactly as written. Search broad topic-related
