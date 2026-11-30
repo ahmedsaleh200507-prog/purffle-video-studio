@@ -122,9 +122,15 @@ def university_sources(client, topic, *, exclude_urls=()):
     from question_grounding import research_family, reference_relevant
     from html.parser import HTMLParser
     import requests
-    if research_family(topic) != "mantis_light":
+    family = research_family(topic)
+    if family == "mantis_light":
+        url = "https://pateklab.biology.duke.edu/research/mechanics-of-ultrafast-movement/mechanics-of-movement-mantis-shrimp/"
+        title = "Mechanics of Movement: Mantis Shrimp — Duke University Patek Lab"
+    elif family == "fungal_ant":
+        url = "https://www.psu.edu/news/research/story/zombie-ant-brains-left-intact-fungal-parasite"
+        title = "Zombie ant brains left intact by fungal parasite — Penn State"
+    else:
         return []
-    url = "https://pateklab.biology.duke.edu/research/mechanics-of-ultrafast-movement/mechanics-of-movement-mantis-shrimp/"
     if url in exclude_urls:
         return []
     class Paragraphs(HTMLParser):
@@ -158,12 +164,16 @@ def university_sources(client, topic, *, exclude_urls=()):
                 chunks.append(chunk)
         parser=Paragraphs()
         parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
-        relevant=[row for row in parser.rows if re.search(r"cavitation|vapor bubble|vapour bubble|mantis shrimp.*strike",row,re.I)]
-        # Keep the paragraph that actually explains the light; a generic
-        # cavitation abstract alone cannot substantiate the light claim.
-        relevant.sort(key=lambda row: 0 if re.search(r"\blight\b",row,re.I) and "bubble" in row.lower() else 1)
+        if family == "mantis_light":
+            relevant=[row for row in parser.rows if re.search(r"cavitation|vapor bubble|vapour bubble|mantis shrimp.*strike",row,re.I)]
+            relevant.sort(key=lambda row: 0 if re.search(r"\blight\b",row,re.I) and "bubble" in row.lower() else 1)
+        else:
+            relevant=[row for row in parser.rows if re.search(r"fung\w*|ophiocordyceps",row,re.I)
+                      and re.search(r"muscl\w*|brain|bit\w*|behavio\w*|climb\w*|spore\w*|unknown|hypothesi\w*",row,re.I)]
+            relevant.sort(key=lambda row: (
+                0 if re.search(r"muscl\w*",row,re.I) and "brain" in row.lower() else
+                1 if re.search(r"bit\w*|climb\w*|hypothesi\w*|unknown",row,re.I) else 2))
         excerpt=" ".join(relevant)[:3100]
-        title="Mechanics of Movement: Mantis Shrimp — Duke University Patek Lab"
         if len(excerpt)<100 or not reference_relevant(topic,title,excerpt):
             return []
         return [{"id":"university-1","title":title,"url":url,"tier":"university_research",
