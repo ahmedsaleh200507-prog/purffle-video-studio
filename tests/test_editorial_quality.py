@@ -145,3 +145,32 @@ def test_worse_revision_returns_to_best_science_screened_draft(monkeypatch, tmp_
         draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence)
     assert "Strong original opening." in feedbacks[2]
     assert "Worse generic opening." not in feedbacks[2]
+
+
+def test_targeted_revision_preserves_other_scenes_and_visual_plan():
+    from editorial_quality import revise_scenes
+    original = story("Original weak opening.", "Strong factual explanation.", "Strong final payoff.")
+    original.scenes[0].visual_search_query = "real moon footage"
+    llm = Mock()
+    llm.complete_json.return_value = {"edits":[{"scene":1,"narration":"A specific surprising opening."}]}
+    updated, pick, writer = revise_scenes(llm, "test", "en", Evidence("test", (), "model_screened_reference"), (original, "pick", "writer"), "Improve the opening.")
+    assert original.scenes[0].narration == "Original weak opening."
+    assert updated.scenes[0].narration == "A specific surprising opening."
+    assert updated.scenes[0].visual_search_query == "real moon footage"
+    assert [x.narration for x in updated.scenes[1:]] == [x.narration for x in original.scenes[1:]]
+    assert pick == "pick" and writer == "targeted_editorial_revision"
+
+@pytest.mark.parametrize("edits", [
+    [],
+    [{"scene":0,"narration":"wrong index"}],
+    [{"scene":1,"narration":"new opening"},{"scene":1,"narration":"duplicate"}],
+    [{"scene":1,"narration":"Original weak opening."}],
+])
+def test_targeted_revision_rejects_bad_edits(edits):
+    from editorial_quality import revise_scenes
+    llm = Mock()
+    llm.complete_json.return_value = {"edits":edits}
+    original = story("Original weak opening.", "Strong factual explanation.")
+    with pytest.raises(ValueError):
+        revise_scenes(llm, "test", "en", Evidence("test", (), "model_screened_reference"), (original,None,None), "Improve.")
+    assert original.scenes[0].narration == "Original weak opening."
