@@ -26,7 +26,8 @@ def test_caption_conflicts(profile,text,state):
 def test_profiles_are_narrow_and_bilingual():
     assert profile_for("Warum starren Katzen ins Leere?")==CAT
     assert profile_for("Why Do We Forget Our Dreams?")==SLEEP
-    assert profile_for("How do lions hunt?") is None
+    assert profile_for("How do lions hunt?")["generic_animal"]
+    assert caption_state(profile_for("How do lions hunt?"),"A zebra in grass.")=="contradicted"
     assert all("cat" in p["visual_search_query"] for p in seed_plans("Why Do Cats Stare at Nothing?"))
     assert any("domestic cat" in p["visual_search_query"] for p in seed_plans("Why Do Cats Stare at Nothing?"))
 

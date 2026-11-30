@@ -164,7 +164,7 @@ def test_montage_uses_whole_topic_and_recovers_after_failed_opening(monkeypatch,
     v=Visuals()
     with patch("media_first._grounded_candidates",return_value=[]),patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
         result=prepare_theme_pool(topic,SimpleNamespace(language="en"),Mock(),script,visuals=v)
-    assert calls[0][0]==calls[1][0]==0 and not calls[0][2] and calls[1][2]
+    assert calls[0][0]==calls[1][0]==0 and calls[0][2] and calls[1][2]
     assert len(result.items)>=2 and all("flamingo" in c[1] for c in calls)
     assert sum(result.capacities)>=result.target_seconds
     assert [s.narration for s in script.scenes]==original

@@ -83,22 +83,26 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     from topic_footage import deterministic_stock_shots, related_to_topic
     from studio_runtime import StrictVisuals, _scene_data
     from hybrid_visual import synthetic_metadata
-    from question_grounding import research_family
+    from question_grounding import research_family, animal_subjects
     from opening_impact import prioritize_opening
     visuals = visuals if visuals is not None else StrictVisuals(settings)
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
-    common = _grounded_candidates(topic)
-    if not common and not seeds:
-        common = _grounded_candidates(topic, llm)
-    specific_opening = family in {"cat_eyeshine", "flamingo_balance"}
-    exact = seeds[:3] if family == "cat_eyeshine" else seeds[:1] if family == "flamingo_balance" else []
-    if family == "cat_eyeshine":
-        common = seeds + [
-            dict(object="cat", visual_search_query=q, action="ambient")
-            for q in ("cat close up night", "cat face close up", "cat walking")]
-    elif family == "flamingo_balance":
-        common = seeds
+    animals = animal_subjects(topic)
+    if len(animals) == 1 and family not in {"mantis_light"}:
+        # One named animal is the whole visual theme. Search it directly;
+        # don't spend provider quota on anatomy, invisible processes, or
+        # scenery merely mentioned in the spoken explanation.
+        animal = next(iter(animals))
+        common = [dict(object=animal, visual_search_query=q, action="ambient")
+                  for q in (animal, animal+" close up", animal+" wildlife", animal+" moving")]
+        seeds = [row for row in seeds if row.get("object") == animal]
+    else:
+        common = _grounded_candidates(topic)
+        if not common and not seeds:
+            common = _grounded_candidates(topic, llm)
+    # A special posture or behaviour is desirable, not a prerequisite for
+    # an opening. The real, recognizable main subject is sufficient.
     seen = set()
     candidates = []
     for row in list(seeds) + list(common):
@@ -119,13 +123,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
-    # Prefer the actual phenomenon for the hook, but if no such licensed
-    # video can be verified, use a verified real subject shot instead.
-    opening_queries = {row["visual_search_query"] for row in exact}
-    queue = [(row, normal_need, False) for row in candidates if row["visual_search_query"] in opening_queries]
-    queue += [(row, normal_need, specific_opening) for row in candidates]
-    queue += [(row, normal_need, specific_opening) for row in candidates]
-    queue += [(row, 5.0, specific_opening) for row in candidates]
+    # One short, bounded search per theme query before a second pass.
+    # Short clips get a chance BEFORE repeating longer searches.
+    queue = [(row, normal_need, True) for row in candidates]
+    queue += [(row, 5.0, True) for row in candidates]
+    queue += [(row, normal_need, True) for row in candidates]
     for plan, need, fallback in queue[:28]:
         if time.monotonic() >= deadline or len(items) >= 8:
             break
@@ -154,8 +156,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         if not math.isfinite(cap) or cap <= 0:
             raise RuntimeError("theme_montage_invalid_verified_interval")
         if idx == 0:
-            selected[0]["opening_phenomenon_preferred"] = bool(specific_opening and not fallback)
-            selected[0]["opening_subject_fallback"] = bool(specific_opening and fallback)
+            selected[0]["opening_policy"] = "recognizable_theme_subject"
         selected[0]["verified_seconds"] = round(cap, 3)
         selected[0]["visual_mode"] = "theme_montage"
         selected[0]["illustrative_not_exact_event"] = True
