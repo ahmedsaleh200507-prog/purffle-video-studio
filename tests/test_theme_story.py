@@ -60,3 +60,43 @@ def test_script_only_uses_same_quality_gates_but_never_searches_or_renders(monke
     editor.assert_called_once()
     save.assert_called_once()
     search.assert_not_called()
+
+
+def test_simple_production_writer_does_not_call_legacy_draft(monkeypatch,tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science.json"))
+    screenplay=SimpleNamespace(scenes=[SimpleNamespace(narration="A natural event has a surprising explanation."),
+                                       SimpleNamespace(narration="The complete answer explains the mechanism in plain words.")])
+    studio=SimpleNamespace(llm=Mock(),draft=Mock(side_effect=AssertionError("legacy draft must never be called")))
+    evidence=Evidence("test",(),"model_screened_reference")
+    direct=Mock(return_value=(screenplay,None,"simple_source_story"))
+    with patch("editorial_quality.assess",return_value={"state":"passed"}),patch("science_sources.screen_narration") as science,patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"):
+        result=draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence,script_only=True,draft_writer=direct)
+    direct.assert_called_once_with(studio,"test","en",evidence,"")
+    science.assert_called_once()
+    studio.draft.assert_not_called()
+    assert result[1] is screenplay
+
+def test_simple_writer_one_call_uses_source_and_preserves_narration():
+    import json
+    from simple_story import story_payload
+    topic="Why does the Moon turn blood red during an eclipse?"
+    evidence=Evidence(topic,({"id":"nasa","url":"https://example.test/source","excerpt":"During a lunar eclipse, sunlight passing through the atmosphere can make the Moon look red."},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"title":"A red Moon","scenes":[
+        {"narration":"The Moon can glow red during an eclipse.","object":"unrelated bird","query":"bird on tree"},
+        {"narration":"Sunlight passing through the atmosphere can make it look red.","object":"moon","query":"moon"}]}
+    payload=story_payload(llm,topic,"en",evidence)
+    llm.complete_json.assert_called_once()
+    system,prompt,schema=llm.complete_json.call_args.args
+    data=json.loads(prompt)
+    assert data["question"]==topic and data["references"][0]["excerpt"]==evidence.sources[0]["excerpt"]
+    assert "SEO" not in system and "image_prompt" not in schema["properties"]
+    assert [row["narration"] for row in payload["scenes"]]==[row["narration"] for row in llm.complete_json.return_value["scenes"]]
+    assert all(row["object"]=="moon" for row in payload["scenes"])
+
+def test_simple_writer_fails_without_source_before_call():
+    from simple_story import story_payload
+    llm=Mock()
+    with pytest.raises(RuntimeError,match="science_sources_unavailable"):
+        story_payload(llm,"test","en",Evidence("test",(),"model_screened_reference"))
+    llm.complete_json.assert_not_called()

@@ -176,8 +176,10 @@ def main(*, script_only=False):
             from theme_story import enabled as theme_enabled, draft_theme_story
             if theme_enabled():
                 stage = 'theme_script_first'
+                from simple_story import draft_story
                 palette, screenplay, pick, writer, evidence = draft_theme_story(
-                    studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only)
+                    studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
+                    draft_writer=draft_story)
                 if script_only:
                     result.update(status='script_review_passed', mp4=None, publication_ready=False,
                                   stage='editorial_preflight', narration=[str(x.narration) for x in screenplay.scenes])

@@ -23,6 +23,7 @@ on:
       - 'tests/test_visual_language_review.py'
       - 'scripts/hybrid_studio.py'
       - 'scripts/theme_story.py'
+      - 'scripts/simple_story.py'
       - 'scripts/editorial_quality.py'
       - 'tests/test_editorial_quality.py'
       - 'scripts/research_fallback.py'

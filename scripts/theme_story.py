@@ -52,7 +52,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -79,8 +79,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
         screenplay = None
         try:
             with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer") as writer_role:
-                from editorial_seed import seed_draft
-                candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
+                candidate = None
+                if draft_writer is None:
+                    from editorial_seed import seed_draft
+                    candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
                 if candidate is None and best_candidate is not None and attempt % 2 == 1:
                     from editorial_quality import revise_scenes
                     try:
@@ -88,20 +90,22 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                         candidate = None
                 if candidate is None:
-                    candidate = studio.draft(topic, style="facts")
+                    candidate = (draft_writer(studio, topic, settings.language, evidence, feedback)
+                                 if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
             validate_unsourced_quantities(screenplay, topic)
             audit_storyboard(topic, screenplay, settings.language)
             if estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
-            with model_role("fact_reviewer",exclude=set(writer_role["accepted"])):
+            with model_role("fact_reviewer",exclude=set(writer_role["accepted"])) as fact_role:
                 screen_narration(screenplay, evidence, studio.llm, path=report)
             # Quality is mandatory even if a factual script already passed.
             # Prefer another model where the router exposes writer identity.
             with model_role("creative_reviewer",exclude=set(writer_role["accepted"])) as editor_role:
                 quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
             quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
-                           editor_models=sorted(set(editor_role["accepted"])))
+                           editor_models=sorted(set(editor_role["accepted"])),
+                           fact_reviewer_models=sorted(set(fact_role["accepted"])))
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
             quality_attempts.append(quality)
@@ -116,9 +120,18 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             break
         except (RuntimeError, ValueError, TypeError) as exc:
             if not quality_attempts or quality_attempts[-1]["attempt"] != attempt + 1:
-                quality_attempts.append({"attempt": attempt + 1, "state": "pre_editorial_rejected",
+                failed = {"attempt": attempt + 1, "state": "pre_editorial_rejected",
                     "reason": str(exc)[:400],
-                    "narration": [str(scene.narration) for scene in screenplay.scenes] if screenplay else []})
+                    "narration": [str(scene.narration) for scene in screenplay.scenes] if screenplay else []}
+                if str(exc).startswith("science_claim_unverified:"):
+                    import json
+                    try:
+                        review = json.loads(Path(report).read_text(encoding="utf-8"))
+                        failed["science_checks"] = review.get("scene_checks", [])
+                        failed["science_error"] = review.get("error", "")
+                    except (OSError, ValueError, TypeError):
+                        pass
+                quality_attempts.append(failed)
                 write_json(quality_path, {"state": "pre_editorial_rejected", "attempts": quality_attempts,
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
