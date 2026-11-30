@@ -72,18 +72,29 @@ def draft_theme_story(studio, settings, topic, original_evidence):
     quality_attempts = []
     best_revision = None
     best_rank = None
+    best_candidate = None
     refreshed = False
     max_attempts = 5
     for attempt in range(max_attempts):
         screenplay = None
         try:
             with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer") as writer_role:
-                screenplay, pick, writer = studio.draft(topic, style="facts")
+                from editorial_seed import seed_draft
+                candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
+                if candidate is None and best_candidate is not None and attempt % 2 == 1:
+                    from editorial_quality import revise_scenes
+                    try:
+                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, best_candidate, best_revision)
+                    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+                        candidate = None
+                if candidate is None:
+                    candidate = studio.draft(topic, style="facts")
+                screenplay, pick, writer = candidate
             validate_unsourced_quantities(screenplay, topic)
             audit_storyboard(topic, screenplay, settings.language)
             if estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
-            with model_role("fact_reviewer"):
+            with model_role("fact_reviewer",exclude=set(writer_role["accepted"])):
                 screen_narration(screenplay, evidence, studio.llm, path=report)
             # Quality is mandatory even if a factual script already passed.
             # Prefer another model where the router exposes writer identity.
@@ -92,6 +103,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
             quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])))
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
+            quality["draft_origin"] = str(writer or "model")
             quality_attempts.append(quality)
             write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
@@ -121,6 +133,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                         min(values, default=0), sum(values))
                 if best_rank is None or rank > best_rank:
                     best_rank = rank
+                    best_candidate = (screenplay, pick, writer)
                     best_revision = ("EDITORIAL REVISION: Previous narration (preserve its supported meaning): " + previous[:1000] +
                                      "\nWeak dimensions: " + str(exc)[:550] +
                                      "\nChange only the weak portions. Preserve the strongest supported facts and wording. "
@@ -150,6 +163,7 @@ def draft_theme_story(studio, settings, topic, original_evidence):
                         evidence=new
                         best_revision = None
                         best_rank = None
+                        best_candidate = None
                         feedback = ("NEW REFERENCES: Discard previous unsupported claims. Answer the exact question " + str(topic)
                                     + " using the newly retrieved explanation. Open with a concrete surprising supported fact; explain the mechanism in natural speech and finish with a memorable payoff.")
                         print("[RESEARCH] Replaced wholly unsupported source bundle",flush=True)
