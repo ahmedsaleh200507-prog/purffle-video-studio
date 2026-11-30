@@ -15,6 +15,10 @@ def research_queries(topic, language="en"):
         return ("Ophiocordyceps unilateralis", "fungal parasite ant behavior", "zombie ant fungus")
     if family == "mantis_light":
         return ("mantis shrimp cavitation", "Stomatopoda", "cavitation sonoluminescence")
+    if family == "lunar_red":
+        return ("lunar eclipse Rayleigh scattering", "lunar eclipse atmospheric refraction", "lunar eclipse")
+    if family == "giraffe_drinking":
+        return ("giraffe drinking blood pressure", "giraffe hemodynamics", "giraffe circulation")
     variants = []
     if len(tokens) >= 3:
         variants.append(" ".join(tokens[:5]))
@@ -47,8 +51,13 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
     elif family == "mantis_light":
         queries = ('EXT_ID:31304967 AND SRC:MED OR EXT_ID:16169943 AND SRC:MED OR EXT_ID:15103366 AND SRC:MED',
                    'TITLE_ABS:"mantis shrimp" AND TITLE_ABS:cavitation')
+    elif family == "lunar_red":
+        # Astronomy is outside the biomedical index's main scope.
+        return []
+    elif family == "giraffe_drinking":
+        queries = ('EXT_ID:40260757 AND SRC:MED', 'TITLE_ABS:giraffe AND (TITLE_ABS:drinking OR TITLE_ABS:hemodynamics)')
     else:
-        tokens = [w for w in tokens if w not in {"turn","produce","happen","really","actually","cause","make","get","use","why","how"}]
+        tokens = [w for w in tokens if w not in {"turn","produce","happen","really","actually","cause","make","get","use","why","how","dont","don","they","when","down","does","during","bend"}]
         if len(tokens)<2:
             return []
         queries = (" AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:4]),
@@ -129,6 +138,18 @@ def university_sources(client, topic, *, exclude_urls=()):
     elif family == "fungal_ant":
         url = "https://www.psu.edu/news/research/story/zombie-ant-brains-left-intact-fungal-parasite"
         title = "Zombie ant brains left intact by fungal parasite — Penn State"
+    elif family == "lunar_red":
+        candidates = (
+            ("https://science.nasa.gov/moon/eclipses/", "Eclipses and the Moon — NASA Science"),
+            ("https://science.nasa.gov/solar-system/moon/what-you-need-to-know-about-the-march-2025-lunar-eclipse/", "Total Lunar Eclipse — NASA Science"),
+        )
+        selected = next(((u,t) for u,t in candidates if u not in exclude_urls), None)
+        if not selected:
+            return []
+        url, title = selected
+    elif family == "giraffe_drinking":
+        url = "https://pure.au.dk/portal/en/publications/hemodynamics-and-drinking-in-the-giraffe/"
+        title = "Hemodynamics and Drinking in the Giraffe — Aarhus University"
     else:
         return []
     if url in exclude_urls:
@@ -167,6 +188,15 @@ def university_sources(client, topic, *, exclude_urls=()):
         if family == "mantis_light":
             relevant=[row for row in parser.rows if re.search(r"cavitation|vapor bubble|vapour bubble|mantis shrimp.*strike",row,re.I)]
             relevant.sort(key=lambda row: 0 if re.search(r"\blight\b",row,re.I) and "bubble" in row.lower() else 1)
+        elif family == "lunar_red":
+            relevant = [row for row in parser.rows if re.search(r"atmospher|wavelength|scatter|sunrise|sunset", row, re.I)
+                        and re.search(r"moon|eclips|sunlight|light|sunset", row, re.I)]
+            relevant.sort(key=lambda row: 0 if re.search(r"moon|eclips", row, re.I)
+                          and re.search(r"red|orange|scatter", row, re.I) else 1)
+        elif family == "giraffe_drinking":
+            relevant = [row for row in parser.rows if re.search(r"blood pressure|blood flow|hemodynamic|myogenic|carotid|jugular", row, re.I)]
+            relevant.sort(key=lambda row: 0 if re.search(r"blood pressure|blood flow", row, re.I)
+                          and re.search(r"lower|drinking", row, re.I) else 1)
         else:
             relevant=[row for row in parser.rows if re.search(r"fung\w*|ophiocordyceps",row,re.I)
                       and re.search(r"muscl\w*|brain|bit\w*|behavio\w*|climb\w*|spore\w*|unknown|hypothesi\w*",row,re.I)]
@@ -176,7 +206,7 @@ def university_sources(client, topic, *, exclude_urls=()):
         excerpt=" ".join(relevant)[:3100]
         if len(excerpt)<100 or not reference_relevant(topic,title,excerpt):
             return []
-        return [{"id":"university-1","title":title,"url":url,"tier":"university_research",
+        return [{"id":"university-1","title":title,"url":url,"tier":"official_science" if family=="lunar_red" else "university_research",
                  "excerpt":excerpt,"license":"Source publication terms; use as reference only"}]
     except (requests.RequestException,OSError,ValueError,TypeError,AttributeError,RuntimeError):
         return []
