@@ -1608,6 +1608,10 @@ exact suitable footage cannot be verified; never weaken the scene to hide that f
         source_feedback = review_feedback()
         if source_feedback.startswith('EDITORIAL REVISION:') and theme_active():
             user += '\n\nImprove the previous source-screened narration using this editorial diagnosis; preserve correct facts, exact question and natural speech.\n' + source_feedback
+        elif theme_active() and source_feedback.startswith(("NEW REFERENCES:", "ANSWER THE EXACT QUESTION:")):
+            user += ("\n\nREBUILD THE STORY FROM THE ACTUAL QUESTION. Do not preserve tangential scenes merely because they were factually true. "
+                     "Use the supplied sources to explain the requested cause and effect, not duration, generic background, or unrelated trivia. "
+                     "Do not invent a mechanism if it is uncertain.\n" + source_feedback)
         elif source_feedback:
             user += (
                 "\n\nSOURCE-REVIEW REDRAFT (ONE bounded revision): The previous "
