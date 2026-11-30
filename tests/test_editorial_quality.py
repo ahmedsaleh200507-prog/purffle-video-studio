@@ -123,3 +123,25 @@ def test_five_nine_point_drafts_never_start_footage(monkeypatch, tmp_path):
     assert report["state"] == "revision_required"
     assert report["selected_attempt"] is None
     assert len(report["attempts"]) == 5
+
+
+def test_worse_revision_returns_to_best_science_screened_draft(monkeypatch, tmp_path):
+    from science_sources import review_feedback
+    monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science-report.json"))
+    drafts = [story("Strong original opening.", "Complete supported explanation."),
+              story("Worse generic opening.", "Complete supported explanation."),
+              story("Improved opening.", "Complete supported explanation.")]
+    feedbacks = []
+    def draft(*a, **k):
+        feedbacks.append(review_feedback())
+        return drafts[len(feedbacks)-1], None, None
+    studio = SimpleNamespace(llm=Mock(), draft=draft)
+    best = {**good(), "state":"revision_required", "scores":{k:9 for k in DIMENSIONS}, "revision":"Polish the opening."}
+    worse = {**good(), "state":"revision_required", "scores":{k:7 for k in DIMENSIONS}, "revision":"Rewrite the story."}
+    passed = {**good(), "state":"passed"}
+    evidence = Evidence("test", (), "model_screened_reference")
+    palette = SimpleNamespace(items=[SimpleNamespace(duration=30)]*2)
+    with patch("editorial_quality.assess",side_effect=[best,worse,passed]), patch("science_sources.screen_narration"), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette",return_value=palette):
+        draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence)
+    assert "Strong original opening." in feedbacks[2]
+    assert "Worse generic opening." not in feedbacks[2]
