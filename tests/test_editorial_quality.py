@@ -128,23 +128,32 @@ def test_five_nine_point_drafts_never_start_footage(monkeypatch, tmp_path):
 def test_worse_revision_returns_to_best_science_screened_draft(monkeypatch, tmp_path):
     from science_sources import review_feedback
     monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science-report.json"))
-    drafts = [story("Strong original opening.", "Complete supported explanation."),
-              story("Worse generic opening.", "Complete supported explanation."),
-              story("Improved opening.", "Complete supported explanation.")]
+    original = story("Strong original opening about an unexpected natural event.", "The complete supported explanation reveals its surprising cause.")
+    worse = story("Worse generic opening about an ordinary natural event.", "The complete supported explanation reveals its surprising cause.")
+    improved = story("Improved opening reveals an unexpected and interesting natural event.", "The complete supported explanation reveals its surprising cause.")
     feedbacks = []
     def draft(*a, **k):
         feedbacks.append(review_feedback())
-        return drafts[len(feedbacks)-1], None, None
+        return (original if len(feedbacks) == 1 else improved), None, None
+    def edit(llm, topic, language, evidence, candidate, feedback):
+        assert candidate[0] is original
+        assert "Strong original opening" in feedback
+        return worse, None, "targeted_editorial_revision"
     studio = SimpleNamespace(llm=Mock(), draft=draft)
-    best = {**good(), "state":"revision_required", "scores":{k:9 for k in DIMENSIONS}, "revision":"Polish the opening."}
-    worse = {**good(), "state":"revision_required", "scores":{k:7 for k in DIMENSIONS}, "revision":"Rewrite the story."}
+    best_score = {**good(), "state":"revision_required", "scores":{k:9 for k in DIMENSIONS}, "revision":"Polish the opening."}
+    worse_score = {**good(), "state":"revision_required", "scores":{k:7 for k in DIMENSIONS}, "revision":"Rewrite the story."}
     passed = {**good(), "state":"passed"}
     evidence = Evidence("test", (), "model_screened_reference")
     palette = SimpleNamespace(items=[SimpleNamespace(duration=30)]*2)
-    with patch("editorial_quality.assess",side_effect=[best,worse,passed]), patch("science_sources.screen_narration"), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette",return_value=palette):
-        draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence)
-    assert "Strong original opening." in feedbacks[2]
-    assert "Worse generic opening." not in feedbacks[2]
+    with patch("editorial_quality.assess",side_effect=[best_score,worse_score,passed]), patch("editorial_quality.revise_scenes",side_effect=edit) as revise, patch("science_sources.screen_narration"), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette",return_value=palette):
+        result = draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence)
+    revise.assert_called_once()
+    assert len(feedbacks) == 2
+    assert "Strong original opening" in feedbacks[1]
+    assert "Worse generic opening" not in feedbacks[1]
+    assert result[1] is improved
+    report = json.loads((tmp_path / "editorial-quality-report.json").read_text())
+    assert report["selected_attempt"] == 3
 
 
 def test_targeted_revision_preserves_other_scenes_and_visual_plan():
