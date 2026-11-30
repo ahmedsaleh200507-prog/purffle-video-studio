@@ -13,6 +13,10 @@ def research_family(topic):
         return "fungal_ant"
     if re.search(r"mantis shrimp|stomatopod\w*|fangschreckenkrebs\w*", t) and re.search(r"light|flash|cavitation|licht|blitz|kavitation", t):
         return "mantis_light"
+    if re.search(r"\b(?:moon|mond|blutmond)\b", t) and re.search(r"eclips|finsternis", t) and re.search(r"red|blood|rot|röt|blut", t):
+        return "lunar_red"
+    if re.search(r"\b(?:giraffes?|giraffen?)\b", t) and re.search(r"drink|trink|faint|ohnmacht|blood pressure|blutdruck|bend|beug", t):
+        return "giraffe_drinking"
     return None
 
 def research_subject_matches(topic, text):
@@ -22,6 +26,10 @@ def research_subject_matches(topic, text):
         return bool(re.search(r"\b(?:ants?|ameisen)\b", text) and re.search(r"fung\w*|pilz\w*|ophiocordyceps", text))
     if family == "mantis_light":
         return bool(re.search(r"mantis shrimp|stomatopod\w*|odontodactylus|fangschreckenkrebs\w*", text))
+    if family == "lunar_red":
+        return bool(re.search(r"\b(?:moon|mond|blutmond|lunar|mondfinsternis)\b", text) and re.search(r"eclips|finsternis", text))
+    if family == "giraffe_drinking":
+        return bool(re.search(r"\b(?:giraffes?|giraffen?)\b", text))
     return True
 
 _INTENT = (
@@ -55,6 +63,8 @@ def reference_relevant(topic, title, excerpt):
             return False
         if re.search(r"\b(?:was|were|is|are|ist|war|waren)\b.{0,80}" + _ENTERTAINMENT.pattern, lead, re.I):
             return False
+    if research_family(topic) == "lunar_red" and re.search(r"prophec|astrolog|apocalyp|prophezei|horoskop", title, re.I):
+        return False
     if not research_subject_matches(topic, title + ' ' + excerpt):
         return False
     subjects = animal_subjects(topic)
@@ -75,6 +85,16 @@ def answer_signal(topic, text):
     if family == "mantis_light":
         # The requested outcome is light, not merely an impact or a shell.
         return int(bool(re.search(r"cavitat\w*|kavitation|bubble\w*|blasen|sonoluminescen\w*", text, re.I) and re.search(r"\b(?:light|flash\w*|licht\w*|blitz\w*|sonoluminescen\w*)\b", text, re.I)))
+    if family == "lunar_red":
+        # Red colour, atmospheric filtering/scattering and light are all needed.
+        return int(bool(re.search(r"atmospher|atmosphär|lufthülle", text, re.I)
+                        and re.search(r"scatter|filter|wavelength|streu|wellenläng|refract|brech", text, re.I)
+                        and re.search(r"red|orange|rot|röt", text, re.I)
+                        and re.search(r"light|sunlight|licht|sonnenlicht", text, re.I)))
+    if family == "giraffe_drinking":
+        return int(bool(re.search(r"blood pressure|blood flow|blutdruck|blutfluss|perfusion|circulat|kreislauf", text, re.I)
+                        and re.search(r"lower|drink|head down|bend|trink|senk|beug", text, re.I)
+                        and re.search(r"resistan|arter|regulat|constrict|unchanged|heart rate|myogenic|gefäß|regulier|herzfrequenz|gleich", text, re.I)))
     return sum(bool(answer.search(text)) for request, answer in _INTENT if request.search(topic))
 
 def narration_relevant(topic, narration):
