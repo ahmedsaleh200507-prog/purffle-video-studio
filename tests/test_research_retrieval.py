@@ -30,8 +30,9 @@ def test_ant_retrieval_uses_real_article_id_not_conversational_tokens():
     client.get.return_value=Response({"resultList":{"result":[{"pmid":"29114054","title":"Fungal parasite networks in behaviorally manipulated ants","abstractText":abstract}]}})
     bundle=discover_evidence(ANT,session=client)
     assert bundle.sources[0]["url"]=="https://pubmed.ncbi.nlm.nih.gov/29114054/"
-    assert "EXT_ID:29114054" in client.get.call_args_list[0].kwargs["params"]["query"]
-    assert all("into" not in row.kwargs["params"]["query"] for row in client.get.call_args_list)
+    api_calls = [row for row in client.get.call_args_list if "params" in row.kwargs]
+    assert "EXT_ID:29114054" in api_calls[0].kwargs["params"]["query"]
+    assert all("into" not in row.kwargs["params"]["query"] for row in api_calls)
 
 def test_university_actual_paragraph_not_metadata():
     client=Mock()
@@ -61,3 +62,37 @@ def test_full_failure_refreshes_reference_before_redraft(monkeypatch,tmp_path):
         draft_theme_story(studio,SimpleNamespace(language="en"),ANT,old)
     research.assert_called_once_with(ANT,"en",exclude_urls=["https://old.example"])
     assert calls==["draft","https://old.example","draft","https://new.example"]
+
+
+def test_ant_university_reference_and_exclusion():
+    client = Mock()
+    paragraph = ("The fungus invades muscle fibers in carpenter ants but not the brain. "
+                 "Infected ants climb vegetation and bite into leaves before dying. "
+                 "How the parasite coordinates the behavior is not fully understood.")
+    client.get.return_value = Response(("<html><p>" + paragraph + "</p></html>").encode())
+    rows = university_sources(client, ANT)
+    assert rows[0]["url"].startswith("https://www.psu.edu/")
+    assert "not the brain" in rows[0]["excerpt"]
+    assert "not fully understood" in rows[0]["excerpt"]
+    assert university_sources(client, ANT, exclude_urls=[rows[0]["url"]]) == []
+
+def test_topic_mismatch_rewrites_without_discarding_sources(monkeypatch, tmp_path):
+    from theme_story import draft_theme_story
+    from science_sources import review_feedback
+    monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science.json"))
+    story = SimpleNamespace(scenes=[SimpleNamespace(narration="The fungus invades ant muscles."),
+                                   SimpleNamespace(narration="The full mechanism remains uncertain.")])
+    original = Evidence(ANT, ({"url": "https://original.example"},), "model_screened_reference")
+    feedbacks = []
+    def draft(*a, **k):
+        feedbacks.append(review_feedback())
+        return story, None, None
+    studio = SimpleNamespace(llm=Mock(), draft=draft)
+    palette = SimpleNamespace(items=[SimpleNamespace(duration=30)]*2)
+    with patch("science_sources.screen_narration", side_effect=[RuntimeError("science_claim_unverified: unsupported narration scene (topic mismatch)"), None]), patch("science_sources.discover_evidence") as research, patch("science_sources.rejected_claim_feedback", return_value=""), patch("editorial_quality.assess", return_value={"state":"passed"}), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"), patch("media_first.prepare_verified_palette", return_value=palette):
+        draft_theme_story(studio, SimpleNamespace(language="en"), ANT, original)
+    research.assert_not_called()
+    assert len(feedbacks) == 2 and "ANSWER THE EXACT QUESTION" in feedbacks[1]
+    report = json.loads((tmp_path / "editorial-quality-report.json").read_text())
+    assert report["attempts"][0]["state"] == "pre_editorial_rejected"
+    assert report["selected_attempt"] == 2
