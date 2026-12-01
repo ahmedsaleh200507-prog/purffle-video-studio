@@ -263,21 +263,3 @@ def test_generic_scholarly_search_reserves_broad_inflected_subject_query():
     europe_pmc_sources(client,"Why do wolves howl at night?",extra_queries=("wolf nocturnal communication behavior","canis lupus vocalization frequency","wolf howl acoustic transmission"))
     queries=[row.kwargs["params"]["query"] for row in client.get.call_args_list]
     assert query in queries and len(queries)<=5
-
-
-def test_reviewed_reference_leads_are_exact_and_read_live_paragraphs():
-    from research_fallback import reviewed_answer_pages
-    topic="Why do seals clap underwater?"
-    assert reviewed_answer_pages(topic)[0][0].startswith("https://www.monash.edu/")
-    assert not reviewed_answer_pages("Why do seals have whiskers?")
-    assert not reviewed_answer_pages("Why do horses run fast?")
-    paragraph=("Wild grey seals clap their flippers underwater during the breeding season. "
-               "The claps may warn off competitors and attract potential mates. "
-               "The high-frequency sound can communicate with other grey seals.")
-    client=Mock()
-    client.get.return_value=Response(("<html><p>"+paragraph+"</p></html>").encode())
-    rows=university_sources(client,topic)
-    assert rows and rows[0]["excerpt"]==paragraph
-    assert rows[0]["tier"]=="university_research"
-    assert client.get.call_count==1
-    assert not university_sources(client,"Why do seals have whiskers?")

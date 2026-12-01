@@ -530,9 +530,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     # Do not restrict an unanswered question to encyclopedia introductions.
     # A second public index can supply real research abstracts, never LLM URLs.
     if extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2):
-        from research_fallback import university_sources,reviewed_answer_pages
-        reviewed=university_sources(client,topic,exclude_urls=excluded) if reviewed_answer_pages(topic) else []
-        supplemental = reviewed+europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
+        supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
         # A refresh must not stop at another pair of encyclopedia leads.
         sources = tuple((supplemental + list(sources) if excluded or extra_queries else list(sources) + supplemental)[:8 if extra_queries else 3])
     if not sources:

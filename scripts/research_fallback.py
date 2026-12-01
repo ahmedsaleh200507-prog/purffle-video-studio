@@ -194,56 +194,9 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
             break
     return result
 
-def reviewed_answer_pages(topic):
-    """Reviewed reference URLs, not stored answers or scripted narration.
-
-    Only matching questions use these optional leads. The live paragraph
-    retrieval and independent exact-question evidence review still decide.
-    """
-    from question_grounding import animal_subjects
-    animals=animal_subjects(topic)
-    text=str(topic).casefold()
-    if animals=={"seal"} and re.search(r"clap|klatsch",text) and re.search(r"underwater|under water|unter wasser|unterwasser",text):
-        return (
-            ("https://www.monash.edu/science/news-events/news/2020/grey-seals-discovered-clapping-underwater-to-communicate",
-             "Grey seals discovered clapping underwater to communicate — Monash University",
-             r"clap|flipper|breeding season"),
-            ("https://www.ncl.ac.uk/press/articles/archive/2020/02/sealclapping/",
-             "Seal clapping — Newcastle University",r"clap|flipper|breeding season"),
-        )
-    if animals=={"horse"} and re.search(r"sleep|doz|schlaf|dös",text) and re.search(r"stand|upright|steh",text):
-        return (
-            ("https://compneuro.vetmed.ucdavis.edu/research/equine-sleep-and-sleep-disorders",
-             "Equine Sleep and Sleep Disorders — UC Davis Veterinary Medicine",
-             r"sleep|muscle tone|recumbent"),
-        )
-    if animals=={"wolf"} and re.search(r"howl|heul",text) and re.search(r"night|dusk|dawn|nacht|dämmer",text):
-        return (
-            ("https://www.mdpi.com/2076-2615/12/5/631",
-             "Bioacoustic Detection of Wolves: Identifying Subspecies and Individuals by Howls",
-             r"howl.{0,180}(?:night|twilight|dusk|dawn|communicat)|(?:night|twilight|dusk|dawn|communicat).{0,180}howl"),
-            ("https://pubs.usgs.gov/publication/70226912",
-             "Assessing spontaneous howling rates in captive wolves using automatic passive recorders — USGS",
-             r"howl|vocal behavio|sunrise|sunset"),
-        )
-    return ()
-
-
 def university_sources(client, topic, *, exclude_urls=()):
     """Try the independently verified backup NASA page if primary retrieval fails."""
     from question_grounding import research_family
-    leads=reviewed_answer_pages(topic)
-    if leads and not research_family(topic):
-        # Try the second reviewed page only if the first is inaccessible or
-        # unsuitable; do not make a new search provider or bypass screening.
-        for url,_,_ in leads:
-            if url in exclude_urls:
-                continue
-            other_urls=tuple(u for u,_,_ in leads if u!=url)
-            result=_university_sources_once(client,topic,exclude_urls=(*exclude_urls,*other_urls))
-            if result:
-                return result
-        return []
     result = _university_sources_once(client, topic, exclude_urls=exclude_urls)
     primary = "https://science.nasa.gov/moon/eclipses/"
     if not result and research_family(topic) == "lunar_red" and primary not in exclude_urls:
@@ -269,13 +222,7 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
     from html.parser import HTMLParser
     import requests
     family = research_family(topic)
-    reviewed_pattern=None
-    if not family:
-        lead=next((x for x in reviewed_answer_pages(topic) if x[0] not in exclude_urls),None)
-        if not lead:
-            return []
-        url,title,reviewed_pattern=lead
-    elif family == "elephant_bees":
+    if family == "elephant_bees":
         url="https://www.biology.ox.ac.uk/publication/260664/ora-hyrax"
         title="African elephants run from the sound of disturbed bees — Oxford Biology"
     elif family == "mantis_light":
@@ -349,18 +296,6 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
                 chunks.append(chunk)
         parser=Paragraphs()
         parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
-        if reviewed_pattern is not None:
-            relevant=[row for row in parser.rows if len(row)>=70 and re.search(reviewed_pattern,row,re.I)]
-            # Keep mechanism/time-specific passages ahead of headers and
-            # generic descriptions. All content is from the fetched page.
-            from science_sources import relevant_extract
-            excerpt=relevant_extract("\n".join(relevant),topic,())[:3600]
-            if len(excerpt)<100 or not reference_relevant(topic,title,excerpt):
-                return []
-            return [{"id":"university-1","title":title,"url":url,
-                     "tier":"official_science" if "usgs.gov" in url else
-                            "research_article" if "mdpi.com" in url else "university_research",
-                     "excerpt":excerpt,"license":"Source publication terms; use as reference only"}]
         if family == "elephant_bees":
             from question_grounding import answer_signal
             relevant=[row for row in parser.rows if re.search(r"elephant",row,re.I) and answer_signal(topic,row)]

@@ -34,6 +34,11 @@ on:
       video_10:
         required: false
         type: string
+      artifact_group:
+        description: 'Optional separate artifact namespace for a multi-batch validation run'
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       video_1:
@@ -304,7 +309,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: media_cache/verified-library/index.json
-          key: purffle-public-source-index-v1-${{ runner.os }}-${{ github.run_id }}-${{ matrix.slot }}
+          key: purffle-public-source-index-v1-${{ runner.os }}-${{ github.run_id }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
             purffle-public-source-index-v1-${{ runner.os }}-
       - name: Restore API metadata cache
@@ -312,7 +317,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: media_cache/api
-          key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ matrix.slot }}
+          key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
             purffle-v2-api-${{ runner.os }}-
       - name: Syntax and regression tests
@@ -400,14 +405,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: media_cache/verified-library/index.json
-          key: purffle-public-source-index-v1-${{ runner.os }}-${{ github.run_id }}-${{ matrix.slot }}
+          key: purffle-public-source-index-v1-${{ runner.os }}-${{ github.run_id }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
       - name: Save API responses and quota cooldowns
         if: always() && steps.selected.outputs.render == 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: media_cache/api
-          key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ matrix.slot }}
+          key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
       - name: Export actual MP4 review frames
         if: always() && steps.selected.outputs.render == 'true'
         continue-on-error: true
@@ -442,7 +447,7 @@ jobs:
         if: always() && steps.selected.outputs.render == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: purffle-part-${{ matrix.slot }}
+          name: purffle-part-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           path: |
             finished/
           if-no-files-found: warn
@@ -494,7 +499,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          pattern: purffle-part-*
+          pattern: purffle-part-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}*
           path: finished
           merge-multiple: true
           # Still write a per-topic failure report if a runner produced no artifact.
@@ -504,7 +509,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: purffle-videos-${{ github.run_number }}
+          name: purffle-videos-${{ github.run_number }}${{ inputs.artifact_group && format('-{0}', inputs.artifact_group) || '' }}
           path: |
             finished/
             batch-results.json

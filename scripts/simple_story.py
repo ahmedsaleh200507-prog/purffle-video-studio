@@ -24,7 +24,7 @@ SYSTEM = (
     "Every numerical quantity, duration, distance or frequency must be directly supported in context by the excerpts; omit nonessential numbers. "
     "For phenomena with several causes, explain one supported reason as one reason, not the only real reason. "
     "Do not claim competing explanations are false or an energetic optimum is universal unless the references establish that. "
-    "A rhetorical question or analogy must not introduce an unsupported factual claim. "
+    "A rhetorical question or analogy must not introduce an unsupported factual claim. Mark metaphors as comparisons (like, as if, in German wie or als ob), not literal discoveries. A dramatic hypothetical is not evidence that an animal would suffer catastrophe or that an outcome never occurs. Avoid absolute always, never, only and all unless the source directly establishes the full scope. "
     "Keep the central explanation faithful to the sources. A short rhetorical setup or figurative comparison may stand on its own. Do not force a technical fact into every spoken block. "
     "Do not invent facts, numbers or sources. Do not equate low muscular force with zero metabolic energy, or light reflecting twice with doubled visual performance. Do not present one plausible biological function as the sole proven reason. Use the requested language. "
     "The footage department works later; give it only a real, visible English subject and simple search query. "

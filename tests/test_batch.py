@@ -67,7 +67,8 @@ def test_workflow_contract():
     # The real-production validation workflow calls this same renderer rather
     # than maintaining a second implementation. Both input contracts must match.
     reusable = triggers['workflow_call']['inputs']
-    assert set(reusable) == set(inputs)
+    assert set(reusable) == set(inputs) | {'artifact_group'}
+    assert reusable['artifact_group']['default'] == '' and reusable['artifact_group']['required'] is False
     assert all(reusable[k]['type'] == inputs[k]['type'] and
                reusable[k]['required'] == inputs[k]['required'] for k in inputs)
     # Keep the familiar create-videos label in the Actions UI even though
