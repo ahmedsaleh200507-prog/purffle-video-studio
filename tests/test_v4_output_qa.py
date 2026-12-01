@@ -46,3 +46,15 @@ def test_complete_caption_timing_cannot_hide_missing_sentence(tmp_path):
         validate_timeline(video,captions,expected_size=(160,284),expected_text='Test fixture. Missing sentence.')
     with pytest.raises(RuntimeError,match='narration_duration'):
         validate_timeline(video,captions,expected_size=(160,284),expected_duration=8)
+
+
+def test_narration_mp3_is_real_decodable_audio(tmp_path):
+    from output_qa import export_narration_mp3
+    video,captions=render(tmp_path)
+    output=tmp_path/"narration.mp3"
+    result=export_narration_mp3(video,output,3)
+    assert result["codec"]=="mp3" and result["full_decode"]
+    assert output.stat().st_size>1024
+    with pytest.raises(RuntimeError,match="invalid_narration_mp3"):
+        export_narration_mp3(video,tmp_path/"bad.mp3",15)
+    assert not (tmp_path/"bad.mp3").exists()

@@ -84,6 +84,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_revision = None
     best_rank = None
     best_candidate = None
+    duration_candidate = None
     refreshed = False
     max_attempts = 4 if word_budget is not None else 5
     for attempt in range(max_attempts):
@@ -94,10 +95,11 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if draft_writer is None:
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
-                if candidate is None and best_candidate is not None and attempt % 2 == 1 and word_budget is None:
+                repair_candidate=duration_candidate or best_candidate
+                if candidate is None and repair_candidate is not None and attempt % 2 == 1 and not feedback.startswith('NEW REFERENCES:'):
                     from editorial_quality import revise_scenes
                     try:
-                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, best_candidate, best_revision)
+                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                         candidate = None
                 if candidate is None:
@@ -152,6 +154,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             # Only a source-supported candidate is eligible for measured duration fitting.
             duration_error = ""
             if quality["state"] == "passed" and duration_check is not None and word_budget is not None:
+                # Preserve the already approved independent story if footage
+                # fails. It is not a successful output until audio and video fit.
+                save_reviewed_script(screenplay, settings.language, topic)
+                write_json(quality_path,{"state":"script_approved_pending_footage","attempts":quality_attempts+[dict(quality)],"selected_attempt":None})
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured
                 if measured.get("state") != "fits":
@@ -159,6 +165,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
                                       f"shorten the existing narration toward {word_budget} words")
                     quality.update(state="duration_revision_required", reason=duration_error)
+                    duration_candidate=(screenplay,pick,writer)
             quality_attempts.append(quality)
             write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
@@ -173,6 +180,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             print("[EDITORIAL QUALITY] Audience-first material-fact and story review passed" if audience_first else "[EDITORIAL QUALITY] Script scored 10/10 on every editorial dimension before footage search",flush=True)
             break
         except (RuntimeError, ValueError, TypeError) as exc:
+            from coverage_first import CoverageInputError
+            if isinstance(exc,CoverageInputError):
+                raise
             if not quality_attempts or quality_attempts[-1]["attempt"] != attempt + 1:
                 failed = {"attempt": attempt + 1, "state": "pre_editorial_rejected",
                     "reason": str(exc)[:400],
@@ -271,7 +281,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if fresh:
                         from science_sources import Evidence
                         evidence = Evidence(str(topic), tuple(fresh + list(evidence.sources)), evidence.method)
-                        best_candidate = best_rank = best_revision = None
+                        best_candidate = best_rank = best_revision = duration_candidate = None
                         feedback = ("NEW REFERENCES: Answer the exact question using the retrieved explanation. "
                                     "Keep supported facts, distinguish hypotheses from established facts, "
                                     "and do not introduce unsupported details. " + str(exc)[:500])

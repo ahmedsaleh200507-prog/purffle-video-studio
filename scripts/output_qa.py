@@ -62,3 +62,30 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
     return {'state':'passed','duration':duration,'fps':fps,'caption_cues':len(intervals),
             'full_decode':True,'black_intervals':[],'silence_over_2_5s':[],
             'limits':'Timing/coverage and PCM energy, not speech recognition or factual verification'}
+
+
+def export_narration_mp3(video, destination, expected_duration):
+    """Export the already validated dry voice channel, never synthesize again."""
+    destination=Path(destination)
+    tmp=destination.with_suffix(".tmp.mp3")
+    try:
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i",str(video),
+            "-map","0:a:0","-vn","-c:a","libmp3lame","-q:a","2",str(tmp)],
+            check=True,capture_output=True,timeout=60)
+        probe=subprocess.run(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(tmp)],
+            check=True,capture_output=True,text=True,timeout=20)
+        data=json.loads(probe.stdout)
+        streams=data.get("streams",[])
+        duration=float(data.get("format",{}).get("duration",0))
+        if (len(streams)!=1 or streams[0].get("codec_name")!="mp3" or
+                not math.isfinite(duration) or duration<=0 or
+                abs(duration-float(expected_duration))>1.0 or tmp.stat().st_size<1024):
+            raise RuntimeError("output_package_invalid_narration_mp3")
+        # Full audio decode catches malformed/truncated exports.
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(tmp),"-f","null","-"],
+            check=True,capture_output=True,timeout=60)
+        tmp.replace(destination)
+        return {"state":"passed","codec":"mp3","duration":duration,"full_decode":True,
+                "source":"validated narration-only MP4 audio track"}
+    finally:
+        tmp.unlink(missing_ok=True)

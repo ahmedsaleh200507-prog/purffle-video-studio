@@ -177,11 +177,15 @@ def main(*, script_only=False):
                                          use_review_feedback, rejected_claim_feedback)
             stage = 'science_sources'
             search_plan = None
+            prepared_story = None
             try:
                 from science_sources import discover_production_evidence
                 if coverage_first:
-                    from coverage_first import prepare_inputs
-                    evidence, search_plan, verified_pool = prepare_inputs(studio,s,os.environ["VIDEO_TOPIC"])
+                    from coverage_first import prepare_inputs,draft_for_coverage
+                    stage='coverage_first_story'
+                    prepared_story=prepare_inputs(studio,s,os.environ["VIDEO_TOPIC"],
+                        story_callback=lambda evidence,plan,get_palette: draft_for_coverage(
+                            studio,s,os.environ['VIDEO_TOPIC'],evidence,plan,get_palette,target.parent))
                 elif os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                     from science_sources import discover_answer_evidence
                     evidence, search_plan = discover_answer_evidence(os.environ["VIDEO_TOPIC"],s.language,studio.llm)
@@ -193,9 +197,10 @@ def main(*, script_only=False):
                 if isinstance(source_error,CoverageInputError):
                     stage='verified_picture_preflight'
                     raise
-                from science_sources import write_source_failure
-                write_source_failure(str(source_error),
-                                     os.environ.get('SCIENCE_REPORT', 'science-report.json'))
+                if not coverage_first or str(source_error).startswith('science_sources_unavailable:'):
+                    from science_sources import write_source_failure
+                    write_source_failure(str(source_error),
+                                         os.environ.get('SCIENCE_REPORT', 'science-report.json'))
                 raise
 
             from hybrid_visual import enabled as hybrid_enabled
@@ -205,9 +210,7 @@ def main(*, script_only=False):
                 from simple_story import draft_story
                 if coverage_first:
                     stage='coverage_first_story'
-                    from coverage_first import draft_for_coverage
-                    palette, screenplay, pick, writer, evidence, prepared_voice = draft_for_coverage(
-                        studio,s,os.environ['VIDEO_TOPIC'],evidence,search_plan,verified_pool,target.parent)
+                    palette, screenplay, pick, writer, evidence, prepared_voice = prepared_story
                 else:
                     palette, screenplay, pick, writer, evidence = draft_theme_story(
                         studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
@@ -624,7 +627,21 @@ def main(*, script_only=False):
         full_qa['soundtrack'] = soundtrack
         write_json(target.with_name('soundtrack-report.json'), soundtrack)
         write_json(target.with_name('output-qa.json'), full_qa)
+        stage = 'output_package'
+        from output_qa import export_narration_mp3
+        mp3=folder/'narration.mp3'
+        audio_proof=export_narration_mp3(video,mp3,info['duration'])
+        transcript=folder/'narration.txt'
+        transcript.write_text(expected_text+'\n',encoding='utf-8')
+        required_files=[video,mp3,transcript,folder/'script.json',folder/'captions.srt',
+                        Path(os.environ['FOOTAGE_REPORT']),Path(os.environ['SCIENCE_REPORT']),
+                        voice_report,target.with_name('output-qa.json')]
+        if any(not p.is_file() or p.stat().st_size==0 for p in required_files):
+            raise RuntimeError('output_package_missing_required_file')
+        full_qa['narration_mp3']=audio_proof
+        write_json(target.with_name('output-qa.json'),full_qa)
         result.update(status='ok', stage='complete', mp4=str(video), output_probe=info,
+                      mp3=str(mp3), transcript=str(transcript), script=str(folder/'script.json'),
                       footage_report=os.environ['FOOTAGE_REPORT'],
                       metadata=str(folder / 'metadata.json'), captions=str(folder / 'captions.srt'),
                       voice=metadata['voice'], caption_timing=metadata['timing'],

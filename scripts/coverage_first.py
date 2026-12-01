@@ -7,6 +7,7 @@ import math
 import re
 import shutil
 import tempfile
+import threading
 import time
 from batch import write_json
 
@@ -21,7 +22,7 @@ def initial_word_budget(seconds,language):
         raise RuntimeError("coverage_insufficient: less than 12 verified picture seconds")
     return min(85,math.floor((seconds-1.6)*(2.15 if str(language).startswith("de") else 2.35)))
 
-def prepare_inputs(studio,settings,topic):
+def prepare_inputs(studio,settings,topic,*,story_callback=None):
     from science_sources import plan_research_search,discover_answer_evidence
     from theme_story import use_theme
     from hybrid_visual import use_hybrid
@@ -42,25 +43,34 @@ def prepare_inputs(studio,settings,topic):
         if not plans and not animal_subjects(visual_topic) and not research_family(visual_topic):
             plans=_grounded_candidates(visual_topic,studio.llm)
     start=time.monotonic()
-    with ThreadPoolExecutor(max_workers=1,thread_name_prefix="answer-research") as executor:
-        future=executor.submit(discover_answer_evidence,topic,settings.language,studio.llm,search_plan=plan)
+    stop=threading.Event()
+    def collect_picture():
+        with use_theme(),use_hybrid():
+            return prepare_theme_pool(visual_topic,settings,None,None,
+                coverage_first=True,budget_seconds=VISUAL_BUDGET,candidate_plans=plans,
+                stop=stop.is_set)
+    # Research and narration use the text router on the calling thread.
+    # Footage has its own visual context and never calls that shared router.
+    # A failed picture search cannot erase the independently reviewed story.
+    with ThreadPoolExecutor(max_workers=1,thread_name_prefix="theme-picture") as executor:
+        future=executor.submit(collect_picture)
+        def get_palette():
+            try:
+                palette=future.result()
+            except Exception as exc:
+                raise CoverageInputError(str(exc)) from exc
+            if len(palette.items)<2 or sum(palette.capacities)<MIN_COVERAGE:
+                raise CoverageInputError("coverage_insufficient: need at least two unique verified clips and 12 seconds")
+            print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
+                  "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
+            return palette
         try:
-            with use_theme(),use_hybrid():
-                palette=prepare_theme_pool(visual_topic,settings,None,None,
-                    coverage_first=True,budget_seconds=VISUAL_BUDGET,candidate_plans=plans,
-                    stop=lambda:future.done() and future.exception() is not None)
-        except Exception as visual_error:
-            if future.done() and future.exception() is not None:
-                future.result()
-            # If research is still running, distinguish its eventual failure.
-            future.result()
-            raise CoverageInputError(str(visual_error)) from visual_error
-        evidence,actual_plan=future.result()
-    if len(palette.items)<2 or sum(palette.capacities)<MIN_COVERAGE:
-        raise CoverageInputError("coverage_insufficient: need at least two unique verified clips and 12 seconds")
-    print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
-          "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
-    return evidence,actual_plan,palette
+            evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+            if story_callback is not None:
+                return story_callback(evidence,actual_plan,get_palette)
+            return evidence,actual_plan,get_palette()
+        finally:
+            stop.set()
 
 @dataclass
 class PreparedVoice:
@@ -90,14 +100,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     from theme_story import draft_theme_story
     from simple_story import draft_story
     from visual_language_review import release_engines
-    coverage=sum(palette.capacities)
-    # Start with a useful spoken answer, not an 8-second story dictated by
-    # a temporarily small stock pool. Only measured audio can require cuts.
-    budget=max(50, initial_word_budget(coverage,settings.language))
+    # Initial draft is independent of the picture budget. Only the actual
+    # approved Piper audio may trigger extension and then a targeted edit.
+    resolve_palette=palette if callable(palette) else lambda:palette
+    palette=None
+    coverage=0.
+    budget=65
     directory=Path(tempfile.mkdtemp(prefix="coverage-voice-",dir=str(Path(report_dir).resolve())))
     prepared=None
     measured=[]
-    release_engines()
     extension_attempted=False
     def try_extend(total):
         nonlocal coverage, extension_attempted
@@ -108,7 +119,12 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             release_engines()
         return coverage
     def check(screenplay):
-        nonlocal prepared
+        nonlocal prepared,palette,coverage
+        if palette is None:
+            palette=resolve_palette()
+            coverage=sum(palette.capacities)
+            # Never release engines while the picture worker is using them.
+            release_engines()
         trial=directory/str(len(measured)+1)
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,extend=try_extend)
         measured.append(result)

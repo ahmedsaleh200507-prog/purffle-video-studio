@@ -126,3 +126,27 @@ def test_initial_coverage_recovery_keeps_verified_clips_and_tries_fresh_query(mo
     assert sum(palette.capacities)==pytest.approx(16.64)
     assert queries[:3]==["horse","horse","horse close up"]
     assert json.loads((tmp_path/"plan.json").read_text())["initial_coverage_recovery"] is True
+
+
+def test_story_callback_runs_before_picture_completion(monkeypatch):
+    from threading import Event
+    import science_sources,theme_montage,coverage_first,media_first
+    from types import SimpleNamespace
+    entered=Event()
+    story_started=Event()
+    monkeypatch.setattr(science_sources,"plan_research_search",lambda *a:("Why do horses sleep standing up?",()))
+    monkeypatch.setattr(science_sources,"discover_answer_evidence",lambda *a,**k:("evidence","plan"))
+    monkeypatch.setattr(media_first,"_grounded_candidates",lambda *a:[])
+    def pictures(*a,**kw):
+        entered.set()
+        assert story_started.wait(3)
+        return SimpleNamespace(items=[1,2],capacities=[12.,12.])
+    monkeypatch.setattr(theme_montage,"prepare_theme_pool",pictures)
+    def story(evidence,plan,get_palette):
+        assert entered.wait(3)
+        assert evidence=="evidence" and plan=="plan"
+        story_started.set()
+        return get_palette()
+    result=coverage_first.prepare_inputs(SimpleNamespace(llm=None),SimpleNamespace(language="en"),
+        "Why do horses sleep standing up?",story_callback=story)
+    assert result.capacities==[12.,12.]
