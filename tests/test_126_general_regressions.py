@@ -39,7 +39,7 @@ def test_source_screen_requires_contiguous_retrieved_passage():
     llm.complete_json.return_value={"selected":[{"source_id":"a","quote":quote}]}
     assert screen_answer_sources(llm,bundle.topic,bundle).sources==(good,)
     llm.complete_json.return_value={"selected":[{"source_id":"b","quote":quote}]}
-    with pytest.raises(RuntimeError,match="no retrieved passage"):
+    with pytest.raises(RuntimeError,match="science_review_unavailable: source reviewer"):
         screen_answer_sources(llm,bundle.topic,bundle)
 
 def test_generic_english_question_plans_before_source_lookup():
@@ -133,3 +133,46 @@ def test_answer_source_retry_excludes_previous_rejected_bundle():
         result,_=discover_answer_evidence(topic,"en",Mock(),search_plan=(topic,("wolf howling",)))
     assert result is new
     assert "https://example.test/old" in lookup.call_args.kwargs["exclude_urls"]
+
+
+def test_source_selection_typographic_difference_needs_no_extra_call():
+    text="The birds’ wing‑tip motion changes during backwards flight."
+    bundle=Evidence("Why do birds fly backwards?",({"id":"a","excerpt":text},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"selected":[{"source_id":"a","quote":"The birds' wing-tip motion changes during backwards flight."}]}
+    assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
+    llm.complete_json.assert_called_once()
+
+
+def test_source_quote_repair_keeps_original_retrieval():
+    text="The observed animals retreat when they hear the sounds of disturbed bees."
+    bundle=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":text},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.side_effect=[{"selected":[{"source_id":"a","quote":"The animals are frightened by insect activity."}]},
+                                   {"selected":[{"source_id":"a","quote":text}]}]
+    assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
+    assert llm.complete_json.call_count==2
+
+
+def test_source_selection_failure_keeps_retrieved_passages_and_distinguishes_technical_failure(tmp_path,monkeypatch):
+    import json
+    from science_sources import write_source_failure
+    report=tmp_path/"science-report.json"
+    monkeypatch.setenv("SCIENCE_REPORT",str(report))
+    text="Animals can respond to the sounds produced by disturbed insects."
+    bundle=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":text},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"selected":[]}
+    with pytest.raises(RuntimeError,match="science_sources_unavailable:") as error:
+        screen_answer_sources(llm,bundle.topic,bundle)
+    llm.complete_json.assert_called_once()
+    write_source_failure(str(error.value),report)
+    data=json.loads(report.read_text())
+    assert data["state"]=="failed" and data["sources"][0]["reviewed_excerpt"]==text
+    assert data["scene_checks"][0]["state"]=="no_direct_answer"
+    llm.complete_json.reset_mock()
+    llm.complete_json.side_effect=RuntimeError("503")
+    with pytest.raises(RuntimeError,match="science_review_unavailable:"):
+        screen_answer_sources(llm,bundle.topic,bundle)
+    llm.complete_json.assert_called_once()
+    assert json.loads(report.read_text())["scene_checks"][0]["state"]=="technical_error"
