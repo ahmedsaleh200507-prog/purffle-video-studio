@@ -985,19 +985,22 @@ class StrictVisuals:
                             # A measured 0/3 independent subject result is a strong
                             # contradiction for ANY single-animal theme, not just
                             # a list of animals from past production incidents.
-                            if (secondary.get("state") == "observed" and secondary.get("agrees") is False
+                            if (not staged and secondary.get("state") == "observed" and secondary.get("agrees") is False
                                     and (any(profile is PROFILES[key] for key in ("mantis_shrimp", "zombie_ant", "zebra", "dolphin"))
                                          or (len(animal_subjects(topic)) == 1 and secondary.get("matching_frames") == 0))):
                                 raise ValueError("hybrid_subject_secondary_disagreement: SigLIP did not corroborate the requested animal")
                             if (match["hybrid_subject_guard"]["state"] == "contradicted" or
-                                    (requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
+                                    (not staged and requires_positive_subject and match["hybrid_subject_guard"]["state"] != "corroborated") or
                                     ((is_black_sand_topic(topic) or exact_kind(topic) == "dream_forgetting" or verified_documentary_kind(topic) == "mirror_condensation") and match["hybrid_subject_guard"]["state"] != "corroborated")):
                                 raise ValueError("hybrid_subject_contradiction: " +
                                     match["hybrid_subject_guard"]["reason"])
                     if staged and isinstance(self.matcher, SceneMatcher):
                         from staged_visual_review import reject_secondary
                         if reject_secondary(topic, match):
-                            raise ValueError("hybrid_subject_secondary_disagreement: independent frame review contradicts subject")
+                            # Defer this measured conflict to the joint finalist gate.
+                            # It must resolve with another independent positive frame
+                            # check and corroborating captions; two zeros still fail.
+                            match["deferred_secondary_conflict"]=True
                     if (not staged and os.environ.get("PURFFLE_EVENT_THEME_REVIEW")=="1"
                             and isinstance(self.matcher,SceneMatcher)):
                         try:

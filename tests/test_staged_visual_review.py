@@ -106,3 +106,27 @@ def test_seal_lookalike_requires_detailed_review_even_after_cheap_agreement(monk
         result=review_shortlisted(topic,spec,"clip",6,match)
     assert slow.call_args.kwargs["force_qwen"] is True
     assert result["state"]=="rejected"
+
+
+def test_consensus_uses_heavy_model_only_when_needed(monkeypatch):
+    monkeypatch.setenv("PURFFLE_STABLE_QUALITY","1")
+    positive={"state":"observed","agrees":True,"matching_frames":3,"sampled_frames":3}
+    match={"hybrid_subject_guard":{"state":"corroborated"},"crop_subject_proof":{"siglip_shadow_review":positive}}
+    review={"models":{"florence":{"state":"observed","caption":"A cat standing."}}}
+    with patch("opening_impact._first_frames",return_value=[1,2,3]),patch("object_framing.review_visibility",return_value={"state":"visible"}),patch("event_theme_review.observe_theme",return_value=positive),patch("visual_language_review.observe",return_value=review) as slow:
+        result=review_shortlisted(TOPIC,SPEC,"clip",6,match,opening=True)
+    assert slow.call_args.kwargs["force_qwen"] is False
+    assert slow.call_args.kwargs["positive_caption"] is not None
+    assert result["state"]=="reviewed"
+
+
+def test_one_zero_frame_model_requires_independent_support_not_automatic_rejection(monkeypatch):
+    from staged_visual_review import stable_visual_evidence
+    positive={"state":"observed","agrees":True,"matching_frames":3,"sampled_frames":3}
+    zero={"state":"observed","agrees":False,"matching_frames":0,"sampled_frames":3}
+    match={"crop_subject_proof":{"siglip_shadow_review":zero},"theme_review":positive}
+    good={"models":{"florence":{"state":"observed","caption":"A cat standing."},"qwen":{"state":"observed","caption":"A domestic cat."}}}
+    bad={"models":{"florence":{"state":"observed","caption":"A tiger."},"qwen":{"state":"observed","caption":"A tiger."}}}
+    assert stable_visual_evidence(TOPIC,"cat",match,good)["state"]=="passed"
+    assert stable_visual_evidence(TOPIC,"cat",match,bad)["state"]=="rejected"
+    assert stable_visual_evidence(TOPIC,"cat",match,{})["state"]=="rejected"

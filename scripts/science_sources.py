@@ -736,7 +736,8 @@ def _report(path: Path, bundle: Evidence | None, state: str, *, checks=(), error
         "method": bundle.method if bundle else "none",
         "warning": ("Reference matching and AI assessment do NOT establish "
                     "independent scientific truth; editorial review is advisable."),
-        "sources": [{k: v for k, v in item.items() if k != "excerpt"}
+        "sources": [{**{k: v for k, v in item.items() if k != "excerpt"},
+                     "reviewed_excerpt": str(item.get("excerpt",""))}
                     for item in bundle.sources] if bundle else [],
         "scene_checks": list(checks),
     }

@@ -250,3 +250,16 @@ def test_125_real_but_irrelevant_quote_cannot_support_mechanism():
     quote="It uses its bill to drink nectar from flowers with long corollas."
     anchors=[{"scene":1,"claim":line,"quote":quote,"source_id":"s","role":"mechanism"}]
     assert not validate_claim_anchors(anchors,[line],[{"id":"s","excerpt":quote}],topic="Why do hummingbirds fly backwards?")
+
+
+def test_independent_claim_review_cannot_skip_final_narration_block():
+    from editorial_quality import audit_claim_support
+    draft=story("A horse can doze standing using a stay apparatus.", "It needs two hours of REM sleep every few days.")
+    evidence=Evidence("Why do horses sleep standing up?",({"id":"s","excerpt":"Horses can doze standing using a stay apparatus."},),"model_screened_reference")
+    llm=Mock()
+    result={"exact_answer_supported":True,"all_material_claims_supported":True,"reason":"The stay apparatus is supported.",
+        "scene_checks":[{"scene":1,"material_claims_supported":True,"reason":"Source names the stay apparatus."}]}
+    llm.complete_json.return_value=result
+    assert audit_claim_support(llm,evidence.topic,draft,evidence,[{"claim":"stay apparatus"}])["state"]=="rejected"
+    result["scene_checks"].append({"scene":2,"material_claims_supported":False,"reason":"No REM duration or frequency in source."})
+    assert audit_claim_support(llm,evidence.topic,draft,evidence,[{"claim":"stay apparatus"}])["state"]=="rejected"

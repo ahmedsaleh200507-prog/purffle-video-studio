@@ -176,9 +176,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
     # production. Require the detailed independent model for this known
     # lookalike case, even when the cheaper classifiers agree.
     specific_seal_check=animal_subjects(topic)=={"seal"}
+    consensus=strong and theme.get("state")=="observed" and theme.get("agrees") is True
     review=observe(frames,spec.object,spec.visual_search_query,
-        positive_caption=positive if strong and not theme_conflict else None,
-        shortlisted=True,force_qwen=opening or theme_conflict or specific_seal_check)
+        positive_caption=positive if consensus else None,
+        shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
     for model,row in review.get("models",{}).items():
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
