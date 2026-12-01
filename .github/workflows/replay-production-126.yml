@@ -45,6 +45,10 @@ jobs:
           python-version: '3.12'
       - run: pip install 'Pillow>=10.1,<14' 'pytest>=8,<10' requests PyYAML jsonschema
       - run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 update -qq
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 install -y -qq ffmpeg
+          fi
           command -v ffmpeg
           command -v ffprobe
           python -m pytest -q tests/test_production_checkpoint.py tests/test_coverage_first.py
