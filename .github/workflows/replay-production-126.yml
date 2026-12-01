@@ -22,3 +22,12 @@ jobs:
       video_3: 'en|Why Is Antarctica a Desert?'
       video_4: 'de|Wie entstehen Nordlichter?'
       video_5: 'en|Why Do Seals Clap Underwater?'
+
+  source_smoke:
+    # One real production after the focused source-screen regression tests.
+    # The existing five-topic manual replay and active runs stay unchanged.
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Validate latest source screening with one previously selected production topic'
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why Do Elephants Fear Bees?'
