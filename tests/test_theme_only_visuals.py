@@ -64,9 +64,10 @@ def test_catalog_offers_fresh_results_before_draining_cached_candidates():
         c.entries[("seal","pixabay",key)]=SimpleNamespace(key=key,width=1080,height=1920,rank=i,text="seal")
     c.searched.add(("pixabay","seal"))
     new=SimpleNamespace(key="new",width=1080,height=1920,rank=100,text="seal")
-    with patch("footage_search.discover",return_value=iter([("pixabay",[new])])):
+    with patch("footage_search.discover",return_value=iter([("pixabay",[new])])) as search:
         batches=list(c.batches("seal",["seal","seal swimming"],["pixabay"],time.monotonic()+10))
-    assert batches[1][1][0].key=="new"
+    assert search.call_args.args[2]==["seal swimming"]
+    assert batches[0][1][0].key=="new"
     assert sum(len(row[1]) for row in batches)==21
 
 
