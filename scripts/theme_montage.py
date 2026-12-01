@@ -28,7 +28,7 @@ def allow_subject_opening(value):
         _OPENING_FALLBACK.reset(token)
 
 def total_target(script, language):
-    count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in script.scenes)))
+    count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in getattr(script,"scenes",()))))
     return min(59.0, count / (2.0 if str(language).startswith("de") else 2.25) + 2.0)
 
 def allocate_durations(total, capacities):
@@ -101,7 +101,7 @@ def candidate_interval(requested, reported_duration):
     return min(float(requested),reported-.25) if math.isfinite(reported) and reported>=3.75 else float(requested)
 
 
-def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False):
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic
     from studio_runtime import StrictVisuals, _scene_data
@@ -109,13 +109,16 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     from question_grounding import research_family, animal_subjects
     from opening_impact import prioritize_opening
     visuals = visuals if visuals is not None else StrictVisuals(settings)
-    if defer_until_voice and isinstance(visuals,StrictVisuals):
+    if (defer_until_voice or coverage_first) and isinstance(visuals,StrictVisuals):
         from footage_search import TopicCandidateCatalog
         visuals._topic_catalog=TopicCandidateCatalog(visuals.registry,topic)
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
-    if len(animals) == 1 and family not in {"mantis_light"}:
+    if family=="elephant_bees":
+        common=[dict(object=obj,visual_search_query=q,action="ambient") for obj,q in (
+            ("elephant","elephant herd"),("elephant","elephant close up"),("elephant","african elephant walking"),("bee","honey bee swarm"),("bee","honeybee close up"))]
+    elif len(animals) == 1 and family not in {"mantis_light"}:
         # One named animal is the whole visual theme. Search it directly;
         # don't spend provider quota on anatomy, invisible processes, or
         # scenery merely mentioned in the spoken explanation.
@@ -123,13 +126,16 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         common = [dict(object=animal, visual_search_query=q, action="ambient")
                   for q in (animal, animal+" close up", animal+" wildlife", animal+" moving")]
         seeds = [row for row in seeds if row.get("object") == animal]
+        if animal=="firefly":
+            common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
+                "firefly","firefly at night","lightning bug","lampyridae","firefly macro","fireflies glowing","glowworm")]+common[1:]
         if animal=="dolphin":
             # Specific real footage search terms before generic wildlife aliases.
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in
                     ("dolphin","dolphins swimming underwater","dolphin jumping","bottlenose dolphin","dolphin swimming","dolphins ocean")]+common[1:]
     else:
-        common = _grounded_candidates(topic)
-        if not common and not seeds:
+        common = list(candidate_plans) or _grounded_candidates(topic)
+        if not common and not seeds and llm is not None:
             common = _grounded_candidates(topic, llm)
     # A special posture or behaviour is desirable, not a prerequisite for
     # an opening. The real, recognizable main subject is sufficient.
@@ -141,7 +147,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     hints = [] if len(animals) == 1 else [
         {"object": getattr(scene, "object", ""),
          "visual_search_query": getattr(scene, "visual_search_query", "")}
-        for scene in script.scenes]
+        for scene in getattr(script,"scenes",())]
     # Prefer directly filmable qualifier-specific seeds when the topic has one.
     ordered = list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
     for row in ordered:
@@ -157,7 +163,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                            action="ambient")))
     if not candidates:
         raise RuntimeError("theme_montage_no_grounded_queries: no filmable topic query survived")
-    desired = total_target(script, settings.language)
+    desired = 22.0 if coverage_first else total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
     preferred = max(3, min(5, math.ceil(desired / 8)))
@@ -177,7 +183,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
-        while len(items) < 12 and time.monotonic() < deadline:
+        while len(items) < (5 if coverage_first else 12) and time.monotonic() < deadline and not stop():
+            if coverage_first and len(items)>=2 and sum(capacities)>=14.0:
+                coverage_at=coverage_at or time.monotonic()
+                if sum(capacities)>=target or time.monotonic()-coverage_at>=90:
+                    break
             if sum(capacities) >= target and len(items)>=2:
                 if len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
                     break
@@ -191,8 +201,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 break
             query = plan["visual_search_query"]
             idx = len(items)
-            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice else 45),
-                                         coverage_at+45 if coverage_at is not None else float("inf"))
+            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice or coverage_first else 45),
+                                         coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"))
             start = len(visuals.report["scenes"])
             try:
                 with allow_subject_opening(idx == 0):
@@ -223,12 +233,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             attempts.append({"query":query,"status":"selected","requested_seconds":need,
                              "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
         palette.credits.update(visuals.credits)
-        word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in script.scenes)))
-        minimum = target if final else word_count / 3.0 + .6
+        word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in getattr(script,"scenes",()))))
+        minimum = 12.0 if coverage_first else target if final else word_count / 3.0 + .6
         # Initial coverage is provisional: actual speech may be substantially
         # shorter than the conservative word estimate. The exact TTS boundary
         # must still extend or fail closed before any MP4 is rendered.
-        ready = len(items) >= 2 and (sum(capacities) + 1e-6 >= minimum or not final)
+        ready = len(items) >= 2 and (sum(capacities) + 1e-6 >= minimum or (not final and not coverage_first))
         opening = (visuals.report.get("opening_review") or
                    prioritize_opening(topic,items[:1],plans[:1],rows[:1])) if ready else {
             "state":"not_selected_incomplete_pool"}
@@ -237,7 +247,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         visuals.report.update(strategy="theme_montage",visual_topic=topic,state="footage_ready" if ready else "failed",
                               preflight_attempts=attempts,opening_review=opening,
                               independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
-                              verified_total_seconds=round(sum(capacities),3),narration_blocks=len(script.scenes),
+                              verified_total_seconds=round(sum(capacities),3),narration_blocks=len(getattr(script,"scenes",())),
                               provisional_picture_coverage=not final and sum(capacities)<minimum)
         if ready:
             visuals.report["scenes"] = list(rows)
@@ -249,7 +259,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             visuals.report["topic_catalog"]=catalog.stats()
         visuals._save()
         _write_plan({"strategy":"theme_montage","topic":topic,"state":visuals.report["state"],
-                     "narration_blocks":len(script.scenes),"verified_clips":len(items),
+                     "narration_blocks":len(getattr(script,"scenes",())),"verified_clips":len(items),
                      "estimated_narration_seconds":round(desired,3),
                      "verified_total_seconds":round(sum(capacities),3),
                      "opening_review":opening,"attempts":attempts})
@@ -308,7 +318,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                               verified_total_seconds=round(sum(capacities),3))
         visuals._save()
         _write_plan({"strategy":"theme_montage","topic":topic,"state":"footage_ready",
-                     "narration_blocks":len(script.scenes),"verified_clips":len(items),
+                     "narration_blocks":len(getattr(script,"scenes",())),"verified_clips":len(items),
                      "estimated_narration_seconds":round(desired,3),
                      "verified_total_seconds":round(sum(capacities),3),
                      "opening_review":opening,"attempts":attempts,
@@ -331,9 +341,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         with use_theme(),use_hybrid():
             collect(desired,final=True,allow_partial=True)
 
-    palette.extend = extend
+    palette.extend = None if coverage_first else extend
     palette.finalize = finalize
-    if defer_until_voice:
+    if coverage_first:
+        collect(desired,final=True)
+        palette.target_seconds=sum(capacities)
+    elif defer_until_voice:
         palette.start=start
     else:
         collect(desired)

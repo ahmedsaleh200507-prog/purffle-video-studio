@@ -165,7 +165,9 @@ def main(*, script_only=False):
             from theme_story import enabled as theme_enabled
             if not theme_enabled() or os.environ.get('PURFFLE_MEDIA_FIRST', '1') != '1':
                 raise RuntimeError('script-only audit requires the production theme-script-first path')
+        prepared_voice = None
         if os.environ.get('PURFFLE_MEDIA_FIRST', '1') == '1':
+            coverage_first = not script_only and os.getenv('PURFFLE_COVERAGE_FIRST')=='1'
             # V4 ROOT FIX: verified factual script FIRST, then explicit
             # scene-by-scene real-video contracts, then the approved narration.
             # Old palette-first gathered vaguely related clips and forced a
@@ -177,7 +179,10 @@ def main(*, script_only=False):
             search_plan = None
             try:
                 from science_sources import discover_production_evidence
-                if os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                if coverage_first:
+                    from coverage_first import prepare_inputs
+                    evidence, search_plan, verified_pool = prepare_inputs(studio,s,os.environ["VIDEO_TOPIC"])
+                elif os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                     from science_sources import discover_answer_evidence
                     evidence, search_plan = discover_answer_evidence(os.environ["VIDEO_TOPIC"],s.language,studio.llm)
                 else:
@@ -194,9 +199,15 @@ def main(*, script_only=False):
             if theme_enabled():
                 stage = 'theme_script_first'
                 from simple_story import draft_story
-                palette, screenplay, pick, writer, evidence = draft_theme_story(
-                    studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
-                    draft_writer=draft_story, audience_first=True, search_plan=search_plan)
+                if coverage_first:
+                    stage='coverage_first_story'
+                    from coverage_first import draft_for_coverage
+                    palette, screenplay, pick, writer, evidence, prepared_voice = draft_for_coverage(
+                        studio,s,os.environ['VIDEO_TOPIC'],evidence,search_plan,verified_pool,target.parent)
+                else:
+                    palette, screenplay, pick, writer, evidence = draft_theme_story(
+                        studio, s, os.environ['VIDEO_TOPIC'], evidence, script_only=script_only,
+                        draft_writer=draft_story, audience_first=True, search_plan=search_plan)
                 if script_only:
                     result.update(status='script_review_passed', mp4=None, publication_ready=False,
                                   stage='editorial_preflight', narration=[str(x.narration) for x in screenplay.scenes])
@@ -535,6 +546,8 @@ def main(*, script_only=False):
             planned_seconds = choose_duration_seconds(
                 os.environ['VIDEO_TOPIC'], script_scene_count,
                 fact_count=fact_count)
+            if prepared_voice is not None:
+                planned_seconds=max(1,round(prepared_voice.total))
             palette.planned_seconds = planned_seconds
             s = replace(s, target_seconds=planned_seconds)
             studio.s = s
@@ -554,7 +567,8 @@ def main(*, script_only=False):
             # consumes only fully screened local media_map paths, not URLs.
             from theme_montage import use_independent_montage
             media_map = palette.media_map
-            with use_independent_montage(palette, media_map):
+            from coverage_first import use_prepared_voice
+            with use_independent_montage(palette, media_map), use_prepared_voice(studio,prepared_voice):
                 made = studio.produce(screenplay, pick, writer, upload=False,
                                       media_map=media_map,
                                       credits=palette.credits)

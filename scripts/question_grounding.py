@@ -9,6 +9,8 @@ _ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile o
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()
+    if re.search(r"\b(?:elephants?|elefanten?)\b",t) and re.search(r"\b(?:bees?|honeybees?|bienen?)\b",t) and re.search(r"fear|afraid|scare|avoid|retreat|angst|fürcht|flieh",t):
+        return "elephant_bees"
     if re.search(r"\b(?:hummingbirds?|kolibris?)\b",t) and re.search(r"backward|reverse|rückwärts|rueckwaerts",t):
         return "hummingbird_backward"
     if re.search(r"\b(?:chameleons?|chamäleons?)\b",t) and re.search(r"colou?r|farbe|färb",t):
@@ -34,6 +36,8 @@ def research_family(topic):
 def research_subject_matches(topic, text):
     family = research_family(topic)
     text = str(text).casefold()
+    if family == "elephant_bees":
+        return bool(re.search(r"elephant|loxodonta|elephas|elefant",text) and re.search(r"bee|apis|biene",text))
     if family == "hummingbird_backward":
         return bool(re.search(r"hummingbird|trochilid|kolibri|calypte",text))
     if family == "chameleon_color":
@@ -114,6 +118,8 @@ def has_answer_intent(topic):
 
 def answer_signal(topic, text):
     family = research_family(topic)
+    if family == "elephant_bees":
+        return int(bool(re.search(r"bee|apis|biene",text,re.I) and re.search(r"retreat|avoid|flight|flee|run|alarm|sting|threat|move\w* away|disturb|flieh|stich|flucht",text,re.I)))
     if family == "hummingbird_backward":
         return int(bool(re.search(r"backward|reverse|rückwärts|rueckwaerts",text,re.I) and re.search(r"kinematic|wing|stroke|body angle|lift|aerodynamic|flügel|flügelbewegung|flugmechanik",text,re.I)))
     if family == "chameleon_color":

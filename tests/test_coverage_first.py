@@ -1,0 +1,49 @@
+from dataclasses import dataclass
+from types import SimpleNamespace
+from unittest.mock import Mock
+import sys
+import pytest
+from coverage_first import initial_word_budget,measure_candidate,use_prepared_voice
+
+def test_real_coverage_limits_words_not_fake_30_second_target():
+    assert 30<=initial_word_budget(17.7,"en")<=39
+    assert initial_word_budget(22,"en")>initial_word_budget(17.7,"en")
+    with pytest.raises(RuntimeError,match="less than 12"):
+        initial_word_budget(4.4,"en")
+
+@dataclass
+class Speech:
+    audio: object
+    duration:float
+
+def test_real_piper_duration_must_fit_then_exact_audio_reused(monkeypatch,tmp_path):
+    monkeypatch.setitem(sys.modules,"purffle_shorts.pipeline",SimpleNamespace(END_PAD=.6))
+    studio=SimpleNamespace()
+    settings=SimpleNamespace(language="en",tts_engine="piper")
+    script=SimpleNamespace(narration=" ".join(["word"]*36))
+    def synth(script,work,settings):
+        audio=work/"voice.wav";audio.write_bytes(b"exact audio")
+        return Speech(audio,20.0)
+    studio._speak=Mock(side_effect=synth)
+    bad,prepared=measure_candidate(studio,settings,script,tmp_path/"bad",17.7)
+    assert bad["state"]=="too_long" and bad["next_word_budget"]<36 and prepared is None
+    original=studio._speak
+    def fits(script,work,settings):
+        audio=work/"voice.wav";audio.write_bytes(b"same audio")
+        return Speech(audio,16.0)
+    original.side_effect=fits
+    result,prepared=measure_candidate(studio,settings,script,tmp_path/"good",17.7)
+    assert result["state"]=="fits" and prepared.total==16.6
+    with use_prepared_voice(studio,prepared):
+        with pytest.raises(RuntimeError,match="mismatch"):
+            studio._speak(SimpleNamespace(narration="changed"),tmp_path/"render",settings)
+        reused=studio._speak(script,tmp_path/"render",settings)
+        assert reused.audio.read_bytes()==b"same audio"
+    assert studio._speak is original and original.call_count==2
+
+def test_elephant_bee_real_research_family():
+    from question_grounding import research_family,reference_relevant
+    topic="Why Do Elephants Fear Bees?"
+    assert research_family(topic)=="elephant_bees"
+    assert reference_relevant(topic,"Bee threat elicits alarm call in African elephants","The sound of disturbed African honeybees causes African elephants to retreat and produce warning vocalizations.")
+    assert not reference_relevant(topic,"Elephant habitat","Elephants inhabit savannahs and forests.")

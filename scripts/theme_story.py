@@ -63,7 +63,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None, word_budget=None, duration_check=None):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -85,7 +85,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_rank = None
     best_candidate = None
     refreshed = False
-    max_attempts = 5
+    max_attempts = 4 if word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
         try:
@@ -94,18 +94,34 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if draft_writer is None:
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
-                if candidate is None and best_candidate is not None and attempt % 2 == 1:
+                if candidate is None and best_candidate is not None and attempt % 2 == 1 and word_budget is None:
                     from editorial_quality import revise_scenes
                     try:
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, best_candidate, best_revision)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                         candidate = None
                 if candidate is None:
-                    candidate = (draft_writer(studio, topic, settings.language, evidence, feedback)
+                    writer_feedback=feedback
+                    if word_budget is not None:
+                        writer_feedback=(f"STRICT TOTAL WORD LIMIT: {word_budget} words across all narration blocks. "
+                            "Use two or three concise blocks. Answer the exact question completely and retain the strongest supported fact. "
+                            "Do not pad, omit the mechanism, or speed up the voice. "+feedback)
+                    candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
             validate_unsourced_quantities(screenplay, topic)
             audit_storyboard(topic, screenplay, settings.language)
+            if word_budget is not None:
+                count=len(re.findall(r"\b[\w'-]+\b"," ".join(str(s.narration) for s in screenplay.scenes)))
+                if count>word_budget:
+                    raise RuntimeError(f"coverage_word_limit: {count} words exceeds {word_budget}; remove nonessential details, preserve the complete answer")
+                if duration_check is not None:
+                    measured=duration_check(screenplay)
+                    if measured.get("state")!="fits":
+                        word_budget=min(word_budget-1,measured["next_word_budget"])
+                        if word_budget<12:
+                            raise RuntimeError("coverage_story_unfit: no complete narration fits available footage")
+                        raise RuntimeError(f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; rewrite in at most {word_budget} words")
             if estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
             fact_role = {"accepted":[]}
@@ -166,7 +182,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 quality_attempts.append(failed)
                 write_json(quality_path, {"state": "pre_editorial_rejected", "attempts": quality_attempts,
                                          "selected_attempt": None})
-            if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:")):
+            if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
@@ -254,7 +270,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         print("[RESEARCH] Added independent alternative answer sources", flush=True)
                 except RuntimeError:
                     feedback += " Alternative answer sources unavailable; do not guess missing facts."
-            if best_revision and not str(exc).startswith("editorial_quality_rejected:") and not feedback.startswith("NEW REFERENCES:"):
+            if best_revision and not str(exc).startswith(("editorial_quality_rejected:","coverage_")) and not feedback.startswith("NEW REFERENCES:"):
                 feedback = best_revision + "\nThe last attempted revision failed. Return to the stronger source-screened draft; avoid the last revision's error: " + str(exc)[:160]
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)

@@ -11,6 +11,8 @@ def research_queries(topic, language="en"):
               if w not in STOP and w not in {"warum","wie","was","sind","die","der","das","wir","uns"}]
     from question_grounding import research_family
     family = research_family(topic)
+    if family == "elephant_bees":
+        return ("elephant bee sound avoidance","African elephant bee alarm calls","elephant honeybee threat playback")
     if family == "hummingbird_backward":
         return ("hummingbird backward flight kinematics","hummingbird backward flight aerodynamics","hummingbird flight wing stroke")
     if family == "chameleon_color":
@@ -64,6 +66,8 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
     elif family == "mantis_light":
         queries = ('EXT_ID:31304967 AND SRC:MED OR EXT_ID:16169943 AND SRC:MED OR EXT_ID:15103366 AND SRC:MED',
                    'TITLE_ABS:"mantis shrimp" AND TITLE_ABS:cavitation')
+    elif family == "elephant_bees":
+        queries = ("(EXT_ID:20436682 OR EXT_ID:24586753 OR EXT_ID:29374444) AND SRC:MED",'TITLE_ABS:elephant AND (TITLE_ABS:bees OR TITLE_ABS:honeybees) AND (TITLE_ABS:alarm OR TITLE_ABS:retreat)')
     elif family == "hummingbird_backward":
         queries = ('EXT_ID:23014570 AND SRC:MED','TITLE_ABS:hummingbird AND TITLE_ABS:"backward flight"')
     elif family == "chameleon_color":
@@ -192,7 +196,10 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
     from html.parser import HTMLParser
     import requests
     family = research_family(topic)
-    if family == "mantis_light":
+    if family == "elephant_bees":
+        url="https://www.biology.ox.ac.uk/publication/260664/ora-hyrax"
+        title="African elephants run from the sound of disturbed bees — Oxford Biology"
+    elif family == "mantis_light":
         url = "https://pateklab.biology.duke.edu/research/mechanics-of-ultrafast-movement/mechanics-of-movement-mantis-shrimp/"
         title = "Mechanics of Movement: Mantis Shrimp — Duke University Patek Lab"
     elif family == "fungal_ant":
@@ -263,7 +270,10 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
                 chunks.append(chunk)
         parser=Paragraphs()
         parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
-        if family == "mantis_light":
+        if family == "elephant_bees":
+            from question_grounding import answer_signal
+            relevant=[row for row in parser.rows if re.search(r"elephant",row,re.I) and answer_signal(topic,row)]
+        elif family == "mantis_light":
             relevant=[row for row in parser.rows if re.search(r"cavitation|vapor bubble|vapour bubble|mantis shrimp.*strike",row,re.I)]
             relevant.sort(key=lambda row: 0 if re.search(r"\blight\b",row,re.I) and "bubble" in row.lower() else 1)
         elif family == "lunar_red":
