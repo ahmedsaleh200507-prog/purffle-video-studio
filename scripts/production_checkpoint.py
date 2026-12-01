@@ -187,7 +187,7 @@ def load_approved_story(store,topic,settings):
         if (sorted(c["scene"] for c in checks)!=list(range(1,len(narration)+1)) or
                 not all(c["material_claims_supported"] is True for c in checks)):
             return None
-        validate_unsourced_quantities(screenplay,topic)
+        validate_unsourced_quantities(screenplay,topic,evidence=evidence)
         audit_storyboard(topic,screenplay,settings.language)
         return screenplay,Topic(topic,"manual"),"resumed_source_reviewed_story",evidence,data
     except (RuntimeError,ValueError,TypeError,KeyError,AttributeError,ImportError):

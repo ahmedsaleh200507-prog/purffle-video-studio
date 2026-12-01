@@ -1070,6 +1070,13 @@ class StrictVisuals:
                         except OSError:
                             pass  # aggregate cache budget still fails safely when full
                     reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
+                    # Reuse an observed negative result for the identical
+                    # subject/interval even when an alternate query finds it.
+                    # Never memoize transport, timeout or model-access errors.
+                    if catalog is not None and (
+                            "Actual output crop lacks the requested subject" in reason or
+                            "hybrid_subject_contradiction:" in reason):
+                        catalog.reject_interval(spec.object,item.key,need)
                     scene["rejections"].append({"source": source, "id": item.id,
                                                 "reason": reason, "stage": "download_quality_or_visual"})
                     print(f"[REJECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} reason={reason}", flush=True)

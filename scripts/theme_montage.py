@@ -277,7 +277,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 from media_validation import use_media_deadline
                 # All child decoders, transfers and generative visual checks
                 # share the enclosing preflight/extension deadline.
-                with allow_subject_opening(idx == 0), use_media_deadline(deadline):
+                with allow_subject_opening(idx == 0), use_media_deadline(visuals._shot_deadline):
                     item = visuals.for_scene(idx, query, json.dumps(plan), topic, need, dest)
             except RuntimeError as exc:
                 if "No suitable verified REAL VIDEO" not in str(exc):

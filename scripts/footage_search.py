@@ -187,8 +187,8 @@ class TopicCandidateCatalog:
                     if time.monotonic()>=deadline:
                         return
                     rows=queues[source]
-                    chunk=[i for i in rows[:4] if i.key not in offered and i.key not in self.excluded and eligible(i)]
-                    del rows[:4]
+                    chunk=[i for i in rows[:2] if i.key not in offered and i.key not in self.excluded and eligible(i)]
+                    del rows[:2]
                     if chunk:
                         offered.update(i.key for i in chunk)
                         yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
@@ -197,8 +197,8 @@ class TopicCandidateCatalog:
         # A new explicit subject variant must actually reach providers before
         # cached generic results consume its entire shot deadline. On a repeat
         # query, cached candidates can still compete without extra requests.
-        primary_fresh=bool(queries) and any((s,queries[0].casefold()) not in self.searched
-            and s not in getattr(self.registry,"_circuit",()) for s in sources[:3])
+        primary_fresh=any((src,query.casefold()) not in self.searched
+            and src not in getattr(self.registry,"_circuit",()) for query in queries for src in sources)
         if not primary_fresh:
             for batch in emit(sources,max_rounds=1):
                 self.reused+=len(batch[1])

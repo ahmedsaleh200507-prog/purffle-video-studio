@@ -49,7 +49,7 @@ def research_queries(topic, language="en"):
                 variants.append(re.sub(pattern,replacement," ".join(tokens),flags=re.I))
     return tuple(dict.fromkeys(v for v in variants if v))[:3]
 
-def _scholarly_pair(tokens):
+def _scholarly_pair(tokens, *, concepts=2):
     """Two essential search concepts with bounded morphological variants.
 
     Keep the broad retrieval separate from the exact-question evidence gate.
@@ -58,13 +58,13 @@ def _scholarly_pair(tokens):
     """
     from topic_footage import words
     clauses=[]
-    for token in list(dict.fromkeys(tokens))[:2]:
+    for token in list(dict.fromkeys(tokens))[:concepts]:
         variants=set(words(token))|{token}
         if len(token)>=4 and not token.endswith(("s","ing","ed")):
             variants.update((token+"s",token+"ing"))
         fields=["TITLE_ABS:"+json.dumps(v) for v in sorted(variants)]
         clauses.append("("+ " OR ".join(fields)+")")
-    return " AND ".join(clauses) if len(clauses)==2 else ""
+    return " AND ".join(clauses) if len(clauses)>=2 else ""
 
 
 def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_queries=()):
@@ -117,7 +117,7 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
         for query in extra_queries[:3]:
             terms=[w for w in re.findall(r"[A-Za-z]+",query.lower()) if w not in STOP and len(w)>2][:6]
             if len(terms)>=2:
-                planned.append(" AND ".join(f'TITLE_ABS:"{w}"' for w in terms))
+                planned.append(_scholarly_pair(terms,concepts=min(3,len(terms))))
         hints=[]
         subject=words(topic)
         if {"elephant","bee"}<=subject:
@@ -126,7 +126,8 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
             hints.append("(EXT_ID:39148099 OR EXT_ID:34163009 OR EXT_ID:36151304) AND SRC:MED")
         # Reserve a slot for a broader morphology-aware query rather than
         # spending the whole budget on long AI-generated conjunctions.
-        queries=tuple(dict.fromkeys(q for q in (*hints,*planned[:1],queries[0],*planned[1:],*queries[1:]) if q))[:5]
+        exact=_scholarly_pair(tokens,concepts=min(4,len(tokens)))
+        queries=tuple(dict.fromkeys(q for q in (*hints,exact,*planned[:2],queries[0],*planned[2:],*queries[1:]) if q))[:5]
     results=[]
     for candidate_query in dict.fromkeys(queries):
         try:
@@ -176,7 +177,14 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
                         continue
                 if has_answer_intent(topic) and not answer_signal(topic,abstract):
                     continue
-                score=len(shared)+3*answer_signal(topic,abstract)
+                from question_grounding import animal_subjects
+                requested=animal_subjects(topic)
+                studied=animal_subjects(title)
+                # Comparative research can remain useful, but a paper about
+                # another species is not a preferred source of direct findings.
+                scope_rank=4 if requested and requested & studied else -5 if requested and studied else 0
+                title_overlap=len((words(topic)-STOP)&words(title))
+                score=len(shared)+2*title_overlap+scope_rank+3*answer_signal(topic,abstract)
                 results.append((score,url,title,abstract[:3100]))
         except (requests.RequestException,OSError,ValueError,TypeError,AttributeError,RuntimeError):
             continue

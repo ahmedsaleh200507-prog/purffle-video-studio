@@ -78,6 +78,11 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
     report = os.environ.get("SCIENCE_REPORT", "science-report.json")
+    # Keep the actual evidence even if the first draft fails a pre-editorial
+    # check, so diagnostics and comparisons never lose the research.
+    if audience_first:
+        from science_sources import _report
+        _report(Path(report),evidence,"answer_sources_selected_pending_narration")
     feedback = ""
     quality_path = Path(report).with_name('editorial-quality-report.json')
     quality_attempts = []
@@ -85,6 +90,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_rank = None
     best_candidate = None
     duration_candidate = None
+    pre_editorial_candidate = None
     refreshed = False
     max_attempts = 4 if word_budget is not None else 5
     for attempt in range(max_attempts):
@@ -95,7 +101,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if draft_writer is None:
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
-                repair_candidate=duration_candidate or best_candidate
+                repair_candidate=duration_candidate or best_candidate or pre_editorial_candidate
                 if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:'):
                     from editorial_quality import revise_scenes
                     try:
@@ -111,7 +117,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
-            validate_unsourced_quantities(screenplay, topic)
+            if audience_first and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1" and os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1":
+                validate_unsourced_quantities(screenplay,topic,evidence=evidence)
+            else:
+                validate_unsourced_quantities(screenplay,topic)
             audit_storyboard(topic, screenplay, settings.language)
             if word_budget is not None:
                 count=len(re.findall(r"\b[\w'-]+\b"," ".join(str(s.narration) for s in screenplay.scenes)))
@@ -226,10 +235,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     except (OSError, ValueError, TypeError):
                         pass
                 quality_attempts.append(failed)
+                if audience_first:
+                    from science_sources import _report
+                    _report(Path(report),evidence,"failed",error=str(exc))
                 write_json(quality_path, {"state": "pre_editorial_rejected", "attempts": quality_attempts,
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
+            if str(exc).startswith("unverified_quantitative_claim:") and screenplay is not None:
+                pre_editorial_candidate=(screenplay,pick,writer)
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
                 previous = " ".join(str(scene.narration) for scene in screenplay.scenes)
@@ -312,7 +326,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if fresh:
                         from science_sources import Evidence
                         evidence = Evidence(str(topic), tuple(fresh + list(evidence.sources)), evidence.method)
-                        best_candidate = best_rank = best_revision = duration_candidate = None
+                        best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = None
+                        from science_sources import _report
+                        _report(Path(report),evidence,"answer_sources_selected_pending_narration")
                         feedback = ("NEW REFERENCES: Answer the exact question using the retrieved explanation. "
                                     "Keep supported facts, distinguish hypotheses from established facts, "
                                     "and do not introduce unsupported details. " + str(exc)[:500])

@@ -36,9 +36,9 @@ def test_source_screen_requires_contiguous_retrieved_passage():
     wrong={"id":"b","excerpt":"Elephant habitat and rodent behavior were measured.","url":"https://example.test/b"}
     bundle=Evidence("Why do elephants fear bees?",(good,wrong),"model_screened_reference")
     llm=Mock()
-    llm.complete_json.return_value={"selected":[{"source_id":"a","quote":quote}]}
+    llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"a","quote":quote}]}
     assert screen_answer_sources(llm,bundle.topic,bundle).sources==(good,)
-    llm.complete_json.return_value={"selected":[{"source_id":"b","quote":quote}]}
+    llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"b","quote":quote}]}
     with pytest.raises(RuntimeError,match="science_review_unavailable: source reviewer"):
         screen_answer_sources(llm,bundle.topic,bundle)
 
@@ -139,7 +139,7 @@ def test_source_selection_typographic_difference_needs_no_extra_call():
     text="The birds’ wing‑tip motion changes during backwards flight."
     bundle=Evidence("Why do birds fly backwards?",({"id":"a","excerpt":text},),"model_screened_reference")
     llm=Mock()
-    llm.complete_json.return_value={"selected":[{"source_id":"a","quote":"The birds' wing-tip motion changes during backwards flight."}]}
+    llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"a","quote":"The birds' wing-tip motion changes during backwards flight."}]}
     assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
     llm.complete_json.assert_called_once()
 
@@ -148,8 +148,8 @@ def test_source_quote_repair_keeps_original_retrieval():
     text="The observed animals retreat when they hear the sounds of disturbed bees."
     bundle=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":text},),"model_screened_reference")
     llm=Mock()
-    llm.complete_json.side_effect=[{"selected":[{"source_id":"a","quote":"The animals are frightened by insect activity."}]},
-                                   {"selected":[{"source_id":"a","quote":text}]}]
+    llm.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"a","quote":"The animals are frightened by insect activity."}]},
+                                   {"answer_scope":"direct","selected":[{"source_id":"a","quote":text}]}]
     assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
     assert llm.complete_json.call_count==2
 
@@ -162,7 +162,7 @@ def test_source_selection_failure_keeps_retrieved_passages_and_distinguishes_tec
     text="Animals can respond to the sounds produced by disturbed insects."
     bundle=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":text},),"model_screened_reference")
     llm=Mock()
-    llm.complete_json.return_value={"selected":[]}
+    llm.complete_json.return_value={"answer_scope":"none","selected":[]}
     with pytest.raises(RuntimeError,match="science_sources_unavailable:") as error:
         screen_answer_sources(llm,bundle.topic,bundle)
     llm.complete_json.assert_called_once()
@@ -198,3 +198,27 @@ def test_unavailable_official_pages_fall_back_to_live_search():
     with patch("science_sources._official_kind",return_value="fixture"),patch("science_sources.live_official_sources",return_value=[]),patch("science_sources.discover_evidence",return_value=bundle) as lookup,patch("science_sources.screen_answer_sources",return_value=bundle):
         evidence,_=discover_answer_evidence(topic,"de",Mock(),search_plan=plan)
     assert evidence==bundle and lookup.call_args.kwargs["live_only"] is True
+
+
+def test_general_mechanism_without_requested_condition_is_not_a_complete_source():
+    topic="Why do birds sing before sunrise?"
+    passage="Birds use songs to communicate with others and defend their territories."
+    evidence=Evidence(topic,({"id":"s","url":"https://example.test/actual","excerpt":passage},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"answer_scope":"partial","selected":[{"source_id":"s","quote":passage}]}
+    with pytest.raises(RuntimeError,match="science_sources_unavailable:"):
+        screen_answer_sources(llm,topic,evidence)
+    llm.complete_json.assert_called_once()
+
+
+def test_exact_retrieved_measurement_may_reach_full_semantic_audit():
+    from science_fact_guard import validate_unsourced_quantities
+    topic="Wie entstehen Nordlichter?"
+    story=SimpleNamespace(scenes=[SimpleNamespace(narration="Das Licht entsteht in 500 Kilometern Höhe.")])
+    evidence=Evidence(topic,({"id":"s","url":"https://example.test/source","excerpt":"The upper limit was 500 kilometers."},),"model_screened_reference")
+    validate_unsourced_quantities(story,topic,evidence=evidence)
+    with pytest.raises(RuntimeError,match="unverified_quantitative_claim"):
+        validate_unsourced_quantities(story,topic)
+    story.scenes[0].narration="Das Licht entsteht in 700 Kilometern Höhe."
+    with pytest.raises(RuntimeError,match="unverified_quantitative_claim"):
+        validate_unsourced_quantities(story,topic,evidence=evidence)
