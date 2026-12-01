@@ -304,3 +304,18 @@ def test_incomplete_fact_quote_retry_uses_existing_literal_passage_ids():
     assert review["state"]=="passed" and review["claim_anchors"][0]["quote"]==quote
     llm.complete_json.return_value["anchors"][0]["passage_id"]="p999"
     assert audit_claim_support(llm,evidence.topic,draft,evidence,[],retry_reason="No literal quotation")["state"]=="unavailable"
+
+
+def test_blanket_outcome_claim_cannot_expand_specific_study_even_with_yes_verdict():
+    from editorial_quality import audit_claim_support
+    line="The supplement has zero influence on human health."
+    quote="The trial found no effect on resting pulse during the observation period."
+    evidence=Evidence("What is the effect of this supplement?",({"id":"s","excerpt":quote},),"model_screened_reference")
+    draft=story(line)
+    anchors=[{"scene":1,"claim":line,"source_id":"s","quote":quote,"role":"mechanism"}]
+    llm=Mock()
+    llm.complete_json.return_value={"exact_answer_supported":True,"all_material_claims_supported":True,"reason":"Supported",
+        "scene_checks":[{"scene":1,"material_claims_supported":True,"reason":"Trial measured pulse."}]}
+    verdict=audit_claim_support(llm,evidence.topic,draft,evidence,anchors)
+    assert verdict["state"]=="rejected"
+    assert verdict["all_material_claims_supported"] is False

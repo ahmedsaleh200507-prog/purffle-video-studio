@@ -808,7 +808,7 @@ def literal_source_passages(bundle):
         for quote in dict.fromkeys(candidates):
             if len(passages) >= 75:
                 break
-            if _normalize_quote(quote) in _normalize_quote(excerpt):
+            if "[...]" not in quote and _normalize_quote(quote) in _normalize_quote(excerpt):
                 passages["p" + str(len(passages) + 1)] = (source["id"], quote)
     return passages
 
@@ -1250,11 +1250,27 @@ def screen_answer_sources(llm,topic,bundle):
                     checks=checks,error=reason)
         raise RuntimeError(reason)
     for attempt in range(2):
+        passages={}
+        request_schema=schema
+        request_system=system
+        request_prompt=prompt
+        if attempt:
+            passages=literal_source_passages(Evidence(str(topic),tuple(sources.values()),bundle.method))
+            if passages:
+                request_schema={"type":"object","properties":{
+                    "selected":{"type":"array","maxItems":4,"items":{"type":"object",
+                        "properties":{"passage_id":{"type":"string","enum":list(passages)}},
+                        "required":["passage_id"],"additionalProperties":False}},
+                    "answer_scope":{"type":"string","enum":["direct","partial","none"]}},
+                    "required":["selected","answer_scope"],"additionalProperties":False}
+                request_system=system+" CITATION FORMAT OVERRIDE: choose exact passage_id values from the supplied literal catalog, rather than copying quotations. The complete-question scope requirement is unchanged."
+                request_prompt=json.dumps({"question":topic,
+                    "sources":list(sources.values()),
+                    "literal_passages":[{"id":key,"source_id":sid,"quote":quote}
+                                        for key,(sid,quote) in passages.items()]},ensure_ascii=False)
         with model_role("source_reviewer",exclude=attempted,allow_reuse=bool(attempt)) as role:
             try:
-                result=llm.complete_json(system+(
-                    " The previous reply named sources but did not supply a valid contiguous quote. Reassess the same question and copy a literal unbroken passage from the supplied excerpt, without omissions, paraphrasing or translation."
-                    if attempt else ""),prompt,schema)
+                result=llm.complete_json(request_system,request_prompt,request_schema)
             except Exception as exc:
                 checks.append({"state":"technical_error","error_type":type(exc).__name__})
                 fail("science_review_unavailable: source selection model error "+type(exc).__name__)
@@ -1267,8 +1283,12 @@ def screen_answer_sources(llm,topic,bundle):
         for row in rows if scope=="direct" and isinstance(rows,list) else ():
             if not isinstance(row,dict):
                 continue
-            source=sources.get(str(row.get("source_id","")))
-            quoted=_normalize_quote(row.get("quote",""))
+            if passages:
+                sid,raw_quote=passages.get(row.get("passage_id"),("",""))
+            else:
+                sid,raw_quote=str(row.get("source_id","")),row.get("quote","")
+            source=sources.get(sid)
+            quoted=_normalize_quote(raw_quote)
             if source and len(quoted)>=30 and "[...]" not in quoted and quoted in _normalize_quote(source.get("excerpt","")) and source not in selected:
                 selected.append(source)
         if selected:

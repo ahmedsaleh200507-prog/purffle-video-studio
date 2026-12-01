@@ -158,7 +158,9 @@ jobs:
                   evidence=Evidence(topic,tuple(sources),report["method"])
                   case["evidence_sha256"]=hashlib.sha256(json.dumps(sources,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
                   case["sources"]=sources
-                  attempts=json.loads((folder/"editorial-quality-report.json").read_text())["attempts"]
+                  case["research_state"]=report.get("state","unknown")
+                  quality_file=folder/"editorial-quality-report.json"
+                  attempts=json.loads(quality_file.read_text()).get("attempts",[]) if quality_file.is_file() else []
                   case["common_review_cases"]=[{"attempt":a.get("attempt"),"narration":a["narration"],
                          "production_verdict":a.get("state")} for a in attempts if a.get("narration")][-1:]
               except (OSError,ValueError,TypeError,KeyError) as exc:

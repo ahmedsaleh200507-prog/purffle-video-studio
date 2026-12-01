@@ -149,7 +149,7 @@ def test_source_quote_repair_keeps_original_retrieval():
     bundle=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":text},),"model_screened_reference")
     llm=Mock()
     llm.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"a","quote":"The animals are frightened by insect activity."}]},
-                                   {"answer_scope":"direct","selected":[{"source_id":"a","quote":text}]}]
+                                   {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
     assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
     assert llm.complete_json.call_count==2
 
@@ -222,3 +222,14 @@ def test_exact_retrieved_measurement_may_reach_full_semantic_audit():
     story.scenes[0].narration="Das Licht entsteht in 700 Kilometern Höhe."
     with pytest.raises(RuntimeError,match="unverified_quantitative_claim"):
         validate_unsourced_quantities(story,topic,evidence=evidence)
+
+
+def test_source_repair_can_select_actual_passage_without_copying_quote():
+    topic="How do birds fly?"
+    passage="Birds use their wings to generate lift and thrust during flight."
+    bundle=Evidence(topic,({"id":"s","url":"https://example.test/source","excerpt":passage},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"s","quote":"not a literal passage"}]},
+                                   {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
+    assert screen_answer_sources(llm,topic,bundle).sources==bundle.sources
+    assert llm.complete_json.call_count==2

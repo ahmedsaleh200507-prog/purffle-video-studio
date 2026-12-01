@@ -195,6 +195,25 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback):
     return revised,pick,"targeted_editorial_revision"
 
 
+def categorical_scope_conflict(anchors):
+    """Catch explicit blanket claims about broad outcomes that exceed the quoted finding."""
+    blanket=re.compile(r"\b(?:zero influence|no (?:effect|influence|impact)|does not affect|never affects|keinen? einfluss|keine auswirkung|beeinflusst niemals|wirkt sich nicht)\b",re.I)
+    broad_groups=(
+        r"\b(?:behaviou?r|verhalten)\b",
+        r"\b(?:health|gesundheit)\b",
+        r"\b(?:survival|überleben)\b",
+    )
+    for row in anchors:
+        claim=str(row.get("claim",""))
+        quote=str(row.get("quote",""))
+        if blanket.search(claim):
+            for group in broad_groups:
+                if re.search(group,claim,re.I) and not re.search(group,quote,re.I):
+                    return ("The blanket claim about a broad outcome exceeds the quoted finding: "
+                            +claim[:230]+". Restrict the statement to the actual measured outcome.")
+    return ""
+
+
 def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason=""):
     """Independent semantic assessment, not just quote string containment."""
     from simple_story import reference_context
@@ -274,6 +293,12 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
             anchors=validate_claim_anchors(raw,[str(s.narration) for s in screenplay.scenes],evidence.sources,topic=topic)
             if not anchors:
                 return {"state":"unavailable","reason":"Fact reviewer could not supply a valid central source quotation; review response incomplete"}
+        if passed:
+            conflict=categorical_scope_conflict(anchors)
+            if conflict:
+                return {"state":"rejected","reason":conflict,"scene_checks":checks,
+                        "claim_anchors":anchors,"exact_answer_supported":False,
+                        "all_material_claims_supported":False}
         return {"state":"passed" if passed else "rejected","reason":result["reason"][:700] or ("Supported by excerpts" if passed else "Material claim or causal answer not supported"),"scene_checks":checks,
                 "claim_anchors":anchors,**{k:result[k] for k in ("exact_answer_supported","all_material_claims_supported")}}
     except Exception as exc:

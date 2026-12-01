@@ -175,3 +175,17 @@ def test_reliable_router_bounds_local_and_does_not_repeat_failed_cpu_fallback():
         local.assert_called_once()
         assert local.call_args.kwargs["budget_seconds"]<=75
         assert local.call_args.kwargs["max_tiers"]==1
+
+
+def test_existing_small_model_is_only_last_independent_fact_challenger():
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        return response() if model=="openai/gpt-oss-20b" else response(429)
+    router=Router({"GROQ_API_KEY":"test","GEMINI_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
+    with model_role("fact_reviewer",exclude={"gemini-3.1-flash-lite"},allow_reuse=True) as role:
+        assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+    assert role["accepted"]==["openai/gpt-oss-20b"]
+    assert "gemini-3.1-flash-lite" not in calls

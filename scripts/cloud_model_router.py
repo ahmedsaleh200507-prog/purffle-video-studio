@@ -194,6 +194,13 @@ class Router:
         # caller, always with the same strict source-based review and schema.
         independent=[pair for pair in ordered if pair[1] not in excluded]
         reused=[pair for pair in ordered if pair[1] in excluded] if role and role["allow_reuse"] else []
+        if self.reliable and role and role["role"]=="fact_reviewer" and reused:
+            # This existing endpoint returned a substantive independent fact
+            # critique in the same-source audit. It remains excluded from
+            # authorship; try it only before reusing a writer/editor model.
+            backup=("groq","openai/gpt-oss-20b")
+            if backup[1] not in excluded and backup not in independent:
+                independent.append(backup)
         local=("local","local-qwen")
         candidates=independent+reused
         if self.local and (local[1] not in excluded or (role and role["allow_reuse"])):
