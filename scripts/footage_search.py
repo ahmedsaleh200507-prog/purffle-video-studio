@@ -168,10 +168,19 @@ class TopicCandidateCatalog:
                                         not (i.height>i.width>0),
                                         -min(i.width or 0,i.height or 0),i.rank))
                 queues[source]=rows
+            # Fresh candidate lists from all available indexes are collected
+            # before expensive inference. Prefer a directly named subject
+            # over vague tags, without treating metadata as visual proof.
+            source_sequence=list(sources)
+            if fresh_keys:
+                source_sequence.sort(key=lambda src: (
+                    not any(i.key in fresh_keys and subject_words & words(getattr(i,"text",""))
+                            for i in queues[src]),
+                    not any(i.key in fresh_keys for i in queues[src])))
             rounds=0
             while any(queues.values()) and (max_rounds is None or rounds<max_rounds):
                 rounds+=1
-                for source in sources:
+                for source in source_sequence:
                     if time.monotonic()>=deadline:
                         return
                     rows=queues[source]
@@ -191,30 +200,31 @@ class TopicCandidateCatalog:
             for batch in emit(sources,max_rounds=1):
                 self.reused+=len(batch[1])
                 yield batch
-        groups=(sources[:3],sources[3:])
         for query in queries:
-            for group in groups:
-                if time.monotonic()>=deadline:
-                    return
-                for source in group:
-                    for item in self.query_results.get((source,query.casefold()),()):
-                        self.entries.setdefault((subject,source,item.key),item)
-                pending=[s for s in group if (s,query.casefold()) not in self.searched
-                         and s not in getattr(self.registry,"_circuit",())]
-                if not pending:
-                    continue
-                search_deadline=min(deadline,time.monotonic()+14)
-                fresh_keys=set()
-                for source,items in discover(self.registry,pending,[query],search_deadline):
-                    self.searched.add((source,query.casefold()))
-                    self.searches+=1
-                    self.query_results[(source,query.casefold())]=[deepcopy(item) for item in items]
-                    for item in items:
-                        key=(subject,source,item.key)
-                        if key not in self.entries:
-                            fresh_keys.add(item.key)
-                        self.entries.setdefault(key,deepcopy(item))
-                if fresh_keys:
-                    yield from emit(group,max_rounds=1,fresh_keys=fresh_keys)
+            if time.monotonic()>=deadline:
+                return
+            for source in sources:
+                for item in self.query_results.get((source,query.casefold()),()):
+                    self.entries.setdefault((subject,source,item.key),item)
+            pending=[s for s in sources if (s,query.casefold()) not in self.searched
+                     and s not in getattr(self.registry,"_circuit",())]
+            if not pending:
+                continue
+            # A provider group may take most of the remaining inference time.
+            # Harvest a bounded metadata round across all indexes first,
+            # then compare candidates. No extra downloads or weaker gates.
+            search_deadline=min(deadline,time.monotonic()+18)
+            fresh_keys=set()
+            for source,items in discover(self.registry,pending,[query],search_deadline):
+                self.searched.add((source,query.casefold()))
+                self.searches+=1
+                self.query_results[(source,query.casefold())]=[deepcopy(item) for item in items]
+                for item in items:
+                    key=(subject,source,item.key)
+                    if key not in self.entries:
+                        fresh_keys.add(item.key)
+                    self.entries.setdefault(key,deepcopy(item))
+            if fresh_keys:
+                yield from emit(sources,max_rounds=1,fresh_keys=fresh_keys)
 
         yield from emit(sources)

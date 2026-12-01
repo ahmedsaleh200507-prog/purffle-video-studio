@@ -652,6 +652,8 @@ def main(*, script_only=False):
                       science_report=os.environ.get('SCIENCE_REPORT', 'science-report.json'),
                       science_screening=evidence.method if os.environ.get('PURFFLE_MEDIA_FIRST', '1') == '1' else 'legacy_unreviewed',
                       soundtrack=soundtrack, test_result='validated_output', sources=sorted({x['source'] for x in footage['scenes']}))
+        import shutil
+        shutil.rmtree(target.parent/'approved-narration',ignore_errors=True)
     except Exception as exc:
         logging.exception('Video production failed')
         result.update(error=str(exc), exception_type=type(exc).__name__, stage=stage)

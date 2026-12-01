@@ -121,3 +121,15 @@ def test_animal_noun_not_a_flight_verb(topic,expected):
 def test_wolf_plural_is_also_valid_visual_caption():
     from hybrid_subject_guard import profile_for,caption_state
     assert caption_state(profile_for("Why do wolves howl at night?"),"Two wolves walking in snow.")=="corroborated"
+
+
+def test_answer_source_retry_excludes_previous_rejected_bundle():
+    from unittest.mock import Mock,patch
+    from science_sources import Evidence,discover_answer_evidence
+    topic="Why do wolves howl at night?"
+    old=Evidence(topic,({"url":"https://example.test/old","excerpt":"Old source."},),"model_screened_reference")
+    new=Evidence(topic,({"url":"https://example.test/new","excerpt":"New source."},),"model_screened_reference")
+    with patch("science_sources.discover_evidence",side_effect=[old,new]) as lookup,patch("science_sources.screen_answer_sources",side_effect=[RuntimeError("science_sources_unavailable: rejected"),new]):
+        result,_=discover_answer_evidence(topic,"en",Mock(),search_plan=(topic,("wolf howling",)))
+    assert result is new
+    assert "https://example.test/old" in lookup.call_args.kwargs["exclude_urls"]

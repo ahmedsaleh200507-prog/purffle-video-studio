@@ -90,3 +90,18 @@ def test_animal_search_prioritizes_wildlife_indexes_not_space():
     assert topic_source_order("Why do seals clap underwater?",sources)==["pixabay","wikimedia-video","nps-video","archive-video"]
     assert topic_source_order("Why is Mars red?",sources)[0]=="nasa-video"
     assert topic_source_order("Why is Venus hot?",sources)[0]=="nasa-video"
+
+
+def test_all_provider_metadata_is_collected_before_first_expensive_candidate():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"Why do octopuses change color?")
+    sources=["pixabay","wikimedia-video","nps-video","archive-video"]
+    searched=[]
+    def discover_new(registry,providers,queries,deadline):
+        for source in providers:
+            searched.append(source)
+            yield source,[SimpleNamespace(key=source+":1",width=1080,height=1920,rank=0,
+                text="octopus" if source=="archive-video" else "ocean, underwater")]
+    with patch("footage_search.discover",side_effect=discover_new):
+        first=next(c.batches("octopus",["octopus"],sources,time.monotonic()+10))
+    assert set(searched)==set(sources)
+    assert first[0]=="archive-video"

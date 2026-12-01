@@ -468,6 +468,9 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         search_terms = words(search_query) - _STOP
         for page in pages:
             title = str(page.get("title") or "").strip()
+            url = f"https://{lang}.wikipedia.org/wiki/{quote(title.replace(' ', '_'), safe='()')}"
+            if url in excluded:
+                continue
             raw_extract = str(page.get("extract") or "")
             pageid=page.get("pageid")
             if extra_queries and title and pageid and pageid not in expanded_pages and len(expanded_pages)<4 and (words(title)&search_terms):
@@ -1231,14 +1234,21 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         plan=plan_research_search(llm,topic,language)
     english,queries=plan
     target=english if str(language).startswith("de") and english else topic
+    bundle=None
     try:
         bundle=discover_evidence(target,"en",exclude_urls=exclude_urls,extra_queries=queries)
         return screen_answer_sources(llm,topic,bundle),plan
     except RuntimeError as first:
         if not str(first).startswith("science_sources_unavailable:"):
             raise
-        if target==topic and str(language).startswith("en") and not queries:
+        if target==topic and str(language).startswith("en") and not queries and bundle is None:
             raise
-        fallback=discover_evidence(topic,language,exclude_urls=exclude_urls,
-                                   extra_queries=() if target!=topic else tuple(reversed(queries)))
+        # A failed exact-answer screen is not repaired by reviewing the
+        # identical source bundle again. Keep the question and search for
+        # distinct passages using the existing alternate vocabulary.
+        attempted=tuple(dict.fromkeys((*exclude_urls,*(src.get("url","") for src in bundle.sources)))) if bundle else tuple(exclude_urls)
+        from research_fallback import research_queries
+        alternate=tuple(dict.fromkeys((*research_queries(topic,language),*reversed(queries))))
+        fallback=discover_evidence(topic,language,exclude_urls=attempted,
+                                   extra_queries=() if target!=topic else alternate[:3])
         return screen_answer_sources(llm,topic,fallback),plan

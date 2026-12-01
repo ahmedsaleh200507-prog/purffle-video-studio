@@ -437,6 +437,15 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         if (result.get('mp4') and result['status'] in ('ok','review')
                 or os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1"):
             shutil.rmtree(ROOT / 'media_cache' / 'downloads', ignore_errors=True)
+        if result['status'] != 'ok':
+            checkpoint=target/'approved-narration'
+            if all((checkpoint/name).is_file() and (checkpoint/name).stat().st_size>0
+                   for name in ('narration.mp3','narration.txt','report.json')):
+                result['partial_narration']={
+                    'state':'approved_narration_only','publication_ready':False,
+                    'mp3':'approved-narration/narration.mp3',
+                    'transcript':'approved-narration/narration.txt',
+                    'report':'approved-narration/report.json'}
         result['seconds'] = round(time.monotonic() - started, 1)
         result['log'] = str(log_path)
         write_json(target / 'report.json', result)

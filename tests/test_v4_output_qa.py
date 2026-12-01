@@ -58,3 +58,19 @@ def test_narration_mp3_is_real_decodable_audio(tmp_path):
     with pytest.raises(RuntimeError,match="invalid_narration_mp3"):
         export_narration_mp3(video,tmp_path/"bad.mp3",15)
     assert not (tmp_path/"bad.mp3").exists()
+
+
+def test_approved_dry_audio_checkpoint_is_preserved_without_video(tmp_path):
+    from coverage_first import preserve_approved_voice
+    from types import SimpleNamespace
+    video,captions=render(tmp_path)
+    speech=SimpleNamespace(audio=video,duration=3)
+    proof=preserve_approved_voice(speech,SimpleNamespace(narration="Test fixture."),
+                                 SimpleNamespace(language="en"),tmp_path)
+    folder=tmp_path/"approved-narration"
+    assert proof["source"]=="approved dry Piper narration"
+    assert (folder/"narration.mp3").stat().st_size>1024
+    assert (folder/"narration.txt").read_text()=="Test fixture.\n"
+    import json
+    report=json.loads((folder/"report.json").read_text())
+    assert report["state"]=="approved_narration_only" and not report["publication_ready"]

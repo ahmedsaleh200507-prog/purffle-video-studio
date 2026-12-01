@@ -37,3 +37,20 @@ class VisualLanguageReviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_identical_real_pixels_reuse_caption_even_after_budget(monkeypatch):
+    from PIL import Image
+    from unittest.mock import patch
+    monkeypatch.setenv("PURFFLE_VLM_SHADOW","1")
+    monkeypatch.setattr(review,"_CAPTION_CACHE",{})
+    monkeypatch.setattr(review,"_COUNTS",{"florence":0,"qwen":0})
+    monkeypatch.setattr(review,"_FAILED",set())
+    frame=Image.new("RGB",(4,4),(1,2,3))
+    with patch.object(review,"_infer",return_value="A real test subject.") as infer:
+        first=review.observe([frame],"subject","subject")
+        second=review.observe([frame.copy()],"subject","new query")
+        assert infer.call_count==2
+        assert second["models"]["qwen"]["cached"]
+        assert second["models"]["florence"]["cached"]
+        assert first["models"]["qwen"]["caption"]==second["models"]["qwen"]["caption"]

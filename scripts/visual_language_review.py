@@ -15,6 +15,21 @@ _FAILED = set()
 _SHORTLIST_COUNTS = {"florence":0,"qwen":0}
 _SHORTLIST_LIMITS = {"florence":16,"qwen":8}
 _ENGINES = {}
+_CAPTION_CACHE = {}
+
+
+def _caption_cache_key(key,frames,indices):
+    """Reuse only identical decoded pixel samples and the same model."""
+    import hashlib
+    try:
+        h=hashlib.sha256()
+        for i in indices:
+            frame=frames[i]
+            h.update(str((frame.mode,frame.size)).encode())
+            h.update(frame.tobytes())
+        return key,len(indices),h.hexdigest()
+    except (AttributeError,TypeError,ValueError):
+        return None
 
 def enabled():
     return os.environ.get("PURFFLE_VLM_SHADOW") == "1"
@@ -97,6 +112,16 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                 if first.get("state") == "observed" and positive_caption(first.get("caption", "")):
                     result["models"][key] = {"state": "not_needed_corroborated"}
                     continue
+            multi=(key=="qwen" and len(frames)>=3 and
+                   (shortlisted or os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1"))
+            indices=[0,len(frames)//2,len(frames)-1] if multi else [result["sample_index"]]
+            cache_key=_caption_cache_key(key,frames,indices)
+            cached=_CAPTION_CACHE.get(cache_key) if cache_key is not None else None
+            if cached is not None:
+                result["models"][key]={**cached,"sample_indices":indices,"seconds":0.0,"cached":True}
+                if multi:
+                    result["scope"]="ordered sampled frame descriptions; no acceptance or continuous action verdict"
+                continue
             if key in _FAILED:
                 result["models"][key] = {"state": "unavailable"}
                 continue
@@ -110,14 +135,15 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
             counts[key] += 1
             t = time.monotonic()
             try:
-                multi=(key=="qwen" and len(frames)>=3 and
-                       (shortlisted or os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1"))
-                indices=[0,len(frames)//2,len(frames)-1] if multi else [result["sample_index"]]
                 answer=(_infer_sequence([frames[i] for i in indices]) if multi
                         else _infer(key,frames[indices[0]]))
                 result["models"][key] = {"state": "observed", "caption": str(answer)[:1000],
                     "sample_indices":indices,"sample_count":len(indices),
                     "seconds": round(time.monotonic()-t, 2)}
+                if cache_key is not None:
+                    if len(_CAPTION_CACHE)>=64:
+                        _CAPTION_CACHE.pop(next(iter(_CAPTION_CACHE)))
+                    _CAPTION_CACHE[cache_key]=dict(result["models"][key])
                 if multi:
                     result["scope"]="ordered sampled frame descriptions; no acceptance or continuous action verdict"
             except Exception as exc:

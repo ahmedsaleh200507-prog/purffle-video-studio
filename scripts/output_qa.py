@@ -64,8 +64,9 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
             'limits':'Timing/coverage and PCM energy, not speech recognition or factual verification'}
 
 
-def export_narration_mp3(video, destination, expected_duration):
-    """Export the already validated dry voice channel, never synthesize again."""
+def export_narration_mp3(video, destination, expected_duration, *,
+                         source="validated narration-only MP4 audio track"):
+    """Export the dry audio channel, never synthesize again."""
     destination=Path(destination)
     tmp=destination.with_suffix(".tmp.mp3")
     try:
@@ -86,6 +87,6 @@ def export_narration_mp3(video, destination, expected_duration):
             check=True,capture_output=True,timeout=60)
         tmp.replace(destination)
         return {"state":"passed","codec":"mp3","duration":duration,"full_decode":True,
-                "source":"validated narration-only MP4 audio track"}
+                "source":source}
     finally:
         tmp.unlink(missing_ok=True)

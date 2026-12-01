@@ -82,7 +82,7 @@ class PreparedVoice:
     total: float
     directory: Path
 
-def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None):
+def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None):
     from purffle_shorts.pipeline import END_PAD
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
@@ -93,6 +93,8 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     total=round(float(speech.duration)+END_PAD,3)
     if not math.isfinite(total) or total<=0:
         raise RuntimeError("coverage_story_unfit: invalid measured narration")
+    if on_speech is not None:
+        on_speech(speech,screenplay,settings)
     count=len(re.findall(r"\b[\w'-]+\b",str(screenplay.narration)))
     if total>coverage and total<60 and extend is not None:
         started=time.monotonic()
@@ -103,6 +105,27 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
         return {"state":"fits","duration":total,**timing},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
     budget=max(0,math.floor(count*max(0.,min(coverage,59.)-END_PAD-.65)/max(.1,total-END_PAD)))
     return {"state":"too_long","duration":total,"next_word_budget":budget,**timing},None
+
+def preserve_approved_voice(speech,screenplay,settings,report_dir):
+    """Checkpoint a reviewed narration before any further picture recovery.
+
+    The audio is the real locked Piper output, not a new synthesis. A
+    separate partial artifact never implies a validated final video.
+    """
+    from output_qa import export_narration_mp3
+    folder=Path(report_dir)/"approved-narration"
+    folder.mkdir(parents=True,exist_ok=True)
+    proof=export_narration_mp3(speech.audio,folder/"narration.mp3",speech.duration,
+                               source="approved dry Piper narration")
+    text=str(screenplay.narration)
+    temp=folder/"narration.tmp.txt"
+    temp.write_text(text+"\n",encoding="utf-8")
+    temp.replace(folder/"narration.txt")
+    write_json(folder/"report.json",{"state":"approved_narration_only",
+        "publication_ready":False,"language":settings.language,"narration":text,
+        "audio":proof})
+    return proof
+
 
 def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir):
     from theme_story import draft_theme_story
@@ -129,18 +152,33 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             coverage=sum(palette.capacities)
             release_engines()
         return coverage
+    def checkpoint(speech,screenplay,settings):
+        try:
+            preserve_approved_voice(speech,screenplay,settings,report_dir)
+        except Exception as exc:
+            # Final MP3 validation still runs for a successful video. A
+            # checkpoint export error must not trigger another TTS call.
+            print("[APPROVED VOICE CHECKPOINT] failed:",type(exc).__name__,flush=True)
     def check(screenplay):
         nonlocal prepared,palette,coverage,first_approved_seconds,picture_wait_seconds
+        picture_error=None
         if palette is None:
             first_approved_seconds=round(time.monotonic()-story_started,3)
             started=time.monotonic()
-            palette=resolve_palette()
+            try:
+                palette=resolve_palette()
+                coverage=sum(palette.capacities)
+            except CoverageInputError as exc:
+                picture_error=exc
             picture_wait_seconds=round(time.monotonic()-started,3)
-            coverage=sum(palette.capacities)
             # Never release engines while the picture worker is using them.
             release_engines()
         trial=directory/str(len(measured)+1)
-        result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,extend=try_extend)
+        result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
+            extend=try_extend if palette is not None else None,on_speech=checkpoint)
+        if picture_error is not None:
+            measured.append(result)
+            raise picture_error
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:
