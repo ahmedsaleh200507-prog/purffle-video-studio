@@ -151,7 +151,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             # Never synthesize or extend the footage pool for an editorially rejected draft.
             # Only a source-supported candidate is eligible for measured duration fitting.
             duration_error = ""
-            if quality["state"] == "passed" and duration_check is not None:
+            if quality["state"] == "passed" and duration_check is not None and word_budget is not None:
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured
                 if measured.get("state") != "fits":

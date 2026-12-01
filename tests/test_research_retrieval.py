@@ -235,3 +235,18 @@ def test_125_answer_specific_research_and_ocean_routing():
     assert answer_signal(chameleon,"Chameleons tune guanine crystal lattice spacing and change reflected wavelengths.")
     assert verified_documentary_kind("Why Do Some Ocean Waves Glow Blue at Night?")=="ocean_glow_bioluminescence"
     assert verified_documentary_kind("Why do ocean waves form?")=="ocean_waves"
+
+
+def test_journal_doi_without_pubmed_id_is_screened_like_other_research():
+    client=Mock()
+    abstract=("A fungal parasite manipulates the behavior of carpenter ants. Fungal cells colonize muscle tissue while the brain is not invaded. ")*3
+    row={"doi":"10.1234/fixture.ant","source":"AGR","journalTitle":"Fixture Journal","title":"Fungal parasite networks in behaviorally manipulated ants","abstractText":abstract}
+    client.get.return_value=Response({"resultList":{"result":[row]}})
+    results=europe_pmc_sources(client,ANT)
+    assert results[0]["url"]=="https://doi.org/10.1234/fixture.ant"
+    assert not europe_pmc_sources(client,ANT,exclude_urls=[results[0]["url"]])
+    row["source"]="PPR"
+    assert not europe_pmc_sources(client,ANT)
+    row["source"]="AGR"
+    row["abstractText"]="Unrelated."
+    assert not europe_pmc_sources(client,ANT)

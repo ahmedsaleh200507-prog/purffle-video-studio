@@ -1,6 +1,7 @@
 name: 'Quality regression | replay previously selected production 127'
 run-name: 'Production 127 regression | wolf, seal and horse'
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -9,7 +10,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event.head_commit.message == 'Unify subject grounding and measured narration; replay production 127'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Include research identifiers and run measured production 127 regression'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:

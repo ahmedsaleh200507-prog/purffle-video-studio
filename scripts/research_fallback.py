@@ -134,10 +134,16 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
                 abstract=re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",str(row.get("abstractText") or ""))).strip()
                 pmid=str(row.get("pmid") or "")
                 pmcid=str(row.get("pmcid") or "")
+                doi=str(row.get("doi") or "").strip()
                 if re.fullmatch(r"[0-9]+",pmid):
                     url="https://pubmed.ncbi.nlm.nih.gov/"+pmid+"/"
                 elif re.fullmatch(r"PMC[0-9]+",pmcid):
                     url="https://pmc.ncbi.nlm.nih.gov/articles/"+pmcid+"/"
+                elif (row.get("journalTitle") and str(row.get("source") or "").upper() != "PPR"
+                      and re.fullmatch(r"10\.\d{4,9}/[^\s<>]+",doi)):
+                    # Europe PMC can index journal abstracts with a DOI but no PMID/PMCID.
+                    # Keep the same content and topic gates; never invent a source URL.
+                    url="https://doi.org/"+quote(doi,safe="/")
                 else:
                     continue
                 if url in exclude_urls or len(abstract)<180 or not title:
