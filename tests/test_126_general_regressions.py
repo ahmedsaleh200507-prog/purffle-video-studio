@@ -106,3 +106,18 @@ def test_127_explicit_people_and_sea_lion_captions_cannot_be_outvoted_by_similar
     assert stable_visual_evidence("Why do horses sleep standing up?","horse",match,people)["state"]=="rejected"
     assert stable_visual_evidence("Why do seals clap underwater?","seal",match,sea_lion)["state"]=="rejected"
     assert stable_visual_evidence("Why do horses sleep standing up?","horse",match,horse)["state"]=="passed"
+
+@pytest.mark.parametrize("topic,expected",[
+    ("Why do hummingbirds fly backwards?",{"hummingbird"}),
+    ("Why do bats fly at night?",{"bat"}),
+    ("Why do airplanes fly?",set()),
+    ("Warum fliegen Vögel?",{"bird"}),
+    ("Why do flies rub their legs?",{"fly"}),
+    ("Warum reiben Fliegen ihre Beine?",{"fly"}),
+])
+def test_animal_noun_not_a_flight_verb(topic,expected):
+    assert animal_subjects(topic)==expected
+
+def test_wolf_plural_is_also_valid_visual_caption():
+    from hybrid_subject_guard import profile_for,caption_state
+    assert caption_state(profile_for("Why do wolves howl at night?"),"Two wolves walking in snow.")=="corroborated"

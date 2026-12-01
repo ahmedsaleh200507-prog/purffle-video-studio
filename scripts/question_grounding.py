@@ -1,6 +1,6 @@
 """Conservative question/domain grounding for educational videos; no new API."""
 import re
-from topic_footage import words, ANIMAL_SUBJECTS, GERMAN_FILMABLE
+from topic_footage import words, ANIMAL_SUBJECTS, named_animal_terms
 
 _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
@@ -78,8 +78,7 @@ _INTENT = (
 )
 
 def animal_subjects(topic):
-    tokens = words(topic) | set(re.findall(r"[a-zäöüß]+", str(topic).casefold()))
-    return (words(topic) | {GERMAN_FILMABLE[t] for t in tokens if t in GERMAN_FILMABLE}) & _ANIMALS
+    return named_animal_terms(topic)
 
 def reference_relevant(topic, title, excerpt):
     """Reject explicit wrong-domain meanings, not every ambiguous title."""

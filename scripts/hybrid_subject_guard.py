@@ -198,11 +198,14 @@ def profile_for(topic, *, opening=False,theme_only=False):
     from question_grounding import _ANIMALS
     other = sorted(_ANIMALS - animals)
     alternatives = [w for w in other if w != animal]
+    irregular={"wolf":"wolves","mouse":"mice","goose":"geese","fly":"flies"}
+    def noun_pattern(name):
+        return "(?:"+re.escape(name)+r"(?:s|es)?"+("|"+irregular[name] if name in irregular else "")+")"
     return {
         "positive": (f"A clearly visible real {animal} in natural live action footage.", f"A recognizable {animal} in a close or medium view."),
         "negative": ("An empty natural landscape or water surface without a visible animal.", "A distant view with tiny unrecognizable animals.", f"An animal of a different species, not a {animal}."),
-        "caption_positive": r"\b" + re.escape(animal) + r"(?:s|es)?\b",
-        "caption_negative": r"\b(?:" + "|".join(re.escape(w) + r"(?:s|es)?" for w in alternatives) + r")\b",
+        "caption_positive": r"\b" + noun_pattern(animal) + r"\b",
+        "caption_negative": r"\b(?:" + "|".join(noun_pattern(w) for w in alternatives if w!="fly") + r")\b",
         "generic_animal": True,
     }
 

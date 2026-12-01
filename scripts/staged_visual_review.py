@@ -63,7 +63,7 @@ def named_subject_conflict(topic, review):
     Missing/uncertain descriptions or a lone generic low score are not vetoes.
     """
     import re
-    from question_grounding import animal_subjects, _ANIMALS
+    from question_grounding import animal_subjects
     from topic_footage import words
     animals=animal_subjects(topic)
     if len(animals)!=1:
@@ -86,7 +86,7 @@ def named_subject_conflict(topic, review):
     human={"person","people","human","crowd","man","woman","men","women"}
     for caption in captions:
         terms=words(caption)
-        if terms & ((_ANIMALS-animals) | human):
+        if (animal_subjects(caption)-animals) or terms & human:
             negatives+=1
     return "two_caption_models_explicit_conflict" if negatives>=2 else ""
 

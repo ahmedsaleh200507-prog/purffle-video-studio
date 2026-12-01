@@ -142,8 +142,23 @@ def words(value: str) -> set[str]:
     return out
 
 
+def named_animal_terms(topic):
+    raw = str(topic).casefold()
+    tokens = words(raw) | set(re.findall(r"[a-zäöüß]+", raw))
+    animals = (words(raw) | {GERMAN_FILMABLE[t] for t in tokens if t in GERMAN_FILMABLE}) & ANIMAL_SUBJECTS
+    # English fly and German fliegen are also verbs. Require a noun context
+    # rather than making flight questions about a bird/plane into insect topics.
+    if "fly" in animals:
+        noun = re.search(r"\b(?:a|an|the|this|that|one|house|fruit|tiny|small)\s+fly\b|\b(?:why|how|where|when|what)\s+(?:do|can|are|have|would|will)\s+(?:the\s+)?flies\b|\bflies\s+(?:and|are|have|rub|eat|land|lay|live|carry|can|do)\b|\b(?:and|or|of|by|for)\s+flies\b|\b(?:eine?|die|der|von|mit|über|warum|weshalb|wieso)\s+fliegen?\b|\bfliegen\s+(?:und|sind|haben|reiben|legen|leben|können)\b",raw)
+        if not noun and raw.strip(" ?!.") not in {"fly","flies","fliege","fliegen"}:
+            animals = animals - {"fly"}
+    return animals
+
+
 def subject_terms(topic: str) -> set[str]:
     basic = words(topic) - STOP
+    if "fly" not in named_animal_terms(topic):
+        basic.discard("fly")
     expanded = set(basic)
     # Explicit observable context for abstract subjects. These never claim
     # a camera filmed a dream or the interior of a black hole.
@@ -160,6 +175,8 @@ def subject_terms(topic: str) -> set[str]:
     expanded.update(GERMAN_FILMABLE[word] for word in
                     (basic | set(re.findall(r"[a-zäöüß]+", str(topic).casefold())))
                     if word in GERMAN_FILMABLE)
+    if "fly" not in named_animal_terms(topic):
+        expanded.discard("fly")
     # Each group must be *activated* by a concrete word in the original title;
     # don't add the entire natural-world dictionary to every query.
     for synonyms in ALIASES.values():
@@ -458,7 +475,7 @@ def fallback_subject_plans(topic: str):
     if research_family(topic) in {"autumn_leaf_color", "lunar_red", "mantis_light", "fungal_ant"}:
         return deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
-    visible = animals or (subject_terms(topic) & FILMABLE_SUBJECTS)
+    visible = animals or (subject_terms(topic) & (FILMABLE_SUBJECTS-ANIMAL_SUBJECTS))
     return [dict(main_character="", object=obj, action="ambient", location="", time="",
                  visual_search_query=query)
             for obj in sorted(visible)
@@ -662,11 +679,13 @@ def deterministic_stock_shots(topic: str):
             # Reject opaque/abstract words instead of choosing random stock.
             title_words = re.findall(r"[a-zäöüß]+", str(topic).casefold())
             primary = None
+            allowed = (FILMABLE_SUBJECTS-ANIMAL_SUBJECTS) | named_animal_terms(topic)
             for raw in title_words:
                 primary = GERMAN_FILMABLE.get(raw)
-                if primary:
+                if primary and primary in allowed:
                     break
-                variants = sorted(words(raw) & FILMABLE_SUBJECTS)
+                primary = None
+                variants = sorted(words(raw) & allowed)
                 if variants:
                     primary = variants[0]
                     break
