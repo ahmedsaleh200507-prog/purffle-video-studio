@@ -138,6 +138,7 @@ jobs:
       PURFFLE_VOICE_FIRST_POOL: '0'
       PURFFLE_COVERAGE_FIRST: '1'
       PURFFLE_REQUIRE_COMPLETE_PACKAGE: '1'
+      PURFFLE_STAGE_CHECKPOINT_DIR: ${{ github.workspace }}/media_cache/production-checkpoints
       PURFFLE_EVIDENCE_ANCHORS: '1'
       PURFFLE_ANSWER_FIRST_RESEARCH: '1'
       PURFFLE_STABLE_QUALITY: '1'
@@ -320,6 +321,29 @@ jobs:
           key: purffle-v2-api-${{ runner.os }}-${{ github.run_id }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
             purffle-v2-api-${{ runner.os }}-
+      - name: Identify exact production checkpoint
+        if: steps.selected.outputs.render == 'true'
+        id: stage-key
+        env:
+          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+        run: |
+          python - <<'PY'
+          import hashlib,os
+          from scripts.batch import parse_topic
+          language,topic=parse_topic(os.environ["SLOT_TOPIC"])
+          key=hashlib.sha256((language+"|"+topic).encode()).hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("topic_hash="+key+"\n")
+          PY
+      - name: Restore compatible verified production stages
+        if: steps.selected.outputs.render == 'true' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: media_cache/production-checkpoints
+          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}
+          restore-keys: |
+            purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-
       - name: Syntax and regression tests
         if: steps.selected.outputs.render == 'true'
         run: python -m compileall -q scripts sitecustomize.py
@@ -438,6 +462,32 @@ jobs:
                       "-i",str(video),"-frames:v","1","-vf","scale=360:640",
                       str(folder/f"{i:02d}-{seconds:.2f}s.jpg")],check=True,timeout=30)
           PY
+      - name: Save approved stages from incomplete production
+        if: always() && steps.selected.outputs.render == 'true' && github.ref == 'refs/heads/main'
+        id: incomplete-checkpoint
+        env:
+          SLOT_INDEX: ${{ matrix.slot }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          path=Path("finished")/("video_%02d"%int(os.environ["SLOT_INDEX"]))/"report.json"
+          try:
+              complete=json.loads(path.read_text()).get("status")=="ok"
+          except (OSError,ValueError):
+              complete=False
+          root=Path("media_cache/production-checkpoints")
+          if not complete and any(root.glob("*/*.json")):
+              with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+                  out.write("save=true\n")
+          PY
+      - name: Persist incomplete verified stages across runs
+        if: always() && steps.incomplete-checkpoint.outputs.save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: media_cache/production-checkpoints
+          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}
       - name: Remove transient render work
         if: always() && steps.selected.outputs.render == 'true'
         run: |

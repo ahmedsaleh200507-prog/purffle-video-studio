@@ -30,7 +30,29 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     from media_first import _grounded_candidates
     from question_grounding import animal_subjects,research_family
     from topic_footage import related_to_topic
-    plan=plan_research_search(studio.llm,topic,settings.language)
+    from production_checkpoint import production_store,evidence_from,evidence_data,safe_put,load_approved_story
+    stage_cache=production_store(topic,settings)
+    cached=stage_cache.get("research",str(topic)) if stage_cache else None
+    evidence=None
+    if cached:
+        try:
+            evidence=evidence_from(cached["evidence"])
+            plan=(str(cached["plan"][0]),tuple(cached["plan"][1]))
+            print("[CHECKPOINT RESUMED] answer-screened sources and research plan",flush=True)
+        except (ValueError,TypeError,KeyError,IndexError):
+            evidence=None
+    if evidence is None:
+        plan=plan_research_search(studio.llm,topic,settings.language)
+    approved=load_approved_story(stage_cache,topic,settings)
+    resume_total=None
+    if approved:
+        from production_checkpoint import load_voice
+        saved_voice=load_voice(stage_cache,approved[0],settings)
+        if saved_voice:
+            from purffle_shorts.pipeline import END_PAD
+            resume_total=float(saved_voice.duration)+END_PAD
+            if not 0<resume_total<60:
+                resume_total=None
     visual_topic=plan[0] if str(settings.language).startswith("de") else topic
     # A translated search plan cannot replace an explicitly named species.
     original_animals=animal_subjects(topic)
@@ -39,16 +61,21 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     # Finish any visual vocabulary LLM call before parallel research. The
     # visual verifier only uses local vision models, not the shared router.
     with use_theme(),use_hybrid():
-        plans=[p for p in _grounded_candidates(visual_topic) if related_to_topic(visual_topic,p['object'],p['visual_search_query'])]
-        if not plans and not animal_subjects(visual_topic) and not research_family(visual_topic):
-            plans=_grounded_candidates(visual_topic,studio.llm)
+        plans=stage_cache.get("visual-plans",visual_topic) if stage_cache else None
+        if not plans:
+            plans=[p for p in _grounded_candidates(visual_topic) if related_to_topic(visual_topic,p['object'],p['visual_search_query'])]
+            if not plans and not animal_subjects(visual_topic) and not research_family(visual_topic):
+                plans=_grounded_candidates(visual_topic,studio.llm)
+            if plans:
+                safe_put(stage_cache,"visual-plans",visual_topic,plans)
     start=time.monotonic()
     stop=threading.Event()
     def collect_picture():
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
                 coverage_first=True,budget_seconds=VISUAL_BUDGET,candidate_plans=plans,
-                stop=stop.is_set,allow_incomplete=story_callback is not None)
+                stop=stop.is_set,allow_incomplete=story_callback is not None,
+                stage_cache=stage_cache,resume_total=resume_total)
     # Research and narration use the text router on the calling thread.
     # Footage has its own visual context and never calls that shared router.
     # A failed picture search cannot erase the independently reviewed story.
@@ -66,7 +93,12 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
             return palette
         try:
             research_started=time.monotonic()
-            evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+            if evidence is None:
+                evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+                if stage_cache:
+                    safe_put(stage_cache,"research",str(topic),{"evidence":evidence_data(evidence),"plan":actual_plan})
+            else:
+                actual_plan=plan
             import os
             if os.getenv("SCIENCE_REPORT"):
                 from science_sources import _report
@@ -86,12 +118,23 @@ class PreparedVoice:
     total: float
     directory: Path
 
-def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None):
+def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None,stage_cache=None):
     from purffle_shorts.pipeline import END_PAD
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
-    speech=studio._speak(screenplay,directory,settings)
+    from production_checkpoint import load_voice,save_voice
+    speech=load_voice(stage_cache,screenplay,settings)
+    if speech is None:
+        speech=studio._speak(screenplay,directory,settings)
+        save_voice(stage_cache,speech,screenplay,settings)
+    else:
+        import os
+        if os.getenv("VOICE_REPORT"):
+            write_json(Path(os.environ["VOICE_REPORT"]),{"state":"ready","language":settings.language,
+                "narrator_lock":True,"engine":"piper","voice":speech.voice,"timing":speech.timing,
+                "duration":speech.duration,"word_count":len(speech.words),"provenance":speech.provenance,
+                "attempts":[{"engine":"piper","status":"ok","checkpoint_reused":True}]})
     tts_seconds=round(time.monotonic()-started,3)
     extension_seconds=0.
     total=round(float(speech.duration)+END_PAD,3)
@@ -111,7 +154,7 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     budget=max(0,math.floor(count*max(0.,limit-END_PAD-.65)/max(.1,total-END_PAD)))
     return {"state":"too_long","duration":total,"next_word_budget":budget,**timing},None
 
-def preserve_approved_voice(speech,screenplay,settings,report_dir):
+def preserve_approved_voice(speech,screenplay,settings,report_dir,*,stage_cache=None):
     """Checkpoint a reviewed narration before any further picture recovery.
 
     The audio is the real locked Piper output, not a new synthesis. A
@@ -120,8 +163,16 @@ def preserve_approved_voice(speech,screenplay,settings,report_dir):
     from output_qa import export_narration_mp3
     folder=Path(report_dir)/"approved-narration"
     folder.mkdir(parents=True,exist_ok=True)
-    proof=export_narration_mp3(speech.audio,folder/"narration.mp3",speech.duration,
-                               source="approved dry Piper narration")
+    from production_checkpoint import voice_identity
+    cached=stage_cache.get_file("mp3",voice_identity(screenplay,settings),".mp3") if stage_cache else None
+    if cached:
+        shutil.copy2(cached[0],folder/"narration.mp3")
+        proof=cached[1]
+    else:
+        proof=export_narration_mp3(speech.audio,folder/"narration.mp3",speech.duration,
+                                   source="approved dry Piper narration")
+        if stage_cache:
+            stage_cache.store_file("mp3",voice_identity(screenplay,settings),folder/"narration.mp3",proof)
     text=str(screenplay.narration)
     temp=folder/"narration.tmp.txt"
     temp.write_text(text+"\n",encoding="utf-8")
@@ -136,6 +187,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     from theme_story import draft_theme_story
     from simple_story import draft_story
     from visual_language_review import release_engines
+    from production_checkpoint import production_store,load_approved_story
+    stage_cache=production_store(topic,settings)
     # Initial draft is independent of the picture budget. Only the actual
     # approved Piper audio may trigger extension and then a targeted edit.
     resolve_palette=palette if callable(palette) else lambda palette=palette:palette
@@ -159,7 +212,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         return coverage
     def checkpoint(speech,screenplay,settings):
         try:
-            preserve_approved_voice(speech,screenplay,settings,report_dir)
+            preserve_approved_voice(speech,screenplay,settings,report_dir,stage_cache=stage_cache)
         except Exception as exc:
             # Final MP3 validation still runs for a successful video. A
             # checkpoint export error must not trigger another TTS call.
@@ -183,7 +236,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         # Piper and checkpoint export happen before waiting for a long
         # visual future. A picture exception cannot erase the approved audio.
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
-            extend=resolve_and_extend,on_speech=checkpoint)
+            extend=resolve_and_extend,on_speech=checkpoint,stage_cache=stage_cache)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:
@@ -192,9 +245,31 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result
     try:
-        _,screenplay,pick,writer,evidence=draft_theme_story(
-            studio,settings,topic,evidence,script_only=True,draft_writer=draft_story,
-            audience_first=True,search_plan=search_plan,word_budget=budget,duration_check=check)
+        resumed=load_approved_story(stage_cache,topic,settings)
+        if resumed:
+            screenplay,pick,writer,evidence,data=resumed
+            from short_recovery import save_reviewed_script
+            from science_sources import _report
+            import os
+            save_reviewed_script(screenplay,settings.language,topic)
+            _report(Path(os.getenv("SCIENCE_REPORT",str(Path(report_dir)/"science-report.json"))),
+                    evidence,"audience_editorial_review",checks=data["quality"]["claim_anchors"])
+            write_json(Path(report_dir)/"editorial-quality-report.json",{"state":"passed",
+                "attempts":data["quality_attempts"]+[data["quality"]],
+                "selected_attempt":data["quality"]["attempt"],"checkpoint_reused":True})
+            print("[CHECKPOINT RESUMED] approved story without text-model calls",flush=True)
+            result=check(screenplay)
+            if result["state"]!="fits":
+                if result["duration"]<60:
+                    raise CoverageInputError("coverage_insufficient: resumed approved narration needs more verified footage")
+                # The actual measured voice exceeds the format limit, so only
+                # this invalid story stage must be rewritten by existing logic.
+                resumed=None
+        if not resumed:
+            _,screenplay,pick,writer,evidence=draft_theme_story(
+                studio,settings,topic,evidence,script_only=True,draft_writer=draft_story,
+                audience_first=True,search_plan=search_plan,word_budget=budget,duration_check=check,
+                stage_cache=stage_cache)
         if prepared is None or prepared.narration!=str(screenplay.narration):
             raise RuntimeError("coverage_story_unfit: no measured accepted narration")
         palette.extend=None

@@ -63,7 +63,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None, word_budget=None, duration_check=None):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None, word_budget=None, duration_check=None, stage_cache=None):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -176,6 +176,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 # Preserve the already approved independent story if footage
                 # fails. It is not a successful output until audio and video fit.
                 save_reviewed_script(screenplay, settings.language, topic)
+                if stage_cache is not None:
+                    from production_checkpoint import save_approved_story
+                    save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
                 write_json(quality_path,{"state":"script_approved_pending_footage","attempts":quality_attempts+[dict(quality)],"selected_attempt":None})
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured

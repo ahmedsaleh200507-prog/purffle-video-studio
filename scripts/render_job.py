@@ -655,6 +655,26 @@ def main(*, script_only=False):
         import shutil
         shutil.rmtree(target.parent/'approved-narration',ignore_errors=True)
     except Exception as exc:
+        # A failed final picture check must not be trusted on a later resume.
+        # Keep the independent story/voice and all unaffected verified shots.
+        if stage in ("final_opening_qa","final_visual_qa"):
+            try:
+                from production_checkpoint import production_store,invalidate_clips
+                store=production_store(os.environ["VIDEO_TOPIC"],s)
+                report=json.loads(Path(os.environ["FOOTAGE_REPORT"]).read_text())
+                rows=report.get("scenes",[])
+                rejected=set()
+                if stage=="final_opening_qa" and rows:
+                    rejected={rows[0].get("sha256")}
+                else:
+                    audit=json.loads(target.with_name("final-visual-review.json").read_text())
+                    indices={x.get("index") for x in audit.get("shots",[]) if x.get("state")=="rejected"}
+                    rejected={x.get("sha256") for x in rows if x.get("index") in indices}
+                    if not rejected:
+                        rejected={x.get("sha256") for x in rows}
+                invalidate_clips(store,report.get("visual_topic",os.environ["VIDEO_TOPIC"]),rejected)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,UnboundLocalError):
+                pass
         logging.exception('Video production failed')
         result.update(error=str(exc), exception_type=type(exc).__name__, stage=stage)
     finally:

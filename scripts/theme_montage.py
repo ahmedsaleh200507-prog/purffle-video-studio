@@ -113,7 +113,7 @@ def candidate_interval(requested, reported_duration):
     return min(float(requested),9.)
 
 
-def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False):
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
     from studio_runtime import StrictVisuals, _scene_data
@@ -197,7 +197,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 candidates.append(_scene_data(row))
     if not candidates:
         raise RuntimeError("theme_montage_no_grounded_queries: no safe visible subject survived deterministic and planned search")
-    desired = 30.0 if coverage_first else total_target(script, settings.language)
+    desired = float(resume_total) if resume_total is not None else 30.0 if coverage_first else total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
     preferred = max(3, min(5, math.ceil(desired / 8)))
@@ -216,6 +216,34 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     pending = iter(interval_requests(candidates,20.5 if coverage_first else normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
+    if coverage_first and stage_cache is not None:
+        from production_checkpoint import restored_clips
+        for item,plan,row,cap,opening in restored_clips(stage_cache,topic,visuals):
+            if not items and opening.get("state")!="selected":
+                # Only a previously verified first shot may resume as opening.
+                try:
+                    opening=prioritize_opening(topic,[item],[plan],[row],theme_only=True)
+                except RuntimeError:
+                    continue
+                if opening.get("state")!="selected":
+                    continue
+            row["index"]=len(items)+1
+            if not items:
+                visuals.report["opening_review"]=opening
+            visuals.used.add(item.key)
+            visuals.used_hashes.update((row["sha256"],row["original_sha256"]))
+            visuals.credits.add(row["license"].get("attribution") or item.credit)
+            visuals.report["scenes"].append(row)
+            items.append(item)
+            plans.append(plan)
+            rows.append(row)
+            capacities.append(cap)
+            attempts.append({"query":plan["visual_search_query"],"status":"checkpoint_reused",
+                             "requested_seconds":float(row["required_seconds"]),
+                             "verified_seconds":cap,"source":item.source,"id":item.id})
+        if items:
+            print("[CHECKPOINT RESUMED]",len(items),"verified clips",round(sum(capacities),2),"seconds",flush=True)
+            visuals._save()
 
     def collect(target, *, final=False, allow_partial=False, measured=False):
         # Keep existing verified clips and speech. At the actual TTS boundary,
@@ -275,6 +303,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             rows.append(row)
             attempts.append({"query":query,"status":"selected","requested_seconds":need,
                              "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
+            if stage_cache is not None:
+                from production_checkpoint import save_clip
+                save_clip(stage_cache,topic,item,plans[-1],row,cap,visuals.report.get("opening_review",{}))
         palette.credits.update(visuals.credits)
         word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in getattr(script,"scenes",()))))
         minimum = target if measured else 12.0 if coverage_first else target if final else word_count / 3.0 + .6
@@ -417,7 +448,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Preserve verified shots when the first search window is exhausted.
         # One bounded recovery prioritizes untried subject queries and shorter
         # intervals; every clip must pass the identical verification gates.
-        collect(desired,final=True,allow_partial=True)
+        collect(desired,final=True,allow_partial=True,measured=resume_total is not None)
         if not usable_picture_pool(capacities) and not allow_incomplete:
             if not stop():
                 initial_recovery_attempted=True
