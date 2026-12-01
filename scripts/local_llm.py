@@ -155,7 +155,7 @@ class LocalQwen:
             try:
                 with requests.Session() as session:
                     session.trust_env=False
-                    response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,timeout=(5,600))
+                    response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,timeout=(5,150))
                     response.raise_for_status()
                     choice=response.json()["choices"][0]
                 content=choice["message"]["content"]
@@ -195,8 +195,14 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
         for tier in order:
             if tier in _FAILED:
                 continue
+            started=time.monotonic()
             try:
-                return instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature)
+                answer=instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature)
+                if schema is not None:
+                    from jsonschema import Draft202012Validator
+                    if not Draft202012Validator(schema).is_valid(json.loads(answer)):
+                        raise ValueError("Local response failed requested schema")
+                return answer
             except Exception as exc:
                 print("[LOCAL ROUTER]",tier,"failed",type(exc).__name__,flush=True)
                 if _INSTANCE is not None and _INSTANCE.failed:
@@ -204,6 +210,8 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 if _INSTANCE is not None:
                     _INSTANCE.close()
                     _INSTANCE=None
+            finally:
+                print("[LOCAL STAGE TIMING]",tier,"wall_seconds=",round(time.monotonic()-started,2),flush=True)
         raise RuntimeError("All permitted local models unavailable")
 
 def local_completion(**kwargs):

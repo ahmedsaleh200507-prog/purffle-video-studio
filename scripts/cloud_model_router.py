@@ -15,8 +15,9 @@ from contextvars import ContextVar
 _ROLE = ContextVar('text_model_role', default=None)
 
 @contextmanager
-def model_role(role, *, prefer=None, exclude=()):
-    state={'role':role,'prefer':prefer,'exclude':set(exclude),'accepted':[]}
+def model_role(role, *, prefer=None, exclude=(), allow_reuse=False):
+    state={'role':role,'prefer':prefer,'exclude':set(exclude),'accepted':[],
+           'allow_reuse':allow_reuse,'reused':[]}
     token=_ROLE.set(state)
     try:
         yield state
@@ -177,14 +178,38 @@ class Router:
     def complete(self,messages,*,schema=None,max_tokens=4000,temperature=.2):
         role=_ROLE.get()
         excluded=role["exclude"] if role else set()
-        ordered=sorted(self.models,key=lambda pair:pair[0]!=role["prefer"]) if role and role["prefer"] else self.models
+        ordered=sorted(self.models,key=lambda pair:role["prefer"] not in pair) if role and role["prefer"] else self.models
         # When an experimental role prefers an unavailable endpoint family,
         # preserve the same model exclusions. Never override independence.
         if self.reliable and role and role["role"]=="writer" and role["prefer"]=="gemini":
             ordered=sorted(self.models,key=lambda pair:pair[0]!="nvidia")
-        for provider,model in ordered:
-            if model in excluded:
-                continue
+        # Independent clouds first, then an independent local model. Only
+        # explicitly opted-in review roles can reuse an earlier model, with
+        # the same strict schema and full source-based audit. Never retry a
+        # model that already failed this completion.
+        independent=[pair for pair in ordered if pair[1] not in excluded]
+        reused=[pair for pair in ordered if pair[1] in excluded] if role and role["allow_reuse"] else []
+        local=("local","local-qwen")
+        candidates=independent+([local] if self.local and local[1] not in excluded else [])+reused
+        if self.local and role and role["allow_reuse"] and local[1] in excluded:
+            candidates.append(local)
+        for provider,model in candidates:
+            if provider=="local":
+                if self.cooldown.get(model,0)>self.clock():
+                    continue
+                try:
+                    from local_llm import complete_adaptive
+                    text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
+                                           temperature=temperature,prefer="quality")
+                    validate_json(text,schema)
+                    if role and model in excluded:
+                        role["reused"].append(model)
+                    self._event(model,"accepted_json")
+                    return text
+                except (RuntimeError,ValueError,TypeError,ModelError):
+                    self._event(model,"local_unavailable_or_invalid")
+                    self.cooldown[model]=self.clock()+90
+                    continue
             if not self.keys[provider] or provider in self.blocked or model in self.blocked:
                 continue
             if max(self.cooldown.get(model,0),self.cooldown.get(provider,0))>self.clock():
@@ -192,6 +217,9 @@ class Router:
             try:
                 text=self.request(provider,model,messages=messages,schema=schema,
                                   max_tokens=max_tokens,temperature=temperature)
+                if role and model in excluded:
+                    role["reused"].append(model)
+                    print("[TEXT REVIEW] previous model reused after independent alternatives unavailable",model,flush=True)
                 self._event(model,"accepted_json")
                 return text
             except ModelError as exc:
@@ -204,6 +232,8 @@ class Router:
                     self.blocked.add(model)
                 elif status==429:
                     self.cooldown[model]=self.clock()+65
+                elif status==422:
+                    self.cooldown[model]=self.clock()+20
                 elif status>=500:
                     self.cooldown[model]=self.clock()+30
                     if self.reliable and exc.detail=="network":
@@ -212,13 +242,6 @@ class Router:
                         self.cooldown[provider]=self.clock()+30
                 # Invalid/truncated JSON or unsupported schema falls through
                 # without weakening the schema. No retry of paid-only variants.
-        if self.local and 'local-qwen' not in excluded:
-            from local_llm import complete_adaptive
-            text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
-                                   temperature=temperature,prefer="quality")
-            validate_json(text,schema)
-            self._event("local-qwen","accepted_json")
-            return text
         raise RuntimeError("All configured text models unavailable")
 
     def create(self,**kwargs):

@@ -90,7 +90,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     for attempt in range(max_attempts):
         screenplay = None
         try:
-            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer") as writer_role:
+            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first and settings.language=="en" else None) as writer_role:
                 candidate = None
                 if draft_writer is None:
                     from editorial_seed import seed_draft
@@ -125,18 +125,32 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     screen_narration(screenplay, evidence, studio.llm, path=report)
             # Audience-first production combines material factual accuracy and
             # editorial quality in one independent review, not per-scene quote copying.
-            with model_role("creative_reviewer",exclude=set(writer_role["accepted"])) as editor_role:
+            with model_role("creative_reviewer",exclude=set(writer_role["accepted"]),allow_reuse=audience_first) as editor_role:
                 if audience_first:
                     if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                     if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         from editorial_quality import audit_claim_support
-                        with model_role("fact_reviewer",exclude=set(writer_role["accepted"]+editor_role["accepted"])) as fact_role:
+                        previous_models=set(writer_role["accepted"]+editor_role["accepted"])
+                        preference="qwen/qwen3.8-27b" if settings.language=="en" else None
+                        with model_role("fact_reviewer",prefer=preference,exclude=previous_models,allow_reuse=True) as fact_role:
                             verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                        if verdict["state"]=="unavailable" and fact_role["accepted"]:
+                            # An accepted JSON response can still omit valid source
+                            # proof. Retry this review once, not the writer. Never
+                            # shop for a positive verdict after a substantive rejection.
+                            failed_reviewers=set(fact_role["accepted"])
+                            with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers) as retry_role:
+                                verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                            fact_role["accepted"].extend(retry_role["accepted"])
                         quality["independent_claim_review"]=verdict
+                        quality["reviewer_model_reused"]=bool(previous_models & set(fact_role["accepted"]))
                         if verdict["state"]=="unavailable":
                             raise RuntimeError("science_review_unavailable: "+verdict["reason"])
+                        if verdict["state"]=="passed" and verdict.get("claim_anchors"):
+                            quality["claim_anchors"]=verdict["claim_anchors"]
+                            quality["anchor_state"]="verified_by_fact_review"
                         if verdict["state"]!="passed":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                     from science_sources import _report
@@ -145,7 +159,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             checks=quality.get("claim_anchors",[]))
                 else:
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
-            quality.update(attempt=attempt+1,writer_models=sorted(set(writer_role["accepted"])),
+            quality.update(attempt=attempt+1,editor_model_reused=bool(set(writer_role["accepted"]) & set(editor_role["accepted"])),
+                           writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])),
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]

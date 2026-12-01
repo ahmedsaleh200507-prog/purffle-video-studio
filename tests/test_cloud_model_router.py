@@ -122,3 +122,28 @@ class RouterTests(unittest.TestCase):
         self.assertFalse(nvidia_allowed({"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
 
 if __name__=="__main__":unittest.main()
+
+
+def test_review_role_can_reuse_available_model_without_skipping_schema():
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        calls.append(kw["json"]["model"])
+        return response() if kw["json"]["model"]=="openai/gpt-oss-120b" else response(503)
+    r=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
+    with model_role("fact_reviewer",exclude=["openai/gpt-oss-120b"],allow_reuse=True) as role:
+        assert json.loads(r.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+    assert calls==["qwen/qwen3.8-27b","openai/gpt-oss-120b"]
+    assert role["reused"]==["openai/gpt-oss-120b"]
+
+
+def test_preferred_model_id_is_a_preference_not_an_exclusion():
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        calls.append(kw["json"]["model"])
+        return response(429) if len(calls)==1 else response()
+    r=Router({"GROQ_API_KEY":"test","GEMINI_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
+    with model_role("writer",prefer="gemini-3.1-flash-lite"):
+        r.complete(MESSAGES,schema=SCHEMA)
+    assert calls==["gemini-3.1-flash-lite","openai/gpt-oss-120b"]
