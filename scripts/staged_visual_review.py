@@ -1,5 +1,6 @@
 """Cheap checks on all candidates; slow local vision only on ranked finalists."""
 from pathlib import Path
+import os
 import re
 
 
@@ -55,6 +56,46 @@ def explicit_visual_disagreement(topic,subject,match,review):
             return False
         negatives+=1
     return negatives>=2 or (negatives>=1 and zero_frame_match(second) and zero_frame_match(theme))
+
+
+def stable_visual_evidence(topic, subject, match, review):
+    """Fixed production gate. A missing model is not a positive observation.
+    The existing CLIP crop, motion and license gates are still mandatory.
+    A positive independent frame result can carry a clip without captions,
+    but a measured zero-frame contradiction needs actual caption support.
+    """
+    from hybrid_subject_guard import profile_for, caption_state
+    from question_grounding import animal_subjects
+    from topic_footage import subject_terms, words, STOP
+    second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
+    theme=match.get("theme_review") or {}
+    positives=sum(r.get("state")=="observed" and r.get("agrees") is True
+                  and r.get("sampled_frames",0)>=3 for r in (second,theme))
+    zeros=sum(zero_frame_match(r) for r in (second,theme))
+    profile=profile_for(topic,opening=False)
+    animals=animal_subjects(topic)
+    wanted=subject_terms(next(iter(animals)) if len(animals)==1 else subject)-STOP
+    wanted-= {"main","visible","close","view","shot","video","footage","scene","group","swarm","male","female","wildlife","animal","nature"}
+    supported=[]
+    for key,row in review.get("models",{}).items():
+        if row.get("state")!="observed":
+            continue
+        caption=str(row.get("caption",""))
+        verdict=caption_state(profile,caption) if profile else "uncertain"
+        if verdict=="corroborated" or (verdict!="contradicted" and wanted & words(caption)):
+            supported.append(key)
+    if explicit_visual_disagreement(topic,subject,match,review) or zeros==2:
+        reason="contradicted_independent_visual_evidence"
+    elif not positives:
+        reason="missing_positive_independent_frame_evidence"
+    elif zeros and not supported:
+        reason="unresolved_measured_visual_conflict"
+    else:
+        reason=""
+    return {"state":"rejected" if reason else "passed","reason":reason,
+            "positive_frame_checks":positives,"zero_frame_checks":zeros,
+            "supporting_caption_models":supported,
+            "policy":"stable_visual_evidence_v1"}
 
 
 def reject_secondary(topic, match):
@@ -114,6 +155,11 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
             (theme_conflict or (second.get("state")=="observed" and second.get("agrees") is False))):
             return {"state":"rejected","reason":"caption_and_siglip_subject_conflict",
                     "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
+    if os.getenv("PURFFLE_STABLE_QUALITY")=="1":
+        evidence=stable_visual_evidence(topic,spec.object,match,review)
+        match["stable_visual_evidence"]=evidence
+        if evidence["state"]!="passed":
+            return {"state":"rejected","reason":evidence["reason"],"evidence":evidence,"visibility":visibility}
     return {"state":"reviewed","visibility":visibility,"theme_review":theme,"sample_times":list(times),
             "caption_votes":guard.get("caption_votes",{}),"models":review.get("models",{}),
             "scope":"sampled real portrait frames, not a continuous authenticity certificate"}
@@ -133,6 +179,7 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
     timeline=footage.get("visual_timeline",[])
     if not scenes or len(scenes)!=len(timeline):
         return {"state":"rejected","shots":[],"reason":"rendered_shot_report_count_mismatch"}
+    stable=os.getenv("PURFFLE_STABLE_QUALITY")=="1"
     for scene, timing in zip(scenes,timeline):
         start=float(timing["start"]); duration=float(timing["duration"])
         times=tuple(start+duration*f for f in (.15,.5,.85))
@@ -142,6 +189,11 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             frames=frame_reader(video,seconds=times)
             if len(frames)!=3:
                 raise ValueError("rendered sample decode failed")
+        except Exception as exc:
+            row.update(state="rejected" if stable else "unavailable",error_type=type(exc).__name__,reason="rendered_frame_decode_failed")
+            rows.append(row)
+            continue
+        try:
             profile=profile_for(topic,opening=False)
             from hybrid_subject_guard import PROFILES
             semantic_subject="colorful autumn foliage" if profile is PROFILES["autumn_leaf_color"] else subject
@@ -160,10 +212,17 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             prior_conflict=explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {})
             conflict=prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
+            if stable:
+                prior_quality=prior.get("stable_visual_evidence") or {}
+                # Final output cannot pass on a missing candidate review or on
+                # two non-positive final checks. One positive actual check may
+                # carry an uncertain second check; explicit joint conflicts fail.
+                conflict=conflict or prior_quality.get("state")!="passed" or not (
+                    primary["state"]=="corroborated" or (sig.get("state")=="observed" and sig.get("agrees") is True))
             row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
                        primary=primary,secondary=sig)
         except Exception as exc:
-            row.update(state="unavailable",error_type=type(exc).__name__)
+            row.update(state="rejected" if stable else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")
         rows.append(row)
     state=("rejected" if any(r["state"]=="rejected" for r in rows) else
            "corroborated" if rows and all(r["state"]=="corroborated" for r in rows) else "reviewed_with_uncertainty")

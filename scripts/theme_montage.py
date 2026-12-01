@@ -176,16 +176,23 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     def collect(target, *, final=False, allow_partial=False):
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
+        coverage_at=None
         while len(items) < 12 and time.monotonic() < deadline:
-            if sum(capacities) >= target and len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
-                break
+            if sum(capacities) >= target and len(items)>=2:
+                if len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
+                    break
+                if defer_until_voice:
+                    coverage_at=coverage_at or time.monotonic()
+                    if time.monotonic()-coverage_at>=45:
+                        break
             try:
                 plan, need = next(pending)
             except StopIteration:
                 break
             query = plan["visual_search_query"]
             idx = len(items)
-            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice else 45))
+            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice else 45),
+                                         coverage_at+45 if coverage_at is not None else float("inf"))
             start = len(visuals.report["scenes"])
             try:
                 with allow_subject_opening(idx == 0):
@@ -246,7 +253,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                      "estimated_narration_seconds":round(desired,3),
                      "verified_total_seconds":round(sum(capacities),3),
                      "opening_review":opening,"attempts":attempts})
-        if not ready and not (allow_partial and items):
+        if not ready and not allow_partial:
             raise RuntimeError(visuals.report["error"])
         print(f"[THEME MONTAGE] {len(items)} verified clips, {sum(capacities):.1f}s of independent picture coverage",flush=True)
 

@@ -486,8 +486,12 @@ class StrictVisuals:
         # Failed interval/first-shot checks are not permanent asset failures.
         # A shorter verified window or a non-opening shot can be valid.
         def rejection_scope(item):
+            interval=requested_need
+            if catalog is not None:
+                from theme_montage import candidate_interval
+                interval=candidate_interval(requested_need,item.duration)
             return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
-                    item.key, round(requested_need, 3), idx == 0)
+                    item.key, round(interval, 3), idx == 0)
 
         pool = CandidatePool()
         protected_hashes = set()
@@ -506,6 +510,10 @@ class StrictVisuals:
                     continue
                 parts = urlsplit(item.url)
                 url_key = parts.netloc.lower() + parts.path
+                if catalog is not None:
+                    from theme_montage import candidate_interval
+                    if catalog.interval_rejected(spec.object,item.key,candidate_interval(requested_need,item.duration)):
+                        continue
                 if relaxed and (item.key in pooled_keys or url_key in pooled_urls):
                     continue
                 technical_reason = self._technical_rejections.get(item.key) or self._technical_rejections.get(url_key)
@@ -1086,6 +1094,13 @@ class StrictVisuals:
                 match["shortlist_review"] = result
                 if result["state"] == "rejected":
                     self._rejected_candidates.add(rejection_scope(item))
+                    if catalog is not None:
+                        if result["reason"]=="graphic_or_predation_caption":
+                            catalog.excluded.add(item.key)
+                        elif result["reason"] in {"two_caption_models_explicit_conflict","caption_and_siglip_subject_conflict",
+                                "independent_frames_and_caption_subject_disagreement","contradicted_independent_visual_evidence",
+                                "unresolved_measured_visual_conflict","theme_subject_too_small_on_actual_crop"}:
+                            catalog.reject_interval(spec.object,item.key,match.get("verified_interval_seconds",requested_need))
                     scene["rejections"].append({"source":item.source,"id":item.id,
                         "reason":result["reason"],"stage":"ranked_finalist_review"})
                     print("[FINALIST REJECTED]",item.id,result["reason"],flush=True)

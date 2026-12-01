@@ -122,17 +122,27 @@ class TopicCandidateCatalog:
         self.entries={}
         self.query_results={}
         self.excluded=set()
+        self.rejected_intervals=set()
         self.searches=0
         self.reused=0
 
+    def reject_interval(self,subject,key,seconds):
+        self.rejected_intervals.add((str(subject).strip().casefold(),key,round(float(seconds),3)))
+
+    def interval_rejected(self,subject,key,seconds):
+        return (str(subject).strip().casefold(),key,round(float(seconds),3)) in self.rejected_intervals
+
     def stats(self):
         return {"unique_provider_queries":self.searches,
+                "rejected_exact_intervals":len(self.rejected_intervals),
                 "catalog_assets":len({k[2] for k in self.entries}),
                 "reused_candidate_offers":self.reused}
 
     def batches(self,subject,queries,sources,deadline,*,eligible=lambda item:True):
         from copy import deepcopy
+        from topic_footage import subject_terms,words
         subject=str(subject).casefold().strip()
+        subject_words=subject_terms(subject)
         sources=topic_source_order(self.topic,sources)
         offered=set()
 
@@ -141,7 +151,10 @@ class TopicCandidateCatalog:
                 rows=[item for (obj,src,key),item in self.entries.items()
                       if obj==subject and src==source and key not in offered
                       and key not in self.excluded and eligible(item)]
-                rows.sort(key=lambda i:(not (i.height>i.width>0),
+                # Explicit subject tags are a ranking cue, never a proof or
+                # eligibility gate. Relevant landscape precedes unrelated HD.
+                rows.sort(key=lambda i:(not bool(subject_words & words(getattr(i,"text",""))),
+                                        not (i.height>i.width>0),
                                         -min(i.width or 0,i.height or 0),i.rank))
                 for start in range(0,len(rows),4):
                     if time.monotonic()>=deadline:
