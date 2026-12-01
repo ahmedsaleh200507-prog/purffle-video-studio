@@ -86,3 +86,54 @@ def test_automatic_recovery_is_bounded_and_only_for_reviewed_matching_story(tmp_
     assert run.call_count==1 and recovered["seconds"]==500
     assert (target/"first-attempt-report.json").is_file()
     assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY") is None
+
+
+def test_resume_real_wav_and_mp3_without_synthesizing_or_reencoding(tmp_path,monkeypatch):
+    """Technical audio fixture, not a published video or real Piper quality test."""
+    import math,struct,wave,shutil,sys
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+    from unittest.mock import Mock,patch
+    from local_voice import provenance
+    from production_checkpoint import save_voice,load_voice
+    from coverage_first import measure_candidate,preserve_approved_voice
+    @dataclass
+    class Word:
+        text:str
+        start:float
+        end:float
+    @dataclass
+    class Speech:
+        audio:object
+        words:list
+        duration:float
+        engine:str
+        voice:str
+        timing:str
+    monkeypatch.setitem(sys.modules,"purffle_shorts.tts",SimpleNamespace(Speech=Speech))
+    monkeypatch.setitem(sys.modules,"purffle_shorts.timing",SimpleNamespace(Word=Word,tokenize=lambda text,lang:text.split()))
+    monkeypatch.setitem(sys.modules,"purffle_shorts.pipeline",SimpleNamespace(END_PAD=.6))
+    source=tmp_path/"original.wav"
+    with wave.open(str(source),"wb") as w:
+        w.setparams((1,2,16000,0,"NONE","not compressed"))
+        w.writeframes(b"".join(struct.pack("<h",int(10000*math.sin(2*math.pi*220*i/16000))) for i in range(32000)))
+    settings=SimpleNamespace(language="en",tts_engine="piper")
+    screenplay=SimpleNamespace(narration="Verified narration.")
+    speech=Speech(source,[Word("Verified",.1,.8),Word("narration.",.9,1.9)],2.,"piper","en_US-joe-medium","aligned")
+    speech.provenance=provenance("en")
+    first=Checkpoint(tmp_path/"run1","topic","en","revision")
+    save_voice(first,speech,screenplay,settings)
+    preserve_approved_voice(speech,screenplay,settings,tmp_path/"artifacts1",stage_cache=first)
+    mp3=(tmp_path/"artifacts1"/"approved-narration"/"narration.mp3").read_bytes()
+    assert len(mp3)>1024
+    shutil.copytree(tmp_path/"run1",tmp_path/"run2")
+    source.unlink()
+    second=Checkpoint(tmp_path/"run2","topic","en","revision")
+    studio=SimpleNamespace(_speak=Mock(side_effect=AssertionError("TTS must not run")))
+    result,prepared=measure_candidate(studio,settings,screenplay,tmp_path/"trial",5.,stage_cache=second)
+    assert result["state"]=="fits" and prepared.speech.words==speech.words
+    studio._speak.assert_not_called()
+    with patch("output_qa.export_narration_mp3",side_effect=AssertionError("MP3 must not be encoded again")):
+        preserve_approved_voice(prepared.speech,screenplay,settings,tmp_path/"artifacts2",stage_cache=second)
+    assert (tmp_path/"artifacts2"/"approved-narration"/"narration.mp3").read_bytes()==mp3
+    assert load_voice(second,SimpleNamespace(narration="Different narration."),settings) is None

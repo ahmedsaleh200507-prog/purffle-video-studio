@@ -341,7 +341,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: media_cache/production-checkpoints
-          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}
+          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
             purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-
       - name: Syntax and regression tests
@@ -477,6 +477,10 @@ jobs:
           except (OSError,ValueError):
               complete=False
           root=Path("media_cache/production-checkpoints")
+          # A killed worker may leave a partially copied file; never upload it.
+          for partial in root.rglob("*.part"):
+              if partial.is_file():
+                  partial.unlink()
           if not complete and any(root.glob("*/*.json")):
               with open(os.environ["GITHUB_OUTPUT"],"a") as out:
                   out.write("save=true\n")
@@ -487,7 +491,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: media_cache/production-checkpoints
-          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.slot }}
+          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
       - name: Remove transient render work
         if: always() && steps.selected.outputs.render == 'true'
         run: |
