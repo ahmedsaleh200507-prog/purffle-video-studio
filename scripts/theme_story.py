@@ -124,6 +124,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         with model_role("fact_reviewer",exclude=set(writer_role["accepted"]+editor_role["accepted"])) as fact_role:
                             verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
                         quality["independent_claim_review"]=verdict
+                        if verdict["state"]=="unavailable":
+                            raise RuntimeError("science_review_unavailable: "+verdict["reason"])
                         if verdict["state"]!="passed":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                     from science_sources import _report

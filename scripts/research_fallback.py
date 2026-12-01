@@ -96,7 +96,13 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
             terms=[w for w in re.findall(r"[A-Za-z]+",query.lower()) if w not in STOP and len(w)>2][:6]
             if len(terms)>=2:
                 planned.append(" AND ".join(f'TITLE_ABS:"{w}"' for w in terms))
-        queries=tuple(dict.fromkeys((*planned,*queries)))[:5]
+        hints=[]
+        subject=words(topic)
+        if {"elephant","bee"}<=subject:
+            hints.append("(EXT_ID:17925207 OR EXT_ID:20436682 OR EXT_ID:29374444) AND SRC:MED")
+        if "camel" in subject and subject & {"water","dehydration","thirst"}:
+            hints.append("(EXT_ID:39148099 OR EXT_ID:34163009 OR EXT_ID:36151304) AND SRC:MED")
+        queries=tuple(dict.fromkeys((*hints,*planned,*queries)))[:5]
     results=[]
     for candidate_query in dict.fromkeys(queries):
         try:

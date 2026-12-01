@@ -363,6 +363,31 @@ def relevant_extract(raw,topic,queries):
     return " ".join(output)
 
 
+def full_reference_extract(client,endpoint,pageid):
+    """TextExtracts allows full content for one page per request.
+    Never set exchars above the documented 1200 maximum.
+    """
+    import requests
+    try:
+        with client.get(endpoint,params={"action":"query","pageids":str(int(pageid)),
+                "prop":"extracts","explaintext":1,"format":"json","formatversion":2},
+                headers={"User-Agent":"PurffleVideoStudio/3.0 (+https://github.com/ahmedsaleh200507-prog/purffle-video-studio)","Accept":"application/json"},
+                timeout=(6,14),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:
+                return ""
+            chunks=[];size=0
+            for chunk in response.iter_content(16384):
+                size+=len(chunk)
+                if size>600000:
+                    return ""
+                chunks.append(chunk)
+        rows=(json.loads(b"".join(chunks)).get("query") or {}).get("pages") or []
+        return next((str(row.get("extract") or "") for row in rows
+                     if str(row.get("pageid"))==str(pageid)),"")
+    except (requests.RequestException,RuntimeError,ValueError,TypeError,AttributeError,OSError):
+        return ""
+
+
 def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=()) -> Evidence:
     """Fail closed if no source can be retrieved; no model-generated URLs.
 
@@ -406,14 +431,15 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     # A transient failure on the first query must not prevent valid backup
     # source queries. Still fail closed if no real reference is returned.
     source_errors = []
+    expanded_pages=set()
     for search_query in queries:
         try:
             response = client.get(
                 endpoint,
                 params={"action": "query", "generator": "search",
                         "gsrsearch": search_query, "gsrnamespace": 0, "gsrlimit": 5,
-                        "prop": "extracts", **({} if extra_queries else {"exintro":1}), "explaintext": 1,
-                        "exchars": 10000 if extra_queries else 3200, "format": "json", "formatversion": 2},
+                        "prop": "extracts", "exintro":1, "explaintext":1, "exlimit":5,
+                        "format": "json", "formatversion": 2},
                 headers={"User-Agent": "PurffleVideoStudio/3.0 (+https://github.com/ahmedsaleh200507-prog/purffle-video-studio)",
                          "Accept": "application/json"},
                 timeout=(6, 14), allow_redirects=False, stream=True)
@@ -443,6 +469,10 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         for page in pages:
             title = str(page.get("title") or "").strip()
             raw_extract = str(page.get("extract") or "")
+            pageid=page.get("pageid")
+            if extra_queries and title and pageid and pageid not in expanded_pages and len(expanded_pages)<4 and (words(title)&search_terms):
+                expanded_pages.add(pageid)
+                raw_extract=full_reference_extract(client,endpoint,pageid) or raw_extract
             extract = relevant_extract(raw_extract,topic,extra_queries) if extra_queries else re.sub(r"\s+", " ",raw_extract).strip()
             if (not title or title.casefold().startswith(('list of ', 'liste der ', 'liste von ')) or page.get("missing") or len(extract) < 180
                     or "may refer to:" in extract[:150].casefold()):
@@ -1165,6 +1195,9 @@ def screen_answer_sources(llm,topic,bundle):
         "required":["source_id","quote"],"additionalProperties":False}}},
         "required":["selected"],"additionalProperties":False}
     sources={str(s.get("id","")):s for s in bundle.sources}
+    # The source gate sees bounded, real excerpts; keep the exact same
+    # passages available to writer and verifier afterwards.
+    sources={k:dict(s,excerpt=str(s.get("excerpt",""))[:3600]) for k,s in sources.items()}
     from cloud_model_router import model_role
     with model_role("source_reviewer"):
         result=llm.complete_json(

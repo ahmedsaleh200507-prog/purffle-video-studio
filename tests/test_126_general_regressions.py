@@ -66,3 +66,16 @@ def test_long_reference_passage_is_real_text():
     raw="An introductory sentence. Other background information. "+passage
     selected=relevant_extract(raw,"Why do elephants fear bees?",("elephant bee sound retreat",))
     assert passage in selected
+
+
+def test_full_reference_fetch_uses_single_page_no_illegal_char_limit():
+    import json
+    from science_sources import full_reference_extract
+    response=Mock(status_code=200)
+    response.__enter__=Mock(return_value=response)
+    response.__exit__=Mock(return_value=False)
+    response.iter_content.return_value=[json.dumps({"query":{"pages":[{"pageid":123,"extract":"Full article text."}]}}).encode()]
+    client=Mock();client.get.return_value=response
+    assert full_reference_extract(client,"https://en.wikipedia.org/w/api.php",123)=="Full article text."
+    params=client.get.call_args.kwargs["params"]
+    assert params["pageids"]=="123" and "exchars" not in params and "exintro" not in params
