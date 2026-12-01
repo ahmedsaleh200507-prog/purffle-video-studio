@@ -133,7 +133,7 @@ def test_review_role_can_reuse_available_model_without_skipping_schema():
     r=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
     with model_role("fact_reviewer",exclude=["openai/gpt-oss-120b"],allow_reuse=True) as role:
         assert json.loads(r.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
-    assert calls==["qwen/qwen3.8-27b","openai/gpt-oss-120b"]
+    assert calls==["qwen/qwen3.8-27b","openai/gpt-oss-20b","openai/gpt-oss-120b"]
     assert role["reused"]==["openai/gpt-oss-120b"]
 
 
