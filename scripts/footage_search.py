@@ -95,10 +95,13 @@ def discover_portrait_first(registry, sources, queries, deadline, deferred, *, w
 
 def topic_source_order(topic, sources):
     """Prioritize relevant existing indexes; never introduce a new provider."""
+    import re
     from topic_footage import words
-    terms=words(topic)
     text=str(topic).casefold()
-    if terms & {"moon","planet","space","rocket","mars","sun","astronaut","eclipse","galaxy","telescope"}:
+    # Proper nouns (Mars, Venus) are not English plurals. Use raw tokens
+    # alongside normalized stock vocabulary for provider routing only.
+    terms=words(topic)|set(re.findall(r"[a-zäöüß]+",text))
+    if terms & {"moon","planet","space","rocket","mars","venus","mercury","jupiter","saturn","uranus","neptune","sun","astronaut","eclipse","galaxy","telescope"}:
         preferred=("nasa-video","wikimedia-video","pixabay","coverr-video")
     elif terms & {"volcano","lava","earthquake","geyser","glacier","geology","hurricane"}:
         preferred=("usgs-video","nps-video","wikimedia-video","pixabay","coverr-video")

@@ -89,3 +89,4 @@ def test_animal_search_prioritizes_wildlife_indexes_not_space():
     sources=["nasa-video","archive-video","nps-video","pixabay","wikimedia-video"]
     assert topic_source_order("Why do seals clap underwater?",sources)==["pixabay","wikimedia-video","nps-video","archive-video"]
     assert topic_source_order("Why is Mars red?",sources)[0]=="nasa-video"
+    assert topic_source_order("Why is Venus hot?",sources)[0]=="nasa-video"

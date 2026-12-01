@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Resolve visual disagreement jointly and audit all narration blocks'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Preserve proper planet names in provider routing'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
