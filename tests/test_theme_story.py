@@ -339,3 +339,18 @@ def test_coverage_does_not_measure_editorially_rejected_drafts(monkeypatch, tmp_
     assert result[1] is story
     assert writer.call_count == 2
     duration.assert_called_once_with(story)
+
+
+def test_editorial_review_gets_actual_first_eight_spoken_words():
+    import json
+    from editorial_quality import assess,DIMENSIONS
+    llm=Mock()
+    llm.complete_json.return_value={"scores":{k:9 for k in DIMENSIONS},
+        "exact_question_answered":True,"has_concrete_supported_surprise":True,
+        "no_unsupported_or_misleading_claims":True,"revision":""}
+    narration="One two three four five six seven eight nine ten."
+    script=SimpleNamespace(scenes=[SimpleNamespace(narration=narration)])
+    assess(llm,"test","en",script,Evidence("test",(),"model_screened_reference"),audience_first=True)
+    data=json.loads(llm.complete_json.call_args.args[1])
+    assert data["opening_spoken_words"]=="One two three four five six seven eight"
+    assert data["narration"]==[narration]

@@ -100,6 +100,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         system = (
             "Review this short as an audience-first science video editor. Prioritize a hook that immediately "
             "makes someone curious, a surprising true insight, clear conversational speech, and a satisfying answer. "
+            "Judge the first six to eight spoken words on their own before reading the rest. A strong fact that appears only after a long, generic setup cannot earn a high opening score. Read the actual narration aloud mentally; penalize clumsy clauses, jargon, translated-sounding phrasing, formulaic AI transitions, and generic endings. "
             "Score each of the seven dimensions honestly: 8 is strong and suitable for a short, 9 excellent, 10 outstanding. Aim for 9 or above through genuine writing quality rather than score inflation. Never assign a high score to generic stock phrases, robotic delivery, a missing qualifier, or an unsupported dramatic opening. "
             "Do not demand academic completeness, exact technical terminology, a literal source quotation for each scene, "
             "or every secondary detail. Allow ordinary paraphrases, rounded descriptions, clearly figurative comparisons, "
@@ -125,6 +126,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         schema["required"].append("anchors")
         system += (" For a passing verdict also return one to four anchors for the central causal mechanism and the surprising fact if distinct. Each anchor has a one-based scene number, claim copied verbatim from narration, source_id from the supplied reference, quote copied verbatim (at least 20 characters) from its excerpt in the original language, and role mechanism or surprise. At least one mechanism anchor is mandatory. Do not invent, paraphrase or translate the quotation. If evidence is insufficient, mark the factual flag false and explain the actual missing support. No extra model call is needed.")
     prompt=json.dumps({"topic":topic,"language":language,"narration":texts,
+                       "opening_spoken_words":" ".join(texts[0].split()[:8]) if texts else "",
                        "reference_context":reference_context(evidence)},ensure_ascii=False)
     try:
         result=llm.complete_json(system,prompt,schema)

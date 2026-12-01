@@ -320,8 +320,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             remaining=tuple((row,need) for row in fresh for need in (9.,4.5))
             # Never spend this bounded recovery on the exact same query and
             # requested interval. The catalog also retains candidate failures.
-            pending=chain(remaining,pending,interval_requests(candidates,normal_need))
-            pending=(pair for pair in pending if (pair[0]["visual_search_query"],round(float(pair[1]),3)) not in attempted)
+            def untried(requests):
+                seen=set(attempted)
+                for row,need in requests:
+                    key=(row["visual_search_query"],round(float(need),3))
+                    if key not in seen:
+                        seen.add(key)
+                        yield row,need
+            pending=untried(chain(remaining,pending,interval_requests(candidates,normal_need)))
             with use_theme(), use_hybrid():
                 collect(total, final=True, allow_partial=True, measured=True)
             return
