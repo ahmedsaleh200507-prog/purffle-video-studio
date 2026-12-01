@@ -86,3 +86,10 @@ def test_zebra_predation_metadata_and_caption_are_not_safe_stock():
         result=review_shortlisted(topic,spec,"clip",6,{"hybrid_subject_guard":{"state":"corroborated"}})
     assert result["state"]=="rejected"
     assert result["reason"]=="graphic_or_predation_caption"
+
+
+def test_specific_lookalike_conflict_cannot_be_erased_by_generic_positive():
+    from staged_visual_review import named_subject_conflict
+    review = {"models": {"florence": {"state": "observed", "caption": "A seal in water."},
+                         "qwen": {"state": "observed", "caption": "A sea lion swimming."}}}
+    assert named_subject_conflict("Why do seals clap underwater?", review) == "unresolved_measured_visual_conflict"

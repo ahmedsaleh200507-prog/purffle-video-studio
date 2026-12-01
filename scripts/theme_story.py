@@ -115,11 +115,6 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 count=len(re.findall(r"\b[\w'-]+\b"," ".join(str(s.narration) for s in screenplay.scenes)))
                 if duration_check is None and count>word_budget:
                     raise RuntimeError(f"coverage_word_limit: {count} words exceeds {word_budget}; remove nonessential details, preserve the complete answer")
-                if duration_check is not None:
-                    measured=duration_check(screenplay)
-                    if measured.get("state")!="fits":
-                        word_budget=max(12, min(word_budget-1, measured["next_word_budget"]))
-                        raise RuntimeError(f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; shorten the existing narration toward {word_budget} words")
             if duration_check is None and estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
             fact_role = {"accepted":[]}
@@ -153,9 +148,22 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
+            # Never synthesize or extend the footage pool for an editorially rejected draft.
+            # Only a source-supported candidate is eligible for measured duration fitting.
+            duration_error = ""
+            if quality["state"] == "passed" and duration_check is not None:
+                measured = duration_check(screenplay)
+                quality["duration_check"] = measured
+                if measured.get("state") != "fits":
+                    word_budget = max(12, min(word_budget-1, measured["next_word_budget"]))
+                    duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
+                                      f"shorten the existing narration toward {word_budget} words")
+                    quality.update(state="duration_revision_required", reason=duration_error)
             quality_attempts.append(quality)
             write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
+            if duration_error:
+                raise RuntimeError(duration_error)
             if quality["state"]=="unavailable":
                 raise RuntimeError("editorial_quality_unavailable: no valid quality assessment")
             if quality["state"]!="passed":

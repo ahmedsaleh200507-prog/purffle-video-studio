@@ -78,10 +78,12 @@ def named_subject_conflict(topic, review):
     def close_alternative(caption):
         return animal=="seal" and bool(re.search(r"\b(?:sea[ -]?lions?|fur seals?|walrus(?:es)?)\b", caption, re.I))
     positive=[c for c in captions if animal in words(c) and not close_alternative(c)]
-    if positive:
-        return ""
+    # A generic positive label cannot resolve a specific lookalike identification.
+    # Defer to another candidate rather than turn a disagreement into approval.
     if any(close_alternative(c) for c in captions):
         return "unresolved_measured_visual_conflict"
+    if positive:
+        return ""
     negatives=0
     human={"person","people","human","crowd","man","woman","men","women"}
     for caption in captions:

@@ -323,3 +323,19 @@ def test_actual_voice_is_authoritative_over_word_estimate(monkeypatch,tmp_path):
     duration.assert_called_once_with(story)
     writer.assert_called_once()
     assert result[1] is story
+
+
+def test_coverage_does_not_measure_editorially_rejected_drafts(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT", str(tmp_path / "science.json"))
+    story = SimpleNamespace(scenes=[SimpleNamespace(narration="A natural and complete answer."),
+                                    SimpleNamespace(narration="A supported explanation with a specific payoff.")])
+    studio = SimpleNamespace(llm=Mock())
+    writer = Mock(return_value=(story, None, "simple_source_story"))
+    evidence = Evidence("test", (), "model_screened_reference")
+    duration = Mock(return_value={"state": "fits", "duration": 12.0})
+    rejected = {"state": "revision_required", "scores": {"hook": 5}, "revision": "Improve hook"}
+    with patch("editorial_quality.assess", side_effect=[rejected, {"state": "passed"}]), patch("science_sources.screen_narration"), patch("science_fact_guard.validate_unsourced_quantities"), patch("retention_storyboard.audit_storyboard"), patch("short_recovery.save_reviewed_script"):
+        result = draft_theme_story(studio, SimpleNamespace(language="en"), "test", evidence, script_only=True, draft_writer=writer, word_budget=58, duration_check=duration)
+    assert result[1] is story
+    assert writer.call_count == 2
+    duration.assert_called_once_with(story)

@@ -80,6 +80,13 @@ def classify_failure(message: str, log_text: str = "", details=None) -> str:
     # Prefer exact V3 preflight errors over unrelated 'rate limit' text in
     # provider-health summaries; #71 had ZERO provider search attempts.
     for prefix, category in (
+        ("theme_montage_no_grounded_queries", "topic_palette_empty"),
+        ("theme_montage_insufficient_verified_seconds", "insufficient_verified_clips"),
+        ("coverage_insufficient", "insufficient_verified_clips"),
+        ("coverage_word_limit", "narration_duration_mismatch"),
+        ("coverage_actual_voice_too_long", "narration_duration_mismatch"),
+        ("coverage_story_unfit", "narration_duration_mismatch"),
+        ("coverage_voice_mismatch", "voice_invalid"),
         ("media_preflight_no_topic_palette", "topic_palette_empty"),
         ("media_preflight_insufficient_footage", "insufficient_verified_clips"),
         ("unverified_quantitative_claim", "unverified_factual_claim"),
