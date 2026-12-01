@@ -13,6 +13,9 @@ from batch import write_json
 MIN_COVERAGE=12.0
 VISUAL_BUDGET=420
 
+class CoverageInputError(RuntimeError):
+    pass
+
 def initial_word_budget(seconds,language):
     if not math.isfinite(seconds) or seconds<MIN_COVERAGE:
         raise RuntimeError("coverage_insufficient: less than 12 verified picture seconds")
@@ -25,12 +28,13 @@ def prepare_inputs(studio,settings,topic):
     from theme_montage import prepare_theme_pool
     from media_first import _grounded_candidates
     from question_grounding import animal_subjects,research_family
+    from topic_footage import related_to_topic
     plan=plan_research_search(studio.llm,topic,settings.language)
     visual_topic=plan[0] if str(settings.language).startswith("de") else topic
     # Finish any visual vocabulary LLM call before parallel research. The
     # visual verifier only uses local vision models, not the shared router.
     with use_theme(),use_hybrid():
-        plans=_grounded_candidates(visual_topic)
+        plans=[p for p in _grounded_candidates(visual_topic) if related_to_topic(visual_topic,p['object'],p['visual_search_query'])]
         if not plans and not animal_subjects(visual_topic) and not research_family(visual_topic):
             plans=_grounded_candidates(visual_topic,studio.llm)
     start=time.monotonic()
@@ -44,10 +48,12 @@ def prepare_inputs(studio,settings,topic):
         except Exception as visual_error:
             if future.done() and future.exception() is not None:
                 future.result()
-            raise visual_error
+            # If research is still running, distinguish its eventual failure.
+            future.result()
+            raise CoverageInputError(str(visual_error)) from visual_error
         evidence,actual_plan=future.result()
     if len(palette.items)<2 or sum(palette.capacities)<MIN_COVERAGE:
-        raise RuntimeError("coverage_insufficient: need at least two unique verified clips and 12 seconds")
+        raise CoverageInputError("coverage_insufficient: need at least two unique verified clips and 12 seconds")
     print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
           "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
     return evidence,actual_plan,palette

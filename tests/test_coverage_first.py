@@ -47,3 +47,39 @@ def test_elephant_bee_real_research_family():
     assert research_family(topic)=="elephant_bees"
     assert reference_relevant(topic,"Bee threat elicits alarm call in African elephants","The sound of disturbed African honeybees causes African elephants to retreat and produce warning vocalizations.")
     assert not reference_relevant(topic,"Elephant habitat","Elephants inhabit savannahs and forests.")
+
+
+def test_picture_pool_is_collected_before_narration_and_never_extends(monkeypatch,tmp_path):
+    import json
+    from unittest.mock import patch
+    from theme_montage import prepare_theme_pool,use_independent_montage
+    @dataclass
+    class Shot:
+        index:int
+        start:float
+        end:float
+        @property
+        def duration(self): return self.end-self.start
+    pipeline=SimpleNamespace(SceneTiming=Shot,split_shots=Mock())
+    monkeypatch.setitem(sys.modules,"purffle_shorts",SimpleNamespace(pipeline=pipeline))
+    monkeypatch.setenv("MEDIA_FIRST_WORK_DIR",str(tmp_path/"clips"))
+    monkeypatch.setenv("MEDIA_FIRST_REPORT",str(tmp_path/"plan.json"))
+    monkeypatch.setenv("FOOTAGE_REPORT",str(tmp_path/"footage.json"))
+    monkeypatch.setenv("PURFFLE_VLM_REUSE","0")
+    class Visuals:
+        credits=set()
+        def __init__(self): self.report={"scenes":[]}
+        def _save(self): (tmp_path/"footage.json").write_text(json.dumps(self.report))
+        def for_scene(self,idx,query,raw,topic,need,dest):
+            if idx>=3:
+                raise RuntimeError("No suitable verified REAL VIDEO")
+            self.report["scenes"].append({"index":idx+1,"status":"selected","plan":json.loads(raw),"required_seconds":6.02})
+            return SimpleNamespace(duration=6.4,source="fixture",id=str(idx))
+    with patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
+        palette=prepare_theme_pool("How can camels survive without water?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True)
+        assert sum(palette.capacities)==pytest.approx(17.7)
+        assert palette.start is None and palette.extend is None
+        media=palette.media_map
+        with use_independent_montage(palette,media):
+            shots=pipeline.split_shots([Shot(0,0,16.6)],[],0)
+        assert shots[-1].end==16.6 and len(shots)==len(media)>=2

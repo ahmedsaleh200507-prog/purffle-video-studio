@@ -189,6 +189,10 @@ def main(*, script_only=False):
                     evidence, search_plan = discover_production_evidence(
                         os.environ['VIDEO_TOPIC'], s.language, studio.llm)
             except RuntimeError as source_error:
+                from coverage_first import CoverageInputError
+                if isinstance(source_error,CoverageInputError):
+                    stage='verified_picture_preflight'
+                    raise
                 from science_sources import write_source_failure
                 write_source_failure(str(source_error),
                                      os.environ.get('SCIENCE_REPORT', 'science-report.json'))
