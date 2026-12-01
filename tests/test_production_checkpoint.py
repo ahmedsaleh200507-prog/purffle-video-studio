@@ -55,3 +55,34 @@ def test_source_and_voice_files_survive_different_working_directory(tmp_path):
     assert Checkpoint(tmp_path/"second-run","other question","de","commit").get("research","same question") is None
     assert Checkpoint(tmp_path/"second-run","same question","en","commit").get("research","same question") is None
     assert Checkpoint(tmp_path/"second-run","same question","de","different commit").get("research","same question") is None
+
+
+def test_automatic_recovery_is_bounded_and_only_for_reviewed_matching_story(tmp_path,monkeypatch):
+    from batch import should_retry_approved_stages,retry_approved_stages
+    from unittest.mock import patch
+    from production_checkpoint import write
+    monkeypatch.setenv("PURFFLE_STAGE_CHECKPOINT_DIR",str(tmp_path/"checkpoints"))
+    monkeypatch.setenv("PURFFLE_SINGLE_SHORTS_PIPELINE","1")
+    monkeypatch.setenv("GITHUB_SHA","revision")
+    target=tmp_path/"video_01"
+    target.mkdir()
+    result={"status":"failed","producer_commit":"revision","topic":"question","language":"en",
+            "seconds":420,"stage":"verified_picture_preflight","error":"coverage_insufficient"}
+    assert not should_retry_approved_stages(result,target)
+    write(target/"reviewed-script.json",{"reviewed":True,"topic":"other question","language":"en"})
+    assert not should_retry_approved_stages(result,target)
+    write(target/"reviewed-script.json",{"reviewed":True,"topic":"question","language":"en"})
+    assert should_retry_approved_stages(result,target)
+    assert not should_retry_approved_stages({**result,"producer_commit":"old"},target)
+    assert not should_retry_approved_stages({**result,"seconds":901},target)
+    assert not should_retry_approved_stages({**result,"stage":"coverage_first_story","error":"science_review_unavailable"},target)
+    import os
+    def retry(*args,**kwargs):
+        assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"
+        assert kwargs["timeout"]==300
+        return {"status":"ok","seconds":80}
+    with patch("batch.run_job",side_effect=retry) as run:
+        recovered=retry_approved_stages(1,"en|question",tmp_path,result)
+    assert run.call_count==1 and recovered["seconds"]==500
+    assert (target/"first-attempt-report.json").is_file()
+    assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY") is None

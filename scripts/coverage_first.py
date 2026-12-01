@@ -41,9 +41,20 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
             print("[CHECKPOINT RESUMED] answer-screened sources and research plan",flush=True)
         except (ValueError,TypeError,KeyError,IndexError):
             evidence=None
+    approved=load_approved_story(stage_cache,topic,settings)
+    import os
+    resume_only=os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"
+    if approved and evidence is None:
+        evidence=approved[3]
+        saved_plan=approved[4].get("plan")
+        if saved_plan and len(saved_plan)==2:
+            plan=(str(saved_plan[0]),tuple(saved_plan[1]))
+        else:
+            plan=(topic,())
+    if resume_only and not approved:
+        raise CoverageInputError("checkpoint_recovery_unavailable: no compatible fully approved story; no redrafting")
     if evidence is None:
         plan=plan_research_search(studio.llm,topic,settings.language)
-    approved=load_approved_story(stage_cache,topic,settings)
     resume_total=None
     if approved:
         from production_checkpoint import load_voice
@@ -73,7 +84,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     def collect_picture():
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
-                coverage_first=True,budget_seconds=VISUAL_BUDGET,candidate_plans=plans,
+                coverage_first=True,budget_seconds=120 if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total)
     # Research and narration use the text router on the calling thread.
@@ -260,8 +271,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             print("[CHECKPOINT RESUMED] approved story without text-model calls",flush=True)
             result=check(screenplay)
             if result["state"]!="fits":
-                if result["duration"]<60:
-                    raise CoverageInputError("coverage_insufficient: resumed approved narration needs more verified footage")
+                if result["duration"]<60 or os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1":
+                    raise CoverageInputError("coverage_insufficient: resumed approved narration needs more verified footage or exceeds format duration")
                 # The actual measured voice exceeds the format limit, so only
                 # this invalid story stage must be rewritten by existing logic.
                 resumed=None

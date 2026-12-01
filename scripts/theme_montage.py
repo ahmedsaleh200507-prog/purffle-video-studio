@@ -217,7 +217,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
     if coverage_first and stage_cache is not None:
-        from production_checkpoint import restored_clips
+        from production_checkpoint import restored_clips,restore_visual_rejections
+        restore_visual_rejections(stage_cache,topic,visuals)
         for item,plan,row,cap,opening in restored_clips(stage_cache,topic,visuals):
             if not items and opening.get("state")!="selected":
                 # Only a previously verified first shot may resume as opening.
@@ -307,6 +308,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 from production_checkpoint import save_clip
                 save_clip(stage_cache,topic,item,plans[-1],row,cap,visuals.report.get("opening_review",{}))
         palette.credits.update(visuals.credits)
+        if stage_cache is not None:
+            from production_checkpoint import save_visual_rejections
+            save_visual_rejections(stage_cache,topic,visuals)
         word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in getattr(script,"scenes",()))))
         minimum = target if measured else 12.0 if coverage_first else target if final else word_count / 3.0 + .6
         # Initial coverage is provisional: actual speech may be substantially
@@ -357,7 +361,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         if coverage_first:
             # One bounded extension of the same pool, using the remaining
             # interval queue and cached candidates, never a new search pipeline.
-            deadline = now + 120
+            deadline = now + (60 if os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1" else 120)
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
             used_queries={query for query,_ in attempted}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]

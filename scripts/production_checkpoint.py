@@ -173,7 +173,12 @@ def load_approved_story(store,topic,settings):
         payload=data["payload"]
         if payload.get("topic")!=topic or payload.get("language")!=settings.language:
             return None
-        screenplay=script.normalize(payload,topic,"facts",settings.language)
+        from theme_story import use_theme
+        from hybrid_visual import use_hybrid
+        # The original accepted draft was normalized in theme mode. The
+        # legacy normalizer can replace it with a fixed dossier otherwise.
+        with use_theme(),use_hybrid():
+            screenplay=script.normalize(payload,topic,"facts",settings.language)
         narration=[str(s.narration) for s in screenplay.scenes]
         if narration!=quality["narration"] or not validate_claim_anchors(
                 quality.get("claim_anchors"),narration,evidence.sources,topic=topic):
@@ -232,7 +237,7 @@ def load_voice(store,screenplay,settings):
             return None
         print("[CHECKPOINT RESUMED] original Piper audio and native word timing",flush=True)
         return speech
-    except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError,ImportError,EOFError):
+    except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError,ImportError,EOFError,wave.Error):
         return None
 
 def save_clip(store,topic,item,plan,row,capacity,opening):
@@ -266,6 +271,8 @@ def save_clip(store,topic,item,plan,row,capacity,opening):
                 "download_evidence","source_url","downloaded_file")}
         proof["source_url"]=lic["source_page"]
         proof["downloaded_file"]=""
+        from studio_runtime import _redact
+        proof=json.loads(_redact(json.dumps(proof,ensure_ascii=False,default=str)))
         metadata={"row":proof,"plan":plan,"capacity":float(capacity),
                   "opening":opening if row.get("index")==1 else {},
                   "credit":str(item.credit),"source":item.source,"id":str(item.id)}
@@ -295,7 +302,7 @@ def restored_clips(store,topic,visuals):
             row,plan=m["row"],m["plan"]
             lic=row["license"]
             if (row["status"]!="selected" or row["sha256"]!=key[5:] or
-                    row["source"] not in visuals.sources or row["source"] in ("pexels","coverr-video") or
+                    row["source"] not in visuals.s.visual_sources or row["source"] in ("pexels","coverr-video") or
                     not LicenseValidator.validate(lic) or lic.get("attribution_required") or
                     not footage_allowed(row["source"],scene_era(plan),row["metadata_text"],row.get("recorded_date",""))):
                 continue
@@ -337,3 +344,24 @@ def invalidate_clips(store,topic,hashes):
                         path.unlink(missing_ok=True)
     except (OSError,ValueError,TypeError,AttributeError):
         pass
+
+
+def save_visual_rejections(store,topic,visuals):
+    if store is None:
+        return
+    # Retain only measured, deterministic technical rejects. Network,
+    # exhausted budgets, uncertain model verdicts and unavailable reviews
+    # must be allowed to recover on a later attempt.
+    rows=getattr(visuals,"_technical_rejections",{})
+    safe={str(key):str(reason)[:300] for key,reason in rows.items()
+          if str(reason).startswith(("Known source below 720 short side",
+                                    "insufficient_native_resolution",
+                                    "Known source cannot fill"))}
+    safe_put(store,"technical-rejections",topic,safe)
+
+def restore_visual_rejections(store,topic,visuals):
+    if store is None:
+        return
+    rows=store.get("technical-rejections",topic)
+    if isinstance(rows,dict):
+        visuals._technical_rejections.update({str(k):str(v) for k,v in rows.items()})

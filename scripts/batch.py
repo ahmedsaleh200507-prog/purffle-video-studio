@@ -551,6 +551,60 @@ def write_consolidated_diagnostics(out: Path, results: list):
     print(f'[DIAGNOSTICS] {destination} ({destination.stat().st_size} bytes)', flush=True)
 
 
+def should_retry_approved_stages(result,target):
+    """One bounded stage-only retry; never launch another full production."""
+    if (os.getenv("PURFFLE_SINGLE_SHORTS_PIPELINE")!="1" or
+            not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok" or
+            result.get("producer_commit")!=_producer_revision()):
+        return False
+    if float(result.get("seconds") or 0)>=900:
+        return False
+    # This report is emitted only after the independent scientific and
+    # editorial review. The child will additionally verify the exact scoped
+    # checkpoint before any search or synthesis is permitted.
+    from production_checkpoint import read
+    approved=read(target/"reviewed-script.json") or {}
+    if (approved.get("reviewed") is not True or approved.get("topic")!=result.get("topic")
+            or approved.get("language")!=result.get("language")):
+        return False
+    error=str(result.get("error","")).lower()
+    stage=result.get("stage")
+    return (any(marker in error for marker in ("coverage_insufficient","theme_montage_insufficient_verified_seconds",
+            "final_visual_subject_conflict","opening_quality_unverified","locked male narrator unavailable",
+            "video timed out after","output_package_missing_required_file")) or
+            stage in {"verified_picture_preflight","final_opening_qa","final_visual_qa",
+                      "production","output_validation","output_package","full_timeline_qa"})
+
+def retry_approved_stages(index,raw,out,result):
+    target=out/f"video_{index:02d}"
+    if not should_retry_approved_stages(result,target):
+        return result
+    write_json(target/"first-attempt-report.json",result)
+    log=target/"purffle.log"
+    if log.is_file():
+        shutil.copy2(log,target/"first-attempt.log")
+    # Keep the approved artifacts even if retrying fails before restoration.
+    prior=target/"reviewed-script.json"
+    backup=prior.read_bytes() if prior.is_file() else None
+    old=os.environ.get("PURFFLE_CHECKPOINT_ONLY_RETRY")
+    os.environ["PURFFLE_CHECKPOINT_ONLY_RETRY"]="1"
+    print(f"[STAGE RECOVERY] video={index} one bounded checkpoint-only retry",flush=True)
+    try:
+        retry=run_job(index,raw,out,timeout=300)
+    finally:
+        if old is None:
+            os.environ.pop("PURFFLE_CHECKPOINT_ONLY_RETRY",None)
+        else:
+            os.environ["PURFFLE_CHECKPOINT_ONLY_RETRY"]=old
+        if backup is not None and not prior.is_file():
+            prior.write_bytes(backup)
+    retry["stage_recovery"]={"attempted":True,"first_error":result.get("error"),
+                             "first_seconds":result.get("seconds"),
+                             "retry_seconds":retry.get("seconds")}
+    retry["seconds"]=round(float(result.get("seconds") or 0)+float(retry.get("seconds") or 0),1)
+    write_json(target/"report.json",retry)
+    return retry
+
 def main():
     out = ROOT / 'finished'
     out.mkdir(exist_ok=True)
@@ -560,6 +614,7 @@ def main():
         if not raw:
             continue
         result = resume_completed_job(index, raw, out) or run_job(index, raw, out)
+        result = retry_approved_stages(index,raw,out,result)
         if should_retry_at_720p(result):
             original_error = {
                 'failure_category': result.get('failure_category'),
