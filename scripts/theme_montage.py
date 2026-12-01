@@ -93,10 +93,12 @@ def interval_requests(candidates, normal_need):
 
 
 def usable_picture_pool(capacities, minimum=12.):
-    """Shot count is a preference. A single substantial verified take can
-    carry the story; do not accept a tiny one-shot preview as production."""
-    return bool(capacities) and sum(capacities)+1e-6>=minimum and (
-        len(capacities)>=2 or capacities[0]>=20.)
+    """Actual verified seconds, not the number of cuts, determine coverage.
+
+    The default 12s is a search target. When the measured, independently
+    approved narration is known, the caller supplies its actual duration.
+    """
+    return bool(capacities) and all(math.isfinite(c) and c>0 for c in capacities) and sum(capacities)+1e-6>=minimum
 
 
 def candidate_interval(requested, reported_duration):
@@ -111,7 +113,7 @@ def candidate_interval(requested, reported_duration):
     return min(float(requested),9.)
 
 
-def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False):
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
     from studio_runtime import StrictVisuals, _scene_data
@@ -205,12 +207,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
 
-    def collect(target, *, final=False, allow_partial=False):
+    def collect(target, *, final=False, allow_partial=False, measured=False):
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
-        while len(items) < (5 if coverage_first else 12) and time.monotonic() < deadline and not stop():
-            if coverage_first and len(items)>=2 and sum(capacities)>=14.0:
+        while len(items) < (12 if measured or not coverage_first else 5) and time.monotonic() < deadline and not stop():
+            if measured and usable_picture_pool(capacities,target):
+                break
+            if coverage_first and not measured and len(items)>=2 and sum(capacities)>=14.0:
                 coverage_at=coverage_at or time.monotonic()
                 if sum(capacities)>=target or time.monotonic()-coverage_at>=90:
                     break
@@ -260,7 +264,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                              "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
         palette.credits.update(visuals.credits)
         word_count = len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in getattr(script,"scenes",()))))
-        minimum = 12.0 if coverage_first else target if final else word_count / 3.0 + .6
+        minimum = target if measured else 12.0 if coverage_first else target if final else word_count / 3.0 + .6
         # Initial coverage is provisional: actual speech may be substantially
         # shorter than the conservative word estimate. The exact TTS boundary
         # must still extend or fail closed before any MP4 is rendered.
@@ -309,9 +313,17 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         if coverage_first:
             # One bounded extension of the same pool, using the remaining
             # interval queue and cached candidates, never a new search pipeline.
-            deadline = now + 90
+            deadline = now + 120
+            attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
+            used_queries={query for query,_ in attempted}
+            fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]
+            remaining=tuple((row,need) for row in fresh for need in (9.,4.5))
+            # Never spend this bounded recovery on the exact same query and
+            # requested interval. The catalog also retains candidate failures.
+            pending=chain(remaining,pending,interval_requests(candidates,normal_need))
+            pending=(pair for pair in pending if (pair[0]["visual_search_query"],round(float(pair[1]),3)) not in attempted)
             with use_theme(), use_hybrid():
-                collect(total, final=True, allow_partial=True)
+                collect(total, final=True, allow_partial=True, measured=True)
             return
         deadline = now + 300
         attempted={a["query"] for a in attempts}
@@ -335,6 +347,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         challenger = max(range(len(rows)), key=lambda i: float(
             rows[i].get("match",{}).get("editorial_rank",{}).get("score",0)))
         opening = visuals.report.get("opening_review",{})
+        if opening.get("state")!="selected":
+            opening=prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)
         if challenger:
             try:
                 better = prioritize_opening(topic,[items[challenger]],[plans[challenger]],[rows[challenger]],theme_only=True)
@@ -350,8 +364,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)
         for i,row in enumerate(rows,1):
             row["index"] = i
-        visuals.report.update(scenes=list(rows),opening_review=opening,
+        visuals.report.update(scenes=list(rows),opening_review=opening,state="footage_ready",
                               verified_total_seconds=round(sum(capacities),3))
+        visuals.report.pop("error",None)
         visuals._save()
         _write_plan({"strategy":"theme_montage","topic":topic,"state":"footage_ready",
                      "narration_blocks":len(getattr(script,"scenes",())),"verified_clips":len(items),
@@ -384,7 +399,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # One bounded recovery prioritizes untried subject queries and shorter
         # intervals; every clip must pass the identical verification gates.
         collect(desired,final=True,allow_partial=True)
-        if not usable_picture_pool(capacities):
+        if not usable_picture_pool(capacities) and not allow_incomplete:
             if not stop():
                 initial_recovery_attempted=True
                 attempted={a["query"] for a in attempts}

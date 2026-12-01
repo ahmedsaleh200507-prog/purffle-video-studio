@@ -48,7 +48,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
                 coverage_first=True,budget_seconds=VISUAL_BUDGET,candidate_plans=plans,
-                stop=stop.is_set)
+                stop=stop.is_set,allow_incomplete=story_callback is not None)
     # Research and narration use the text router on the calling thread.
     # Footage has its own visual context and never calls that shared router.
     # A failed picture search cannot erase the independently reviewed story.
@@ -59,13 +59,15 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 palette=future.result()
             except Exception as exc:
                 raise CoverageInputError(str(exc)) from exc
-            if not usable_picture_pool(palette.capacities):
-                raise CoverageInputError("coverage_insufficient: need 12 verified seconds across clips, or one continuous verified 20-second clip")
+            if story_callback is None and not usable_picture_pool(palette.capacities):
+                raise CoverageInputError("coverage_insufficient: initial search did not reach 12 verified seconds")
             print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
                   "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
             return palette
         try:
+            research_started=time.monotonic()
             evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+            print("[STAGE TIMING] research_and_source_review_seconds=",round(time.monotonic()-research_started,2),flush=True)
             if story_callback is not None:
                 return story_callback(evidence,actual_plan,get_palette)
             return evidence,actual_plan,get_palette()
@@ -84,17 +86,23 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     from purffle_shorts.pipeline import END_PAD
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
+    started=time.monotonic()
     speech=studio._speak(screenplay,directory,settings)
+    tts_seconds=round(time.monotonic()-started,3)
+    extension_seconds=0.
     total=round(float(speech.duration)+END_PAD,3)
     if not math.isfinite(total) or total<=0:
         raise RuntimeError("coverage_story_unfit: invalid measured narration")
     count=len(re.findall(r"\b[\w'-]+\b",str(screenplay.narration)))
     if total>coverage and total<60 and extend is not None:
+        started=time.monotonic()
         coverage=max(coverage, float(extend(total)))
-    if total<=coverage and total<60:
-        return {"state":"fits","duration":total},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
-    budget=max(0,math.floor(count*max(0.,coverage-END_PAD-.65)/max(.1,total-END_PAD)))
-    return {"state":"too_long","duration":total,"next_word_budget":budget},None
+        extension_seconds=round(time.monotonic()-started,3)
+    timing={"tts_seconds":tts_seconds,"picture_extension_seconds":extension_seconds}
+    if total<=coverage+1e-6 and total<60:
+        return {"state":"fits","duration":total,**timing},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
+    budget=max(0,math.floor(count*max(0.,min(coverage,59.)-END_PAD-.65)/max(.1,total-END_PAD)))
+    return {"state":"too_long","duration":total,"next_word_budget":budget,**timing},None
 
 def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir):
     from theme_story import draft_theme_story
@@ -110,6 +118,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     prepared=None
     measured=[]
     extension_attempted=False
+    story_started=time.monotonic()
+    first_approved_seconds=None
+    picture_wait_seconds=0.
     def try_extend(total):
         nonlocal coverage, extension_attempted
         if not extension_attempted and palette.extend is not None:
@@ -119,9 +130,12 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             release_engines()
         return coverage
     def check(screenplay):
-        nonlocal prepared,palette,coverage
+        nonlocal prepared,palette,coverage,first_approved_seconds,picture_wait_seconds
         if palette is None:
+            first_approved_seconds=round(time.monotonic()-story_started,3)
+            started=time.monotonic()
             palette=resolve_palette()
+            picture_wait_seconds=round(time.monotonic()-started,3)
             coverage=sum(palette.capacities)
             # Never release engines while the picture worker is using them.
             release_engines()
@@ -129,6 +143,10 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,extend=try_extend)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
+        if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:
+            # Do not rewrite an independently approved answer down to a tiny
+            # preview merely because the same picture recovery ran out of stock.
+            raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result
     try:
         _,screenplay,pick,writer,evidence=draft_theme_story(
@@ -141,10 +159,23 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         write_json(Path(report_dir)/"coverage-first-report.json",{
             "state":"ready","verified_picture_seconds":round(coverage,3),
             "initial_word_budget":budget,"measured_voice_with_pad_seconds":prepared.total,
-            "unique_clips":len(palette.items),"extension_attempted":extension_attempted,"measurements":measured})
+            "unique_clips":len(palette.items),"extension_attempted":extension_attempted,"measurements":measured,
+            "first_editorially_approved_seconds":first_approved_seconds,"picture_wait_seconds":picture_wait_seconds})
         return palette,screenplay,pick,writer,evidence,prepared
-    except Exception:
-        shutil.rmtree(directory,ignore_errors=True)
+    except Exception as exc:
+        # Keep the latest independently approved speech trial and its
+        # reviewed script for diagnostics; never label it a final MP3/MP4.
+        trials=sorted(directory.iterdir(),key=lambda p:int(p.name) if p.name.isdigit() else -1)
+        for old in trials[:-1]:
+            if old.is_dir():
+                shutil.rmtree(old,ignore_errors=True)
+        write_json(Path(report_dir)/"coverage-first-report.json",{
+            "state":"failed","error":str(exc)[:400],"verified_picture_seconds":round(coverage,3),
+            "extension_attempted":extension_attempted,"measurements":measured,
+            "first_editorially_approved_seconds":first_approved_seconds,"picture_wait_seconds":picture_wait_seconds,
+            "diagnostic_voice_directory":str(trials[-1]) if trials else None})
+        if not trials:
+            shutil.rmtree(directory,ignore_errors=True)
         raise
 
 @contextmanager

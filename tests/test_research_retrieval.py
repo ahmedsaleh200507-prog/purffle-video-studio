@@ -250,3 +250,16 @@ def test_journal_doi_without_pubmed_id_is_screened_like_other_research():
     row["source"]="AGR"
     row["abstractText"]="Unrelated."
     assert not europe_pmc_sources(client,ANT)
+
+
+def test_generic_scholarly_search_reserves_broad_inflected_subject_query():
+    from research_fallback import _scholarly_pair
+    query=_scholarly_pair(["wolves","howl","night"])
+    assert 'TITLE_ABS:"wolf"' in query and 'TITLE_ABS:"wolves"' in query
+    assert 'TITLE_ABS:"howling"' in query and 'TITLE_ABS:"howl"' in query
+    assert "night" not in query
+    client=Mock()
+    client.get.return_value=Response({"resultList":{"result":[]}})
+    europe_pmc_sources(client,"Why do wolves howl at night?",extra_queries=("wolf nocturnal communication behavior","canis lupus vocalization frequency","wolf howl acoustic transmission"))
+    queries=[row.kwargs["params"]["query"] for row in client.get.call_args_list]
+    assert query in queries and len(queries)<=5

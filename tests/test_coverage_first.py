@@ -155,9 +155,37 @@ def test_story_callback_runs_before_picture_completion(monkeypatch):
 def test_shot_count_is_not_a_failure_when_one_long_real_take_covers_story():
     from theme_montage import usable_picture_pool,candidate_interval
     assert usable_picture_pool([20.4],20.)
-    assert not usable_picture_pool([8.4],8.)
+    assert usable_picture_pool([18.4],18.)
+    assert not usable_picture_pool([8.4],18.)
+    assert not usable_picture_pool([8.4])
     assert not usable_picture_pool([20.4],25.)
     assert usable_picture_pool([6.1,6.1])
     assert candidate_interval(20.5,0)==9.
     assert candidate_interval(20.5,25.)==20.5
     assert candidate_interval(20.5,8.5)==8.25
+
+
+def test_measured_recovery_accepts_shorter_single_take_without_loop(monkeypatch,tmp_path):
+    import json
+    from unittest.mock import patch
+    import theme_montage
+    monkeypatch.setenv("MEDIA_FIRST_WORK_DIR",str(tmp_path/"clips"))
+    monkeypatch.setenv("MEDIA_FIRST_REPORT",str(tmp_path/"plan.json"))
+    clock=[0.]
+    monkeypatch.setattr(theme_montage,"time",SimpleNamespace(monotonic=lambda:clock[0]))
+    class Visuals:
+        credits=set()
+        def __init__(self): self.report={"scenes":[]}
+        def _save(self): pass
+        def for_scene(self,idx,query,raw,topic,need,dest):
+            clock[0]+=31
+            self.report["scenes"].append({"index":idx+1,"status":"selected","plan":json.loads(raw),"required_seconds":8.5 if idx==0 else 10.})
+            return SimpleNamespace(duration=11.,source="fixture",id=str(idx))
+    with patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
+        palette=theme_montage.prepare_theme_pool("Why do horses sleep standing up?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,budget_seconds=30,allow_incomplete=True)
+        assert [x.id for x in palette.items]==["0"]
+        palette.extend(18.)
+        assert [x.id for x in palette.items]==["0","1"]
+        assert sum(palette.capacities)>=18.
+        palette.finalize(18.)
+        assert len(palette.items)==2

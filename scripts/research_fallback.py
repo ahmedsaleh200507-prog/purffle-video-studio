@@ -49,6 +49,24 @@ def research_queries(topic, language="en"):
                 variants.append(re.sub(pattern,replacement," ".join(tokens),flags=re.I))
     return tuple(dict.fromkeys(v for v in variants if v))[:3]
 
+def _scholarly_pair(tokens):
+    """Two essential search concepts with bounded morphological variants.
+
+    Keep the broad retrieval separate from the exact-question evidence gate.
+    Long conversational/LLM queries otherwise require every inflection to
+    appear literally in the abstract (wolves vs wolf, sleep vs sleeping).
+    """
+    from topic_footage import words
+    clauses=[]
+    for token in list(dict.fromkeys(tokens))[:2]:
+        variants=set(words(token))|{token}
+        if len(token)>=4 and not token.endswith(("s","ing","ed")):
+            variants.update((token+"s",token+"ing"))
+        fields=["TITLE_ABS:"+json.dumps(v) for v in sorted(variants)]
+        clauses.append("("+ " OR ".join(fields)+")")
+    return " AND ".join(clauses) if len(clauses)==2 else ""
+
+
 def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_queries=()):
     import requests
     from question_grounding import reference_relevant, answer_signal, has_answer_intent, research_family
@@ -91,8 +109,8 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
         tokens = [w for w in tokens if w not in {"turn","produce","happen","really","actually","cause","make","get","use","why","how","dont","don","they","when","down","does","during","bend"}]
         if len(tokens)<2:
             return []
-        queries = (" AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:4]),
-                   " AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:2]),
+        queries = (_scholarly_pair(tokens),
+                   " AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:4]),
                    " AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:1]+tokens[-1:]))
     if extra_queries and not family:
         planned=[]
@@ -106,7 +124,9 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
             hints.append("(EXT_ID:17925207 OR EXT_ID:20436682 OR EXT_ID:29374444) AND SRC:MED")
         if "camel" in subject and subject & {"water","dehydration","thirst"}:
             hints.append("(EXT_ID:39148099 OR EXT_ID:34163009 OR EXT_ID:36151304) AND SRC:MED")
-        queries=tuple(dict.fromkeys((*hints,*planned,*queries)))[:5]
+        # Reserve a slot for a broader morphology-aware query rather than
+        # spending the whole budget on long AI-generated conjunctions.
+        queries=tuple(dict.fromkeys(q for q in (*hints,*planned[:1],queries[0],*planned[1:],*queries[1:]) if q))[:5]
     results=[]
     for candidate_query in dict.fromkeys(queries):
         try:
