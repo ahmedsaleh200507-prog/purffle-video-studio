@@ -129,6 +129,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         if animal=="firefly":
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
                 "firefly","firefly at night","lightning bug","lampyridae","firefly macro","fireflies glowing","glowworm")]+common[1:]
+        if animal=="seal":
+            # Species-specific aliases are search hints, not visual proof.
+            # Do not broaden true seals to sea lions or other pinnipeds.
+            common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
+                "seal","harbor seal","grey seal","true seal swimming","harbour seal underwater","seal close up")]+common[1:]
         if animal=="dolphin":
             # Specific real footage search terms before generic wildlife aliases.
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in
@@ -185,6 +190,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     # is too short for one interval may be exactly right for the next.
     pending = iter(interval_requests(candidates,normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
+    initial_recovery_attempted=False
 
     def collect(target, *, final=False, allow_partial=False):
         # Keep existing verified clips and speech. At the actual TTS boundary,
@@ -255,7 +261,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                               preflight_attempts=attempts,opening_review=opening,
                               independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
                               verified_total_seconds=round(sum(capacities),3),narration_blocks=len(getattr(script,"scenes",())),
-                              provisional_picture_coverage=not final and sum(capacities)<minimum)
+                              provisional_picture_coverage=not final and sum(capacities)<minimum,
+                              initial_coverage_recovery=initial_recovery_attempted)
         if ready:
             visuals.report["scenes"] = list(rows)
             visuals.report.pop("error", None)
@@ -269,7 +276,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                      "narration_blocks":len(getattr(script,"scenes",())),"verified_clips":len(items),
                      "estimated_narration_seconds":round(desired,3),
                      "verified_total_seconds":round(sum(capacities),3),
-                     "opening_review":opening,"attempts":attempts})
+                     "opening_review":opening,"attempts":attempts,
+                     "initial_coverage_recovery":initial_recovery_attempted})
         if not ready and not allow_partial:
             raise RuntimeError(visuals.report["error"])
         print(f"[THEME MONTAGE] {len(items)} verified clips, {sum(capacities):.1f}s of independent picture coverage",flush=True)
@@ -358,7 +366,24 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     palette.extend = extend
     palette.finalize = finalize
     if coverage_first:
-        collect(desired,final=True)
+        # Preserve verified shots when the first search window is exhausted.
+        # One bounded recovery prioritizes untried subject queries and shorter
+        # intervals; every clip must pass the identical verification gates.
+        collect(desired,final=True,allow_partial=True)
+        if len(items)<2 or sum(capacities)<12.0:
+            if not stop():
+                initial_recovery_attempted=True
+                attempted={a["query"] for a in attempts}
+                fresh=[row for row in candidates if row["visual_search_query"] not in attempted]
+                old=[row for row in candidates if row["visual_search_query"] in attempted]
+                from itertools import chain
+                pending=chain(((row,5.5) for row in fresh),
+                              ((row,3.5) for row in old),pending)
+                deadline=time.monotonic()+120
+                print("[THEME MONTAGE RECOVERY] preserving",len(items),"verified clips; searching fresh subject variants",flush=True)
+            # If research failed, stop() prevents any more work, and the
+            # original fail-closed report is retained.
+            collect(desired,final=True)
         palette.target_seconds=sum(capacities)
     elif defer_until_voice:
         palette.start=start

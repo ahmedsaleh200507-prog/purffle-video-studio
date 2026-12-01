@@ -93,3 +93,16 @@ def test_specific_lookalike_conflict_cannot_be_erased_by_generic_positive():
     review = {"models": {"florence": {"state": "observed", "caption": "A seal in water."},
                          "qwen": {"state": "observed", "caption": "A sea lion swimming."}}}
     assert named_subject_conflict("Why do seals clap underwater?", review) == "unresolved_measured_visual_conflict"
+
+
+def test_seal_lookalike_requires_detailed_review_even_after_cheap_agreement(monkeypatch):
+    monkeypatch.setenv("PURFFLE_STABLE_QUALITY","1")
+    spec=SimpleNamespace(object="seal",visual_search_query="seal swimming")
+    topic="Why do seals clap underwater?"
+    positive={"state":"observed","agrees":True,"matching_frames":3,"sampled_frames":3}
+    match={"hybrid_subject_guard":{"state":"corroborated"},"crop_subject_proof":{"siglip_shadow_review":positive}}
+    review={"models":{"florence":{"state":"observed","caption":"A seal in water."},"qwen":{"state":"observed","caption":"A sea lion swimming."}}}
+    with patch("opening_impact._first_frames",return_value=[1,2,3]),patch("object_framing.review_visibility",return_value={"state":"visible"}),patch("event_theme_review.observe_theme",return_value=positive),patch("visual_language_review.observe",return_value=review) as slow:
+        result=review_shortlisted(topic,spec,"clip",6,match)
+    assert slow.call_args.kwargs["force_qwen"] is True
+    assert result["state"]=="rejected"

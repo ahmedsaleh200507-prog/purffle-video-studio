@@ -172,9 +172,13 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
         terms=words(spec.object)
         positive=lambda text: bool(terms) and terms <= words(text)
         strong=second.get("agrees") is True
+    # Generic seal captions have confused true seals and sea lions in
+    # production. Require the detailed independent model for this known
+    # lookalike case, even when the cheaper classifiers agree.
+    specific_seal_check=animal_subjects(topic)=={"seal"}
     review=observe(frames,spec.object,spec.visual_search_query,
         positive_caption=positive if strong and not theme_conflict else None,
-        shortlisted=True,force_qwen=opening or theme_conflict)
+        shortlisted=True,force_qwen=opening or theme_conflict or specific_seal_check)
     match["visual_language_review"]=review
     for model,row in review.get("models",{}).items():
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
@@ -194,6 +198,11 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
             return {"state":"rejected","reason":"caption_and_siglip_subject_conflict",
                     "visibility":visibility,"caption_votes":guard.get("caption_votes",{})}
     if os.getenv("PURFFLE_STABLE_QUALITY")=="1":
+        if specific_seal_check:
+            from topic_footage import words
+            detailed=review.get("models",{}).get("qwen",{})
+            if detailed.get("state")!="observed" or "seal" not in words(detailed.get("caption","")):
+                return {"state":"rejected","reason":"seal_identity_not_independently_confirmed","visibility":visibility}
         evidence=stable_visual_evidence(topic,spec.object,match,review)
         match["stable_visual_evidence"]=evidence
         if evidence["state"]!="passed":

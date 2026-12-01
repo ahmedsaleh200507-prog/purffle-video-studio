@@ -97,3 +97,32 @@ def test_measured_voice_can_extend_existing_pool_without_resynthesizing(monkeypa
     assert result["state"]=="fits" and prepared.total==20.6
     extend.assert_called_once_with(20.6)
     studio._speak.assert_called_once()
+
+
+def test_initial_coverage_recovery_keeps_verified_clips_and_tries_fresh_query(monkeypatch,tmp_path):
+    import json
+    from unittest.mock import patch
+    import theme_montage
+    clock=[0.]
+    monkeypatch.setattr(theme_montage,"time",SimpleNamespace(monotonic=lambda:clock[0]))
+    monkeypatch.setenv("MEDIA_FIRST_WORK_DIR",str(tmp_path/"clips"))
+    monkeypatch.setenv("MEDIA_FIRST_REPORT",str(tmp_path/"plan.json"))
+    queries=[]
+    class Visuals:
+        credits=set()
+        def __init__(self): self.report={"scenes":[]}
+        def _save(self): pass
+        def for_scene(self,idx,query,raw,topic,need,dest):
+            queries.append(query)
+            clock[0]+=16 if idx<2 else 40
+            if idx>=3:
+                raise RuntimeError("No suitable verified REAL VIDEO")
+            seconds=(4.5,7.,5.5)[idx]
+            self.report["scenes"].append({"index":idx+1,"status":"selected","plan":json.loads(raw),"required_seconds":seconds})
+            return SimpleNamespace(duration=seconds+.5,source="fixture",id=str(idx))
+    with patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
+        palette=theme_montage.prepare_theme_pool("Why do horses sleep standing up?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,budget_seconds=30)
+    assert [item.id for item in palette.items]==["0","1","2"]
+    assert sum(palette.capacities)==pytest.approx(16.64)
+    assert queries[:3]==["horse","horse","horse close up"]
+    assert json.loads((tmp_path/"plan.json").read_text())["initial_coverage_recovery"] is True

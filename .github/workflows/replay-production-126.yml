@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Include research identifiers and run measured production 127 regression'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Recover incomplete verified theme pools and strengthen exact-answer and species review'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
