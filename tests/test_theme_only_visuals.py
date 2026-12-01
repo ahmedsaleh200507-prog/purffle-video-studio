@@ -40,3 +40,31 @@ def test_cached_candidates_do_not_starve_other_providers():
         batches=list(c.batches("dolphin",["dolphin"],["pixabay","wikimedia-video"],time.monotonic()+10))
     assert batches[0][0]=="pixabay" and batches[1][0]=="wikimedia-video"
     assert sum(len(row[1]) for row in batches)==32
+
+
+def test_catalog_discovers_other_indexes_before_repeating_query_variants():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"seal")
+    calls=[]
+    sources=["pixabay","wikimedia-video","coverr-video","archive-video"]
+    def discover_new(registry, providers, queries, deadline):
+        calls.extend((source, queries[0]) for source in providers)
+        for source in providers:
+            key=f"{source}:{queries[0]}"
+            yield source,[SimpleNamespace(key=key,width=1080,height=1920,rank=0,text="seal")]
+    with patch("footage_search.discover",side_effect=discover_new):
+        batches=list(c.batches("seal",["seal","seal swimming"],sources,time.monotonic()+10))
+    assert {source for source,query in calls[:4] if query=="seal"}==set(sources)
+    assert sum(len(row[1]) for row in batches)==8
+
+
+def test_catalog_offers_fresh_results_before_draining_cached_candidates():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"seal")
+    for i in range(20):
+        key=f"old:{i}"
+        c.entries[("seal","pixabay",key)]=SimpleNamespace(key=key,width=1080,height=1920,rank=i,text="seal")
+    c.searched.add(("pixabay","seal"))
+    new=SimpleNamespace(key="new",width=1080,height=1920,rank=100,text="seal")
+    with patch("footage_search.discover",return_value=iter([("pixabay",[new])])):
+        batches=list(c.batches("seal",["seal","seal swimming"],["pixabay"],time.monotonic()+10))
+    assert batches[1][1][0].key=="new"
+    assert sum(len(row[1]) for row in batches)==21

@@ -146,7 +146,7 @@ class TopicCandidateCatalog:
         sources=topic_source_order(self.topic,sources)
         offered=set()
 
-        def emit(sources, *, max_rounds=None):
+        def emit(sources, *, max_rounds=None, fresh_keys=()):
             queues={}
             for source in sources:
                 rows=[item for (obj,src,key),item in self.entries.items()
@@ -154,7 +154,8 @@ class TopicCandidateCatalog:
                       and key not in self.excluded and eligible(item)]
                 # Explicit subject tags are a ranking cue, never a proof or
                 # eligibility gate. Relevant landscape precedes unrelated HD.
-                rows.sort(key=lambda i:(not bool(subject_words & words(getattr(i,"text",""))),
+                rows.sort(key=lambda i:(i.key not in fresh_keys,
+                                        not bool(subject_words & words(getattr(i,"text",""))),
                                         not (i.height>i.width>0),
                                         -min(i.width or 0,i.height or 0),i.rank))
                 queues[source]=rows
@@ -174,30 +175,35 @@ class TopicCandidateCatalog:
         for batch in emit(sources,max_rounds=1):
             self.reused+=len(batch[1])
             yield batch
-        # First use broad/topic-specialized indexes, then other existing
-        # providers only as recovery. All queries share the same catalog.
+        # Search the first grounded query across provider groups before
+        # spending the remaining budget on variations of the same provider.
+        # Cached offers get one early round; don't repeatedly drain them
+        # ahead of newly discovered candidates.
         groups=(sources[:3],sources[3:])
         queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
-        for group in groups:
-            for query in queries:
+        for query in queries:
+            for group in groups:
                 if time.monotonic()>=deadline:
                     return
                 for source in group:
                     for item in self.query_results.get((source,query.casefold()),()):
                         self.entries.setdefault((subject,source,item.key),item)
-                yield from emit(group,max_rounds=1)
                 pending=[s for s in group if (s,query.casefold()) not in self.searched
                          and s not in getattr(self.registry,"_circuit",())]
                 if not pending:
                     continue
                 search_deadline=min(deadline,time.monotonic()+14)
+                fresh_keys=set()
                 for source,items in discover(self.registry,pending,[query],search_deadline):
                     self.searched.add((source,query.casefold()))
                     self.searches+=1
                     self.query_results[(source,query.casefold())]=[deepcopy(item) for item in items]
                     for item in items:
                         key=(subject,source,item.key)
+                        if key not in self.entries:
+                            fresh_keys.add(item.key)
                         self.entries.setdefault(key,deepcopy(item))
-                yield from emit(group,max_rounds=1)
+                if fresh_keys:
+                    yield from emit(group,max_rounds=1,fresh_keys=fresh_keys)
 
         yield from emit(sources)
