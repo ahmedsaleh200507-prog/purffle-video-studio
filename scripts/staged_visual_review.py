@@ -201,6 +201,8 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
         if specific_seal_check:
             from topic_footage import words
             detailed=review.get("models",{}).get("qwen",{})
+            if detailed.get("state")=="observed" and re.search(r"\b(?:sea[ -]?lions?|fur seals?|walrus(?:es)?)\b",str(detailed.get("caption","")),re.I):
+                return {"state":"rejected","reason":"seal_explicit_lookalike","visibility":visibility}
             if detailed.get("state")!="observed" or "seal" not in words(detailed.get("caption","")):
                 return {"state":"rejected","reason":"seal_identity_not_independently_confirmed","visibility":visibility}
         evidence=stable_visual_evidence(topic,spec.object,match,review)

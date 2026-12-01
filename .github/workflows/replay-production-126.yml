@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Recover incomplete verified theme pools and strengthen exact-answer and species review'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Search fresh theme variants before stale offers and exclude explicit seal lookalikes'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:

@@ -68,3 +68,24 @@ def test_catalog_offers_fresh_results_before_draining_cached_candidates():
         batches=list(c.batches("seal",["seal","seal swimming"],["pixabay"],time.monotonic()+10))
     assert batches[1][1][0].key=="new"
     assert sum(len(row[1]) for row in batches)==21
+
+
+def test_new_species_query_reaches_provider_before_cached_generic_results():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"Why do seals clap underwater?")
+    for i in range(20):
+        key=f"old:{i}"
+        c.entries[("seal","pixabay",key)]=SimpleNamespace(key=key,width=1080,height=1920,rank=i,text="seal")
+    c.searched.add(("pixabay","seal"))
+    new=SimpleNamespace(key="harbor",width=1080,height=1920,rank=100,text="harbor seal")
+    with patch("footage_search.discover",return_value=iter([("pixabay",[new])])) as search:
+        batches=c.batches("seal",["harbor seal","seal"],["pixabay"],time.monotonic()+10)
+        first=next(batches)
+        assert search.call_args.args[2]==["harbor seal"]
+        assert first[1][0].key=="harbor"
+
+
+def test_animal_search_prioritizes_wildlife_indexes_not_space():
+    from footage_search import topic_source_order
+    sources=["nasa-video","archive-video","nps-video","pixabay","wikimedia-video"]
+    assert topic_source_order("Why do seals clap underwater?",sources)==["pixabay","wikimedia-video","nps-video","archive-video"]
+    assert topic_source_order("Why is Mars red?",sources)[0]=="nasa-video"

@@ -526,8 +526,11 @@ class StrictVisuals:
                     if item.kind != "video" or item.key in self.used or url_key in self.used_urls:
                         raise ValueError("non_video_or_duplicate")
                     if item.width > 0 and item.height > 0:
-                        if min(item.width, item.height) < 720:
-                            raise ValueError(f"Known source below 720 short side: {item.width}x{item.height}")
+                        if min(item.width, item.height) < 720 and not item.extra.get("download_variants"):
+                            reason=f"Known source below 720 short side: {item.width}x{item.height}"
+                            self._technical_rejections[item.key]=reason
+                            self._technical_rejections[url_key]=reason
+                            raise ValueError(reason)
                         # #96 spent network/disk budget on 1920x1080 sources
                         # which can never fill a 1080x1920 crop within the
                         # existing 1.20x enlargement policy. Use known media
@@ -1097,7 +1100,7 @@ class StrictVisuals:
                 if result["state"] == "rejected":
                     self._rejected_candidates.add(rejection_scope(item))
                     if catalog is not None:
-                        if result["reason"]=="graphic_or_predation_caption":
+                        if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike"}:
                             catalog.excluded.add(item.key)
                         elif result["reason"] in {"two_caption_models_explicit_conflict","caption_and_siglip_subject_conflict",
                                 "independent_frames_and_caption_subject_disagreement","contradicted_independent_visual_evidence",

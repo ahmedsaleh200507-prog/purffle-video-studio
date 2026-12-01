@@ -106,6 +106,12 @@ def topic_source_order(topic, sources):
         preferred=("pixabay","freenaturestock-video","wikimedia-video","nps-video","coverr-video")
     else:
         preferred=("pixabay","wikimedia-video","coverr-video","freenaturestock-video")
+        from question_grounding import animal_subjects
+        if animal_subjects(topic):
+            preferred=("pixabay","wikimedia-video","nps-video","archive-video","coverr-video","freenaturestock-video")
+            # NASA is not a wildlife catalogue. Do not query astronaut footage
+            # for an ordinary terrestrial/marine animal (e.g. mechanical seals).
+            sources=[s for s in sources if s!="nasa-video"]
     allowed=[s for s in dict.fromkeys(sources) if "pexels" not in s.casefold()]
     return [s for s in preferred if s in allowed]+[s for s in allowed if s not in preferred]
 
@@ -172,15 +178,17 @@ class TopicCandidateCatalog:
                         offered.update(i.key for i in chunk)
                         yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
 
-        for batch in emit(sources,max_rounds=1):
-            self.reused+=len(batch[1])
-            yield batch
-        # Search the first grounded query across provider groups before
-        # spending the remaining budget on variations of the same provider.
-        # Cached offers get one early round; don't repeatedly drain them
-        # ahead of newly discovered candidates.
-        groups=(sources[:3],sources[3:])
         queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
+        # A new explicit subject variant must actually reach providers before
+        # cached generic results consume its entire shot deadline. On a repeat
+        # query, cached candidates can still compete without extra requests.
+        primary_fresh=bool(queries) and any((s,queries[0].casefold()) not in self.searched
+            and s not in getattr(self.registry,"_circuit",()) for s in sources[:3])
+        if not primary_fresh:
+            for batch in emit(sources,max_rounds=1):
+                self.reused+=len(batch[1])
+                yield batch
+        groups=(sources[:3],sources[3:])
         for query in queries:
             for group in groups:
                 if time.monotonic()>=deadline:
