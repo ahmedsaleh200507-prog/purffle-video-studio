@@ -239,6 +239,12 @@ def resume_completed_job(index: int, raw: str, out: Path):
         video = Path(prior['mp4'])
         if not video.is_file() or video.stat().st_size < 1024:
             return None
+        if os.environ.get('PURFFLE_REQUIRE_COMPLETE_PACKAGE')=='1':
+            required=(video.parent/'narration.mp3',video.parent/'narration.txt',video.parent/'script.json',
+                      video.parent/'captions.srt',target/'science-report.json',target/'footage-report.json',
+                      target/'voice-report.json',target/'output-qa.json')
+            if any(not p.is_file() or p.stat().st_size==0 for p in required):
+                return None
         probe = subprocess.run(['ffprobe', '-v', 'error', '-show_streams',
                                 '-show_format', '-of', 'json', str(video)],
                                capture_output=True, text=True, check=True, timeout=30)

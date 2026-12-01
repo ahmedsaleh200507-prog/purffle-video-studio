@@ -85,3 +85,14 @@ def test_ambiguous_multiple_mp4_artifacts_fail_safely(tmp_path, monkeypatch):
     # A named match to the worker MP4 is authoritative even if other work files exist.
     assert result["status"] == "ok"
     assert Path(result["mp4"]).name == "final.mp4"
+
+
+def test_collector_requires_complete_production_package(tmp_path,monkeypatch):
+    for index in range(1,11):
+        monkeypatch.delenv(f"INPUT_{index}",raising=False)
+    monkeypatch.setenv("INPUT_1","en|Ocean")
+    monkeypatch.setenv("PURFFLE_REQUIRE_COMPLETE_PACKAGE","1")
+    _worker_file(tmp_path,1,"en|Ocean",ok=True)
+    result=aggregate(tmp_path)[0]
+    assert result["status"]=="failed" and result["failure_category"]=="output_package_incomplete"
+    assert "mp3" in result["error"]

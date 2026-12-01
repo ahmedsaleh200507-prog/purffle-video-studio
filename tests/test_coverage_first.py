@@ -150,3 +150,14 @@ def test_story_callback_runs_before_picture_completion(monkeypatch):
     result=coverage_first.prepare_inputs(SimpleNamespace(llm=None),SimpleNamespace(language="en"),
         "Why do horses sleep standing up?",story_callback=story)
     assert result.capacities==[12.,12.]
+
+
+def test_shot_count_is_not_a_failure_when_one_long_real_take_covers_story():
+    from theme_montage import usable_picture_pool,candidate_interval
+    assert usable_picture_pool([20.4],20.)
+    assert not usable_picture_pool([8.4],8.)
+    assert not usable_picture_pool([20.4],25.)
+    assert usable_picture_pool([6.1,6.1])
+    assert candidate_interval(20.5,0)==9.
+    assert candidate_interval(20.5,25.)==20.5
+    assert candidate_interval(20.5,8.5)==8.25

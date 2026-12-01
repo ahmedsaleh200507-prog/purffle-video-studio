@@ -547,8 +547,8 @@ def plan_research_search(llm, topic, language):
     try:
         raw = llm.complete_json(
             "Translate the exact question into English, preserving its subject and qualifiers. "
-            "Suggest three short English encyclopedia/research search phrases that could retrieve "
-            "an explanation of the exact question, not just its subject. Search terms only, "
+            "Suggest three distinct short English research search phrases that could retrieve "
+            "an explanation of the exact question, not just its subject: one common-language phrase, one scholarly terminology or scientific synonym, and one mechanism or behavioral research phrase. Preserve qualifiers and the subject. Search terms only, "
             "no answers, citations, URLs, source titles or invented facts. Return JSON only.",
             json.dumps({"question":str(topic),"language":language},ensure_ascii=False), schema)
         question = str(raw["english_question"]).strip()

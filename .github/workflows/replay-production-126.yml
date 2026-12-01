@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Decouple reviewed narration from picture search and require complete narration output'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Enforce complete artifacts and preserve source grounded story with flexible verified shot count'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:

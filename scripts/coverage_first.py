@@ -26,7 +26,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     from science_sources import plan_research_search,discover_answer_evidence
     from theme_story import use_theme
     from hybrid_visual import use_hybrid
-    from theme_montage import prepare_theme_pool
+    from theme_montage import prepare_theme_pool, usable_picture_pool
     from media_first import _grounded_candidates
     from question_grounding import animal_subjects,research_family
     from topic_footage import related_to_topic
@@ -59,8 +59,8 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 palette=future.result()
             except Exception as exc:
                 raise CoverageInputError(str(exc)) from exc
-            if len(palette.items)<2 or sum(palette.capacities)<MIN_COVERAGE:
-                raise CoverageInputError("coverage_insufficient: need at least two unique verified clips and 12 seconds")
+            if not usable_picture_pool(palette.capacities):
+                raise CoverageInputError("coverage_insufficient: need 12 verified seconds across clips, or one continuous verified 20-second clip")
             print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
                   "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
             return palette
@@ -102,7 +102,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     from visual_language_review import release_engines
     # Initial draft is independent of the picture budget. Only the actual
     # approved Piper audio may trigger extension and then a targeted edit.
-    resolve_palette=palette if callable(palette) else lambda:palette
+    resolve_palette=palette if callable(palette) else lambda palette=palette:palette
     palette=None
     coverage=0.
     budget=65

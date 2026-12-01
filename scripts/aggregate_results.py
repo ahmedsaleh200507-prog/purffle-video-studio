@@ -60,8 +60,21 @@ def aggregate(root: Path = ROOT) -> list[dict]:
                               error="Exactly one validated MP4 was expected in the downloaded worker artifact")
             else:
                 result["mp4"] = str(candidates[0].resolve())
+                if result.get("status")=="ok" and os.getenv("PURFFLE_REQUIRE_COMPLETE_PACKAGE")=="1":
+                    folder=candidates[0].parent
+                    required={"mp3":folder/"narration.mp3","transcript":folder/"narration.txt",
+                              "script":folder/"script.json","captions":folder/"captions.srt",
+                              "science_report":target/"science-report.json","footage_report":target/"footage-report.json",
+                              "voice_report":target/"voice-report.json","output_qa":target/"output-qa.json"}
+                    missing=[key for key,p in required.items() if not p.is_file() or p.stat().st_size==0]
+                    if missing:
+                        result.update(status="failed",mp4=None,failure_category="output_package_incomplete",
+                                      error="Missing validated artifact files: "+", ".join(missing))
+                    else:
+                        result.update({key:str(p.resolve()) for key,p in required.items()})
                 try:
-                    attach_title_to_video(result)
+                    if result.get("status") in ("ok","review"):
+                        attach_title_to_video(result)
                 except (OSError, ValueError, TypeError) as exc:
                     result["youtube_title_error"] = type(exc).__name__
         write_json(target / "report.json", result)

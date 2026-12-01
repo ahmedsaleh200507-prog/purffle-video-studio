@@ -92,13 +92,23 @@ def interval_requests(candidates, normal_need):
             yield row, need
 
 
+def usable_picture_pool(capacities, minimum=12.):
+    """Shot count is a preference. A single substantial verified take can
+    carry the story; do not accept a tiny one-shot preview as production."""
+    return bool(capacities) and sum(capacities)+1e-6>=minimum and (
+        len(capacities)>=2 or capacities[0]>=20.)
+
+
 def candidate_interval(requested, reported_duration):
     """Short known clips can compete immediately; the real probe still decides."""
     try:
         reported=float(reported_duration or 0)
     except (ValueError,TypeError):
         reported=0.
-    return min(float(requested),reported-.25) if math.isfinite(reported) and reported>=3.75 else float(requested)
+    # A long preferred first take must not exclude unknown-duration stock.
+    if math.isfinite(reported) and reported>=3.75:
+        return min(float(requested),reported-.25)
+    return min(float(requested),9.)
 
 
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False):
@@ -188,7 +198,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
     # Alternate long and short interval requests immediately. A clip that
     # is too short for one interval may be exactly right for the next.
-    pending = iter(interval_requests(candidates,normal_need))
+    # The first request can retain a longer independently checked interval
+    # when the actual source supports it. Short/unknown footage can still
+    # compete via candidate_interval; other shots prefer ordinary cuts.
+    pending = iter(interval_requests(candidates,20.5 if coverage_first else normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
 
@@ -251,7 +264,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Initial coverage is provisional: actual speech may be substantially
         # shorter than the conservative word estimate. The exact TTS boundary
         # must still extend or fail closed before any MP4 is rendered.
-        ready = len(items) >= 2 and (sum(capacities) + 1e-6 >= minimum or (not final and not coverage_first))
+        ready = (usable_picture_pool(capacities,minimum) if coverage_first else
+                 len(items)>=2 and (sum(capacities)+1e-6>=minimum or not final))
         opening = (visuals.report.get("opening_review") or
                    prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)) if ready else {
             "state":"not_selected_incomplete_pool"}
@@ -370,7 +384,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # One bounded recovery prioritizes untried subject queries and shorter
         # intervals; every clip must pass the identical verification gates.
         collect(desired,final=True,allow_partial=True)
-        if len(items)<2 or sum(capacities)<12.0:
+        if not usable_picture_pool(capacities):
             if not stop():
                 initial_recovery_attempted=True
                 attempted={a["query"] for a in attempts}
@@ -424,12 +438,12 @@ def use_independent_montage(palette, media_map=None):
             begin=palette.start
             palette.start=None
             begin(total)
-        if (len(palette.items)<2 or sum(palette.capacities) + 1e-6 < total) and palette.extend is not None:
+        if not usable_picture_pool(palette.capacities,total) and palette.extend is not None:
             # The pinned renderer calls split_shots after voice synthesis and
             # before consuming media_map. Extend in place, not via a second TTS.
             palette.extend(total)
-        if len(palette.items)<2:
-            raise RuntimeError("theme_montage_insufficient_unique_clips")
+        if not usable_picture_pool(palette.capacities,total):
+            raise RuntimeError("theme_montage_insufficient_verified_seconds: actual narration exceeds usable verified footage")
         if palette.finalize is not None:
             palette.finalize(total)
         if os.getenv("PURFFLE_VLM_REUSE")=="1":
