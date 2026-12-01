@@ -11,7 +11,7 @@ permissions:
 jobs:
   editorial-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 24
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -98,6 +98,111 @@ jobs:
           print(json.dumps(results,indent=2))
           if not all(r["passed"] for r in results):
               raise SystemExit("Real editorial preflight failed; no video was attempted")
+          PY
+      - name: Compare writers and fact reviewers on identical retrieved evidence
+        if: always()
+        timeout-minutes: 9
+        run: |
+          python - <<'PY'
+          import hashlib,json,time
+          from pathlib import Path
+          from types import SimpleNamespace
+          from cloud_model_router import Router,MODELS,ModelError
+          from science_sources import Evidence
+          from simple_story import story_payload
+          from editorial_quality import audit_claim_support
+          root=Path("editorial-preflight")
+          root.mkdir(exist_ok=True)
+          output=root/"same-source-model-comparison.json"
+          rows=[]
+          def save():
+              output.write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
+          router=Router()
+          # One call per model and task on the exact same evidence. No
+          # routing or automatic retries during model comparison.
+          models=[("gemini","gemini-3.1-flash-lite"),("groq","openai/gpt-oss-120b"),
+                  ("groq","qwen/qwen3.8-27b"),("groq","openai/gpt-oss-20b")]
+          class Direct:
+              def __init__(self,provider,model):
+                  self.provider=provider
+                  self.model=model
+                  self.calls=[]
+              def complete_json(self,system,user,schema):
+                  started=time.monotonic()
+                  try:
+                      if self.provider=="local":
+                          from local_llm import instance
+                          content=instance("fast").complete([{"role":"system","content":system},{"role":"user","content":user}],
+                              schema=schema,max_tokens=1600,temperature=.2,deadline=time.monotonic()+75)
+                          from cloud_model_router import validate_json
+                          data=validate_json(content,schema)
+                      else:
+                          data=json.loads(router.request(self.provider,self.model,messages=[{"role":"system","content":system},{"role":"user","content":user}],
+                              schema=schema,max_tokens=1600,temperature=.2,remaining=35))
+                      self.calls.append({"state":"valid_json","seconds":round(time.monotonic()-started,2)})
+                      return data
+                  except Exception as exc:
+                      self.calls.append({"state":"technical_error","error":str(exc.status_code) if isinstance(exc,ModelError) else type(exc).__name__,
+                                          "seconds":round(time.monotonic()-started,2)})
+                      raise
+          local_failed=False
+          for name,language,topic in [("wolf","en","Why Do Wolves Howl at Night?"),("aurora","de","Wie entstehen Nordlichter?")]:
+              folder=root/name
+              case={"topic":topic,"language":language,"writers":[],"reviewers":[]}
+              rows.append(case);save()
+              try:
+                  report=json.loads((folder/"science-report.json").read_text())
+                  sources=[{**s,"excerpt":s["reviewed_excerpt"]} for s in report["sources"] if s.get("reviewed_excerpt")]
+                  if not sources or report.get("method")!="model_screened_reference":
+                      raise ValueError("no actual retrieved source bundle")
+                  evidence=Evidence(topic,tuple(sources),report["method"])
+                  case["evidence_sha256"]=hashlib.sha256(json.dumps(sources,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+                  case["sources"]=sources
+                  attempts=json.loads((folder/"editorial-quality-report.json").read_text())["attempts"]
+                  case["common_review_cases"]=[{"attempt":a.get("attempt"),"narration":a["narration"],
+                         "production_verdict":a.get("state")} for a in attempts if a.get("narration")][-1:]
+              except (OSError,ValueError,TypeError,KeyError) as exc:
+                  case["state"]="unavailable";case["reason"]=str(exc)[:160];save();continue
+              for provider,model in models+[("local","local-qwen-4b")]:
+                  if provider=="local" and local_failed:
+                      case["writers"].append({"model":model,"state":"skipped_after_prior_cpu_failure"});save();continue
+                  direct=Direct(provider,model)
+                  row={"model":model}
+                  try:
+                      payload=story_payload(direct,topic,language,evidence)
+                      row.update(state="candidate",narration=[s["narration"] for s in payload["scenes"]])
+                  except Exception as exc:
+                      row.update(state="unavailable",error_type=type(exc).__name__)
+                      if provider=="local": local_failed=True
+                  finally:
+                      if provider=="local":
+                          from local_llm import instance
+                          try: instance("fast").close()
+                          except Exception: pass
+                  row["calls"]=direct.calls
+                  case["writers"].append(row);save()
+              # Every reviewer receives the exact same *real* production
+              # narration, not its own draft. Production's verdict is not
+              # ground truth; human review must compare against the passages.
+              if not case["common_review_cases"]:
+                  candidate=next((x for x in case["writers"] if x.get("narration")),None)
+                  if candidate:
+                      case["common_review_cases"]=[{"narration":candidate["narration"],"origin":candidate["model"]}]
+              for common in case["common_review_cases"]:
+                  story=SimpleNamespace(scenes=[SimpleNamespace(narration=x) for x in common["narration"]])
+                  for provider,model in models+[("local","local-qwen-4b")]:
+                      if provider=="local" and local_failed:
+                          case["reviewers"].append({"model":model,"state":"skipped_after_prior_cpu_failure"});save();continue
+                      direct=Direct(provider,model)
+                      verdict=audit_claim_support(direct,topic,story,evidence,[])
+                      if provider=="local":
+                          from local_llm import instance
+                          try: instance("fast").close()
+                          except Exception: pass
+                          if verdict["state"]=="unavailable": local_failed=True
+                      case["reviewers"].append({"model":model,"verdict":verdict,"calls":direct.calls});save()
+              case["state"]="comparison_recorded"
+              save()
           PY
       - uses: actions/upload-artifact@v4
         if: always()

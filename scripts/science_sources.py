@@ -335,7 +335,7 @@ def _official_kind(topic):
     return verified_documentary_kind(topic)
 
 
-def relevant_extract(raw,topic,queries):
+def relevant_extract(raw,topic,queries,*,limit=5700):
     """Select actual source sentences, preserving order and marking gaps."""
     from topic_footage import words,STOP
     terms=words(topic)-STOP
@@ -352,7 +352,7 @@ def relevant_extract(raw,topic,queries):
     chosen=[]; size=0; last=-2
     for i in sorted(indices,key=lambda i:(-scores[i],i)):
         line=sentences[i]
-        if size+len(line)>5700:
+        if size+len(line)+8>limit:
             continue
         chosen.append(i); size+=len(line)+8
     output=[]
@@ -388,7 +388,7 @@ def full_reference_extract(client,endpoint,pageid):
         return ""
 
 
-def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=()) -> Evidence:
+def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=(), live_only=False) -> Evidence:
     """Fail closed if no source can be retrieved; no model-generated URLs.
 
     English/German Wikipedia lead paragraphs are bounded reference context
@@ -396,7 +396,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     only from results of the fixed public API host.
     """
     kind = _official_kind(topic)
-    if kind:
+    if kind and not live_only:
         return Evidence(str(topic), tuple({
             "id": f"official-{i}", "title": kind.replace("_", " "),
             "url": url, "tier": "editor_reviewed_official_dossier",
@@ -1270,17 +1270,98 @@ def screen_answer_sources(llm,topic,bundle):
     return Evidence(str(topic),tuple(selected),bundle.method)
 
 
+def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
+    """Retrieve actual paragraphs from existing reviewed official URLs.
+    A prior script or a bare URL is not a retrieved scientific quotation.
+    """
+    from html.parser import HTMLParser
+    from urllib.parse import urlsplit
+    import requests
+    kind=_official_kind(topic)
+    urls=[url for url in _OFFICIAL.get(kind,()) if url not in exclude_urls][:3]
+    if not urls:
+        return []
+    class Paragraphs(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.rows=[]
+            self.buffer=[]
+            self.tag=None
+            self.title=""
+        def handle_starttag(self,tag,attrs):
+            if tag in ("p","title","li") and self.tag is None:
+                self.tag=tag
+                self.buffer=[]
+        def handle_endtag(self,tag):
+            if tag!=self.tag:
+                return
+            line=re.sub(r"\s+"," ","".join(self.buffer)).strip()
+            if tag=="title":
+                self.title=line[:250]
+            elif len(line)>=40:
+                self.rows.append(line)
+            self.tag=None
+        def handle_data(self,data):
+            if self.tag:
+                self.buffer.append(data)
+    client=session or requests.Session()
+    sources=[]
+    try:
+        for url in urls:
+            started=time.monotonic()
+            try:
+                # The existing URL list is reviewed, not model-generated.
+                # No arbitrary redirects, credential-bearing requests or PDFs.
+                with client.get(url,headers={"User-Agent":"PurffleVideoStudio/4.0 research",
+                    "Accept":"text/html"},timeout=(5,10),allow_redirects=False,stream=True) as response:
+                    if response.status_code!=200:
+                        continue
+                    chunks=[];size=0
+                    for chunk in response.iter_content(16384):
+                        size+=len(chunk)
+                        if size>2_000_000 or time.monotonic()-started>18:
+                            raise ValueError("official reference exceeded budget")
+                        chunks.append(chunk)
+                parser=Paragraphs()
+                parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
+                excerpt=relevant_extract("\n".join(parser.rows),english,queries,limit=3500)
+                if len(excerpt)<180:
+                    continue
+                sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
+                    "title":parser.title or urlsplit(url).netloc,"tier":"official_science",
+                    "excerpt":excerpt,"license":"Source publication terms; use as reference only"})
+            except (requests.RequestException,OSError,ValueError,TypeError,RuntimeError):
+                continue
+            if len(sources)>=2:
+                break
+    finally:
+        if session is None:
+            client.close()
+    return sources
+
+
 def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None):
-    if _official_kind(topic):
-        return discover_production_evidence(topic,language,llm,exclude_urls=exclude_urls,search_plan=search_plan)
     plan=search_plan
     if plan is None or exclude_urls:
         plan=plan_research_search(llm,topic,language)
     english,queries=plan
     target=english if str(language).startswith("de") and english else topic
+    # In the current answer-first pipeline, use live passages even for older
+    # curated topics. The old dossier path remains available to legacy users.
+    curated=bool(_official_kind(topic))
+    if curated:
+        official=live_official_sources(topic,target,queries,exclude_urls=exclude_urls)
+        if official:
+            try:
+                return screen_answer_sources(llm,topic,Evidence(str(topic),tuple(official),"model_screened_reference")),plan
+            except RuntimeError as exc:
+                if not str(exc).startswith("science_sources_unavailable:"):
+                    raise
+                exclude_urls=tuple(dict.fromkeys((*exclude_urls,*(s["url"] for s in official))))
+    live_kwargs={"live_only":True} if curated else {}
     bundle=None
     try:
-        bundle=discover_evidence(target,"en",exclude_urls=exclude_urls,extra_queries=queries)
+        bundle=discover_evidence(target,"en",exclude_urls=exclude_urls,extra_queries=queries,**live_kwargs)
         return screen_answer_sources(llm,topic,bundle),plan
     except RuntimeError as first:
         if not str(first).startswith("science_sources_unavailable:"):
@@ -1294,5 +1375,5 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         from research_fallback import research_queries
         alternate=tuple(dict.fromkeys((*research_queries(topic,language),*reversed(queries))))
         fallback=discover_evidence(topic,language,exclude_urls=attempted,
-                                   extra_queries=() if target!=topic else alternate[:3])
+                                   extra_queries=() if target!=topic else alternate[:3],**live_kwargs)
         return screen_answer_sources(llm,topic,fallback),plan

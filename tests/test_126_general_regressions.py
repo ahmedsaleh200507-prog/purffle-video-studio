@@ -176,3 +176,25 @@ def test_source_selection_failure_keeps_retrieved_passages_and_distinguishes_tec
         screen_answer_sources(llm,bundle.topic,bundle)
     llm.complete_json.assert_called_once()
     assert json.loads(report.read_text())["scene_checks"][0]["state"]=="technical_error"
+
+
+def test_answer_first_curated_topic_reads_live_passages_not_old_narration():
+    from science_sources import Evidence,discover_answer_evidence
+    topic="Wie entstehen Nordlichter?"
+    rows=[{"id":"official-live-1","url":"https://example.test/actual","excerpt":"Actual retrieved scientific passage."}]
+    bundle=Evidence(topic,tuple(rows),"model_screened_reference")
+    plan=("How do auroras form?",("aurora particle collisions",))
+    with patch("science_sources._official_kind",return_value="fixture"),patch("science_sources.live_official_sources",return_value=rows),patch("science_sources.screen_answer_sources",return_value=bundle) as screen,patch("science_sources.discover_production_evidence") as old:
+        evidence,actual=discover_answer_evidence(topic,"de",Mock(),search_plan=plan)
+    assert evidence==bundle and actual==plan
+    assert screen.call_args.args[2].method=="model_screened_reference"
+    old.assert_not_called()
+
+
+def test_unavailable_official_pages_fall_back_to_live_search():
+    topic="Wie entstehen Nordlichter?"
+    bundle=Evidence(topic,({"id":"wiki-1","excerpt":"Actual retrieved scientific passage."},),"model_screened_reference")
+    plan=("How do auroras form?",("aurora particle collisions",))
+    with patch("science_sources._official_kind",return_value="fixture"),patch("science_sources.live_official_sources",return_value=[]),patch("science_sources.discover_evidence",return_value=bundle) as lookup,patch("science_sources.screen_answer_sources",return_value=bundle):
+        evidence,_=discover_answer_evidence(topic,"de",Mock(),search_plan=plan)
+    assert evidence==bundle and lookup.call_args.kwargs["live_only"] is True
