@@ -25,6 +25,38 @@ def graphic_wildlife_caption(topic,text):
     return bool(re.search(r"\b(?:carcass|gore|bloodied|bloody flesh|exposed organs|dead animal|torn flesh)\b",text) or
                 re.search(r"\b(?:lion|tiger|leopard|predator|hyena|carnivore|shark)\b.{0,100}\b(?:feeds? on|feeding on|eats?|eating|devours?|devouring)\b.{0,100}\b(?:zebra|prey|animal|carcass|body|flesh|deer|antelope)\b",text))
 
+def zero_frame_match(report):
+    return (report.get("state")=="observed" and report.get("matching_frames")==0
+            and report.get("sampled_frames",0)>=3)
+
+
+def explicit_visual_disagreement(topic,subject,match,review):
+    """Measured multi-model disagreement applies even without a topic profile."""
+    from topic_footage import subject_terms,words,STOP
+    from question_grounding import animal_subjects
+    from hybrid_subject_guard import profile_for,caption_state
+    second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
+    theme=match.get("theme_review") or {}
+    if not (zero_frame_match(second) or zero_frame_match(theme)):
+        return False
+    wanted=subject_terms(subject)-STOP-{"main","visible","close","view","shot","video","footage","scene","group","swarm","male","female","wildlife","animal","nature"}
+    animals=animal_subjects(topic)
+    if len(animals)==1:
+        wanted=subject_terms(next(iter(animals)))
+    profile=profile_for(topic,opening=False)
+    observed=[str(row.get("caption","")) for row in review.get("models",{}).values()
+              if row.get("state")=="observed" and str(row.get("caption","")).strip()]
+    if not observed or not wanted:
+        return False
+    negatives=0
+    for caption in observed:
+        verdict=caption_state(profile,caption) if profile else "uncertain"
+        if verdict=="corroborated" or (verdict!="contradicted" and wanted & words(caption)):
+            return False
+        negatives+=1
+    return negatives>=2 or (negatives>=1 and zero_frame_match(second) and zero_frame_match(theme))
+
+
 def reject_secondary(topic, match):
     from question_grounding import animal_subjects
     second=(match.get("crop_subject_proof") or {}).get("siglip_shadow_review",{})
@@ -69,6 +101,9 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
             return {"state":"rejected","reason":"graphic_or_predation_caption",
                     "model":model,"visibility":visibility}
+    if explicit_visual_disagreement(topic,spec.object,match,review):
+        return {"state":"rejected","reason":"independent_frames_and_caption_subject_disagreement",
+                "visibility":visibility,"models":review.get("models",{})}
     if profile:
         guard=apply_caption_votes(profile,guard,review)
         match["hybrid_subject_guard"]=guard
@@ -94,7 +129,11 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
     frame_reader=frame_reader or _first_frames
     secondary=secondary or observe
     rows=[]
-    for scene, timing in zip(footage.get("scenes",[]),footage.get("visual_timeline",[])):
+    scenes=footage.get("scenes",[])
+    timeline=footage.get("visual_timeline",[])
+    if not scenes or len(scenes)!=len(timeline):
+        return {"state":"rejected","shots":[],"reason":"rendered_shot_report_count_mismatch"}
+    for scene, timing in zip(scenes,timeline):
         start=float(timing["start"]); duration=float(timing["duration"])
         times=tuple(start+duration*f for f in (.15,.5,.85))
         subject=scene["plan"]["object"]
@@ -117,7 +156,9 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 negative=sum(max(s[1:])-s[0]>=.015 for s in scores)
                 positive=sum(s[0]-max(s[1:])>=.004 for s in scores)
                 primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
-            conflict=(primary["state"]=="contradicted" and sig.get("state")=="observed"
+            prior=scene.get("match") or {}
+            prior_conflict=explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {})
+            conflict=prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
             row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
                        primary=primary,secondary=sig)

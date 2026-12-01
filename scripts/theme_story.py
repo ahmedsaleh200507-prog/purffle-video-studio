@@ -119,6 +119,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
+                    if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                        from editorial_quality import audit_claim_support
+                        with model_role("fact_reviewer",exclude=set(writer_role["accepted"]+editor_role["accepted"])) as fact_role:
+                            verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                        quality["independent_claim_review"]=verdict
+                        if verdict["state"]!="passed":
+                            quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
                             error="" if quality["state"] == "passed" else str(quality.get("revision") or quality.get("error_type") or "review rejected"),
@@ -218,7 +225,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 refreshed = True
                 old_urls = {src["url"] for src in evidence.sources}
                 try:
-                    if search_plan is None:
+                    if os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                        from science_sources import discover_answer_evidence
+                        extra, search_plan=discover_answer_evidence(topic,settings.language,studio.llm,exclude_urls=old_urls,search_plan=search_plan)
+                    elif search_plan is None:
                         # Keep the existing source refresh fast when it can answer.
                         try:
                             extra = discover_evidence(topic, settings.language, exclude_urls=old_urls)

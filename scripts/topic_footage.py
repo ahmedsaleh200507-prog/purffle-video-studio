@@ -38,6 +38,8 @@ ALIASES = {
     "lightning": {"lightning", "thunderstorm", "thunder", "storm"},
     "forest": {"forest", "woods", "trees", "tree"},
     "leaf": {"leaf","leaves","foliage","laub","blätter","blatt"},
+    "firefly": {"firefly","fireflies","lightning bug","glowworm","lampyridae","glühwürmchen"},
+    "camel": {"camel","camels","dromedary","bactrian camel","kamel","dromedar"},
     "desert": {"desert", "dunes", "sand"},
     "ocean": {"ocean", "sea", "marine", "underwater"},
     "snow": {"snow", "snowfall", "snowing", "blizzard"},
@@ -59,7 +61,7 @@ ALIASES = {
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
 FILMABLE_SUBJECTS = frozenset("""
-    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin hummingbird chameleon axolotl
+    cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino hippo kangaroo koala sloth squirrel raccoon monkey gorilla leopard cheetah jaguar hyena bison buffalo sheep deer duck swan parrot pelican beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster snail squid cuttlefish seahorse eel
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
     tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat

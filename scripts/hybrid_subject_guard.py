@@ -179,7 +179,8 @@ def profile_for(topic, *, opening=False):
     animal = next(iter(animals))
     if animal in PROFILES:
         return PROFILES[animal]
-    other = sorted(animals ^ set("horse zebra sheep goat deer cow elk cat dog lion tiger leopard elephant giraffe dolphin whale shark fish penguin flamingo duck swan eagle owl gecko frog crocodile snake turtle ant bee spider butterfly beetle".split()))
+    from question_grounding import _ANIMALS
+    other = sorted(_ANIMALS - animals)
     alternatives = [w for w in other if w != animal]
     return {
         "positive": (f"A clearly visible real {animal} in natural live action footage.", f"A recognizable {animal} in a close or medium view."),

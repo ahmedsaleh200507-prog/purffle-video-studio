@@ -177,8 +177,12 @@ def main(*, script_only=False):
             search_plan = None
             try:
                 from science_sources import discover_production_evidence
-                evidence, search_plan = discover_production_evidence(
-                    os.environ['VIDEO_TOPIC'], s.language, studio.llm)
+                if os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                    from science_sources import discover_answer_evidence
+                    evidence, search_plan = discover_answer_evidence(os.environ["VIDEO_TOPIC"],s.language,studio.llm)
+                else:
+                    evidence, search_plan = discover_production_evidence(
+                        os.environ['VIDEO_TOPIC'], s.language, studio.llm)
             except RuntimeError as source_error:
                 from science_sources import write_source_failure
                 write_source_failure(str(source_error),

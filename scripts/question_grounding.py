@@ -5,7 +5,7 @@ from topic_footage import words
 _ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel)\b", re.I)
-_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl".split())
+_ANIMALS = set("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino rhinoceros hippo kangaroo koala sloth squirrel raccoon meerkat monkey chimpanzee gorilla orangutan leopard cheetah jaguar hyena bison buffalo sheep deer reindeer elk moose duck swan goose parrot pelican stork sparrow beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster shrimp snail squid cuttlefish seahorse eel salmon tuna goldfish clownfish".split())
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()

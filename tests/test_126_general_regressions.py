@@ -1,0 +1,68 @@
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
+import pytest
+from staged_visual_review import explicit_visual_disagreement
+from question_grounding import animal_subjects
+from science_sources import Evidence,screen_answer_sources,relevant_extract,discover_answer_evidence
+from editorial_quality import audit_claim_support
+
+def observation(caption):
+    return {"state":"observed","caption":caption}
+
+def measured_zero():
+    return {"state":"observed","matching_frames":0,"sampled_frames":3,"agrees":False}
+
+@pytest.mark.parametrize("topic,subject,captions",[
+    ("How can camels survive without water?","camel",("Lions in the water.","The main visible subject is a group of lions.")),
+    ("Why do fireflies glow?","firefly",("A building with lights.","The main visible subject is the illuminated Osaka Castle.")),
+    ("Why do fireflies glow?","firefly",("A black object on pink.","A blue USB flash drive.")),
+    ("Why do some mushrooms glow?","mushroom",("A castle at night.","The main visible subject is a castle.")),
+])
+def test_measured_wrong_topic_not_accepted_without_special_profile(topic,subject,captions):
+    match={"crop_subject_proof":{"siglip_shadow_review":measured_zero()}}
+    review={"models":{"florence":observation(captions[0]),"qwen":observation(captions[1])}}
+    assert explicit_visual_disagreement(topic,subject,match,review)
+    assert not explicit_visual_disagreement(topic,subject,{},review)
+
+def test_positive_caption_keeps_uncertain_true_subject():
+    match={"crop_subject_proof":{"siglip_shadow_review":measured_zero()}}
+    review={"models":{"florence":observation("A monkey."),"qwen":observation("A close-up of a camel.")}}
+    assert not explicit_visual_disagreement("How can camels survive without water?","camel",match,review)
+    assert animal_subjects("Why do fireflies glow?")=={"firefly"}
+
+def test_source_screen_requires_contiguous_retrieved_passage():
+    quote="Elephants retreat from the sound of disturbed bees."
+    good={"id":"a","excerpt":quote,"url":"https://example.test/a"}
+    wrong={"id":"b","excerpt":"Elephant habitat and rodent behavior were measured.","url":"https://example.test/b"}
+    bundle=Evidence("Why do elephants fear bees?",(good,wrong),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"selected":[{"source_id":"a","quote":quote}]}
+    assert screen_answer_sources(llm,bundle.topic,bundle).sources==(good,)
+    llm.complete_json.return_value={"selected":[{"source_id":"b","quote":quote}]}
+    with pytest.raises(RuntimeError,match="no retrieved passage"):
+        screen_answer_sources(llm,bundle.topic,bundle)
+
+def test_generic_english_question_plans_before_source_lookup():
+    topic="Why do tigers have striped skin?"
+    bundle=Evidence(topic,({"id":"a","excerpt":"Skin and hair follicle pigmentation are related."},),"model_screened_reference")
+    llm=Mock()
+    plan=(topic,("tiger skin hair follicle pigmentation",))
+    with patch("science_sources.plan_research_search",return_value=plan) as planner,patch("science_sources.discover_evidence",return_value=bundle) as search,patch("science_sources.screen_answer_sources",return_value=bundle):
+        result,actual=discover_answer_evidence(topic,"en",llm)
+    planner.assert_called_once()
+    assert search.call_args.kwargs["extra_queries"]==plan[1]
+    assert result==bundle and actual==plan
+
+def test_claim_audit_rejects_tangential_true_quote():
+    llm=Mock()
+    llm.complete_json.return_value={"exact_answer_supported":False,"all_material_claims_supported":False,"reason":"Platelet resistance does not establish hydration survival."}
+    story=SimpleNamespace(scenes=[SimpleNamespace(narration="Camels survive dehydration because their platelets prevent clotting.")])
+    evidence=Evidence("How can camels survive without water?",({"id":"s","excerpt":"Camel platelets resist heat."},),"model_screened_reference")
+    result=audit_claim_support(llm,evidence.topic,story,evidence,[{"claim":"platelets prevent clotting"}])
+    assert result["state"]=="rejected"
+
+def test_long_reference_passage_is_real_text():
+    passage="Elephants retreat when they hear disturbed bees. The behavior can reduce encounters with stinging insects."
+    raw="An introductory sentence. Other background information. "+passage
+    selected=relevant_extract(raw,"Why do elephants fear bees?",("elephant bee sound retreat",))
+    assert passage in selected

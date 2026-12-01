@@ -47,7 +47,7 @@ def research_queries(topic, language="en"):
                 variants.append(re.sub(pattern,replacement," ".join(tokens),flags=re.I))
     return tuple(dict.fromkeys(v for v in variants if v))[:3]
 
-def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
+def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_queries=()):
     import requests
     from question_grounding import reference_relevant, answer_signal, has_answer_intent, research_family
     from topic_footage import words, STOP
@@ -90,6 +90,13 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
         queries = (" AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:4]),
                    " AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:2]),
                    " AND ".join(f'TITLE_ABS:"{w}"' for w in tokens[:1]+tokens[-1:]))
+    if extra_queries and not family:
+        planned=[]
+        for query in extra_queries[:3]:
+            terms=[w for w in re.findall(r"[A-Za-z]+",query.lower()) if w not in STOP and len(w)>2][:6]
+            if len(terms)>=2:
+                planned.append(" AND ".join(f'TITLE_ABS:"{w}"' for w in terms))
+        queries=tuple(dict.fromkeys((*planned,*queries)))[:5]
     results=[]
     for candidate_query in dict.fromkeys(queries):
         try:
@@ -129,14 +136,15 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
                     continue
                 shared=(words(topic)-STOP)&words(title+" "+abstract)
                 if not family and len(shared)<2:
-                    continue
+                    if not any(len((words(q)-STOP)&words(title+" "+abstract))>=2 for q in extra_queries):
+                        continue
                 if has_answer_intent(topic) and not answer_signal(topic,abstract):
                     continue
                 score=len(shared)+3*answer_signal(topic,abstract)
                 results.append((score,url,title,abstract[:3100]))
         except (requests.RequestException,OSError,ValueError,TypeError,AttributeError,RuntimeError):
             continue
-        if len({row[1] for row in results}) >= 2:
+        if len({row[1] for row in results}) >= (4 if extra_queries else 2):
             break
     result=[]; seen=set()
     for _,url,title,abstract in sorted(results,key=lambda x:-x[0]):
@@ -146,7 +154,7 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=()):
         result.append({"id":"research-"+str(len(result)+1),"title":title,"url":url,
             "tier":"research_abstract","excerpt":abstract,
             "license":"Source publication terms; use as reference only"})
-        if len(result)>=2:
+        if len(result)>=(4 if extra_queries else 2):
             break
     return result
 
