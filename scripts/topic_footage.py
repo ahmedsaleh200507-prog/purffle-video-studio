@@ -149,7 +149,7 @@ def named_animal_terms(topic):
     # English fly and German fliegen are also verbs. Require a noun context
     # rather than making flight questions about a bird/plane into insect topics.
     if "fly" in animals:
-        noun = re.search(r"\b(?:a|an|the|this|that|one|house|fruit|tiny|small)\s+fly\b|\b(?:why|how|where|when|what)\s+(?:do|can|are|have|would|will)\s+(?:the\s+)?flies\b|\bflies\s+(?:and|are|have|rub|eat|land|lay|live|carry|can|do)\b|\b(?:and|or|of|by|for)\s+flies\b|\b(?:eine?|die|der|von|mit|über|warum|weshalb|wieso)\s+fliegen?\b|\bfliegen\s+(?:und|sind|haben|reiben|legen|leben|können)\b",raw)
+        noun = re.search(r"\b(?:a|an|the|this|that|one|house|fruit|tiny|small)\s+fly\b|\b(?:why|how|where|when|what)\s+(?:do|can|are|have|would|will)\s+(?:the\s+)?flies\b|\bflies\s+(?:and|are|have|rub|eat|land|lay|live|carry|can|do)\b|\b(?:and|or|of|by|for)\s+flies\b|\b(?:eine?|die|der|von|mit|über)\s+fliegen?\b|\bfliegen\s+(?:und|sind|haben|reiben|legen|leben|können|ihre|ihren|ihrem|sich)\b",raw)
         if not noun and raw.strip(" ?!.") not in {"fly","flies","fliege","fliegen"}:
             animals = animals - {"fly"}
     return animals
