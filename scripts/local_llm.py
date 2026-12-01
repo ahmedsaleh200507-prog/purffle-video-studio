@@ -25,18 +25,27 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 def enabled(env=None):
     return (os.environ if env is None else env).get("PURFFLE_LOCAL_LLM","0")=="1"
 
-def sha256(path):
+def _remaining(deadline):
+    if deadline is None:
+        return float("inf")
+    remaining=deadline-time.monotonic()
+    if remaining<=0:
+        raise RuntimeError("Local model stage budget exhausted")
+    return remaining
+
+def sha256(path,deadline=None):
     h=hashlib.sha256()
     with open(path,"rb") as file:
         for block in iter(lambda:file.read(1024*1024),b""):
+            _remaining(deadline)
             h.update(block)
     return h.hexdigest()
 
-def download(url,path,expected,max_bytes):
+def download(url,path,expected,max_bytes,deadline=None):
     import requests
     path=Path(path)
     path.parent.mkdir(parents=True,exist_ok=True)
-    if path.is_file() and sha256(path)==expected:
+    if path.is_file() and sha256(path,deadline)==expected:
         return path
     tmp=path.with_suffix(path.suffix+".part")
     try:
@@ -44,15 +53,17 @@ def download(url,path,expected,max_bytes):
         size=0
         with requests.Session() as session:
             session.trust_env=False
-            with session.get(url,stream=True,timeout=(15,60)) as response:
+            remaining=_remaining(deadline)
+            with session.get(url,stream=True,timeout=(min(15,remaining),min(60,remaining))) as response:
                 response.raise_for_status()
                 with tmp.open("wb") as out:
                     for block in response.iter_content(1024*1024):
+                        _remaining(deadline)
                         size+=len(block)
                         if size>max_bytes or time.monotonic()-started>900:
                             raise RuntimeError("Local model download exceeded budget")
                         out.write(block)
-        if sha256(tmp)!=expected:
+        if sha256(tmp,deadline)!=expected:
             raise RuntimeError("Local model/runtime checksum mismatch")
         tmp.replace(path)
         return path
@@ -82,8 +93,9 @@ class LocalQwen:
             if self.log:
                 self.log.close()
                 self.log=None
-    def start(self):
+    def start(self,deadline=None):
         import requests
+        _remaining(deadline)
         if self.process and self.process.poll() is None:
             return
         if self.failed:
@@ -92,8 +104,8 @@ class LocalQwen:
             if os.uname().sysname!="Linux" or os.uname().machine not in ("x86_64","amd64"):
                 raise RuntimeError("Local model runtime requires Linux x64")
             self.root.mkdir(parents=True,exist_ok=True)
-            archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2)
-            model=download(self.model_url,self.root/(self.model+".gguf"),self.model_sha,self.max_bytes)
+            archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2,deadline)
+            model=download(self.model_url,self.root/(self.model+".gguf"),self.model_sha,self.max_bytes,deadline)
             # Always extract from the verified release; never run an unverified
             # executable restored from a cache.
             runtime=self.root/"runtime"
@@ -101,7 +113,10 @@ class LocalQwen:
             shutil.rmtree(runtime,ignore_errors=True)
             runtime.mkdir(exist_ok=True)
             with tarfile.open(archive,"r:gz") as tar:
-                tar.extractall(runtime,filter="data")
+                for member in tar:
+                    _remaining(deadline)
+                    tar.extract(member,runtime,filter="data")
+            _remaining(deadline)
             binary=next((p for p in runtime.rglob("llama-server") if p.is_file()),None)
             if binary is None:
                 raise RuntimeError("llama-server missing from official archive")
@@ -123,28 +138,28 @@ class LocalQwen:
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
                 "--port",str(self.port),"--alias",self.model,"-ngl","0","-c","8192","-t",str(threads),
                 "-np","1","--no-webui"],stdout=self.log,stderr=subprocess.STDOUT,env=env)
-            end=time.monotonic()+180
+            end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
                 session.trust_env=False
                 while time.monotonic()<end:
                     if self.process.poll() is not None:
                         raise RuntimeError("Local Qwen runtime exited during initialization")
                     try:
-                        if session.get(f"http://127.0.0.1:{self.port}/health",timeout=3).status_code==200:
+                        if session.get(f"http://127.0.0.1:{self.port}/health",timeout=min(3,_remaining(deadline))).status_code==200:
                             print("[LOCAL LLM]",self.model,"ready on CPU; model SHA256 verified",flush=True)
                             return
                     except requests.RequestException:
                         pass
-                    time.sleep(2)
+                    time.sleep(min(2,_remaining(deadline)))
             raise RuntimeError("Local Qwen startup timeout")
         except Exception:
             self.failed=True
             self.close()
             raise
-    def complete(self,messages,*,schema=None,max_tokens=3000,temperature=.2):
+    def complete(self,messages,*,schema=None,max_tokens=3000,temperature=.2,deadline=None):
         import requests
         with self.lock:
-            self.start()
+            self.start(deadline)
             messages=[dict(m) for m in messages]
             if self.tier=="quality":
                 # Qwen3-8B supports the documented soft /no_think switch.
@@ -164,7 +179,11 @@ class LocalQwen:
             try:
                 with requests.Session() as session:
                     session.trust_env=False
-                    response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,timeout=(5,150))
+                    remaining=_remaining(deadline)
+                    connect=min(5,remaining/4)
+                    response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
+                                          timeout=(connect,min(150,remaining-connect)))
+                    _remaining(deadline)
                     response.raise_for_status()
                     choice=response.json()["choices"][0]
                 content=choice["message"]["content"]
@@ -190,11 +209,13 @@ def instance(tier="fast"):
             _INSTANCE=LocalQwen(tier)
         return _INSTANCE
 
-def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality"):
+def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality",
+                      budget_seconds=None,max_tiers=None):
     """One loaded model at a time. Switch only for infrastructure or invalid JSON.
     Substantive negative scientific reviews are returned as-is, never voted away.
     """
     global _INSTANCE
+    deadline=time.monotonic()+float(budget_seconds) if budget_seconds is not None else None
     with _ROUTER_LOCK:
         quality_enabled=os.getenv("PURFFLE_LOCAL_QUALITY","0")=="1"
         order=["quality","fast"] if quality_enabled and prefer=="quality" else ["fast","quality"] if quality_enabled else ["fast"]
@@ -202,13 +223,16 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             # Keep the larger model warm after escalation rather than swap
             # between generation and review on every chapter.
             order=["quality","fast"]
+        order=[tier for tier in order if tier not in _FAILED]
+        if max_tiers is not None:
+            order=order[:max(1,int(max_tiers))]
         for tier in order:
-            if tier in _FAILED:
-                continue
+            _remaining(deadline)
             started=time.monotonic()
             _GENERATING.set()
             try:
-                answer=instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature)
+                kwargs={"deadline":deadline} if deadline is not None else {}
+                answer=instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature,**kwargs)
                 if schema is not None:
                     from jsonschema import Draft202012Validator
                     if not Draft202012Validator(schema).is_valid(json.loads(answer)):
@@ -216,7 +240,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 return answer
             except Exception as exc:
                 print("[LOCAL ROUTER]",tier,"failed",type(exc).__name__,flush=True)
-                if _INSTANCE is not None and _INSTANCE.failed:
+                if deadline is not None or (_INSTANCE is not None and _INSTANCE.failed):
                     _FAILED.add(tier)
                 if _INSTANCE is not None:
                     _INSTANCE.close()

@@ -131,7 +131,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                     if quality["state"]=="unavailable" and editor_role["accepted"]:
-                        with model_role("creative_reviewer",exclude=set(editor_role["accepted"])) as alternate_editor:
+                        with model_role("creative_reviewer",exclude=set(editor_role["accepted"]),allow_reuse=True) as alternate_editor:
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                         editor_role["accepted"].extend(alternate_editor["accepted"])
                     if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
@@ -145,8 +145,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # proof. Retry this review once, not the writer. Never
                             # shop for a positive verdict after a substantive rejection.
                             failed_reviewers=set(fact_role["accepted"])
-                            with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers) as retry_role:
-                                verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                            first_verdict=dict(verdict)
+                            # Prefer a different reviewer, but do not exclude the
+                            # only reachable endpoint from a single corrective
+                            # attempt on the *same* narration.
+                            with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers,allow_reuse=True) as retry_role:
+                                verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),
+                                    retry_reason=first_verdict.get("reason","Incomplete review"))
+                            verdict["prior_technical_verdict"]=first_verdict
                             fact_role["accepted"].extend(retry_role["accepted"])
                         quality["independent_claim_review"]=verdict
                         quality["reviewer_model_reused"]=bool(previous_models & set(fact_role["accepted"]))

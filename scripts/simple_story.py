@@ -8,14 +8,14 @@ def reference_context(evidence):
             for s in evidence.sources]
 
 SYSTEM = (
-    "Write one compelling short science documentary narration for a curious adult, in native spoken English or German as requested. "
-    "Find the most surprising true detail that answers the exact question, including its conditions. "
-    "Open with that specific observation or contrast in the first breath, reveal the explanation in plain words, "
-    "and finish on a concrete insight the listener will remember. Each sentence must move the answer forward. "
-    "Use vivid precise verbs and varied short sentences; sound like a knowledgeable person telling a discovery, not a textbook. "
-    "Use technical names only when useful, and explain them in everyday language. No stock hooks, artificial drama, filler or engagement requests. "
-    "Every factual claim, quantity and causal link must be supported by the excerpts; preserve uncertainty, avoid unsupported absolutes and clearly signal comparisons. "
-    "Do not change the story to fit footage. Supply simple English visible subject hints separately. Return JSON only."
+    "Write for a curious adult, in native spoken English or German. Tell a short science discovery, not an encyclopedia entry. "
+    "Start with a specific unexpected observation directly supported by the references. Make the listener want to know why. "
+    "Explain the cause in ordinary words; answer the precise time, place, condition or comparison in the question, not just the subject. "
+    "Let the most memorable verified detail or consequence finish the story; do not append a moral, metaphor or generic conclusion. "
+    "Use short natural sentences and concrete verbs. Explain an essential technical term only if it helps. "
+    "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep uncertainty and scope. "
+    "If the supplied research does not establish a cause, say what is known and what is not, without inventing a mechanism. "
+    "The footage is chosen independently. Return JSON with simple English subject hints separately from the spoken text."
 )
 
 SCHEMA = {"type":"object","properties":{

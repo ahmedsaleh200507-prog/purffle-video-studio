@@ -114,7 +114,7 @@ class Router:
                 role["accepted"].append(model)
         print("[TEXT MODEL]",model,status,flush=True)
 
-    def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2):
+    def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2,remaining=None):
         import requests
         if not self.keys[provider]:
             raise ModelError(401)
@@ -147,9 +147,15 @@ class Router:
         if provider=="groq":
             payload["reasoning_effort"]="low"
         sender=self.post or requests.post
+        # The reliable Shorts profile uses a single completion budget, not
+        # 75 seconds for every endpoint in the chain.
+        connect,read=(10,75 if self.reliable else 120)
+        if remaining is not None:
+            connect=min(5,max(.1,remaining/4))
+            read=min(40,max(.1,remaining-connect))
         try:
             response=sender(URLS[provider],headers={"Authorization":"Bearer "+self.keys[provider],
-                            "Content-Type":"application/json"},json=payload,timeout=(10,75 if self.reliable else 120),
+                            "Content-Type":"application/json"},json=payload,timeout=(connect,read),
                             allow_redirects=False)
         except (requests.RequestException,OSError,TimeoutError):
             raise ModelError(503,"network") from None
@@ -170,7 +176,7 @@ class Router:
             if choice.get("finish_reason")!="stop":
                 raise ModelError(422,"truncated" if choice.get("finish_reason")=="length" else "incomplete")
             content=choice["message"]["content"]
-        except (ValueError,TypeError,KeyError,IndexError):
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError):
             raise ModelError(422) from None
         validate_json(content,schema)
         return content
@@ -183,24 +189,36 @@ class Router:
         # preserve the same model exclusions. Never override independence.
         if self.reliable and role and role["role"]=="writer" and role["prefer"]=="gemini":
             ordered=sorted(self.models,key=lambda pair:pair[0]!="nvidia")
-        # Independent clouds first, then an independent local model. Only
-        # explicitly opted-in review roles can reuse an earlier model, with
-        # the same strict schema and full source-based audit. Never retry a
-        # model that already failed this completion.
+        # A healthy cloud reviewer is preferable to a cold CPU fallback
+        # after independent cloud options fail. Reuse is allowed only by the
+        # caller, always with the same strict source-based review and schema.
         independent=[pair for pair in ordered if pair[1] not in excluded]
         reused=[pair for pair in ordered if pair[1] in excluded] if role and role["allow_reuse"] else []
         local=("local","local-qwen")
-        candidates=independent+([local] if self.local and local[1] not in excluded else [])+reused
-        if self.local and role and role["allow_reuse"] and local[1] in excluded:
+        candidates=independent+reused
+        if self.local and (local[1] not in excluded or (role and role["allow_reuse"])):
             candidates.append(local)
+        deadline=self.clock()+110 if self.reliable else None
+        # Short structured tasks need far fewer completion tokens than long
+        # documentaries. Lower reservation also reduces free-tier TPM pressure.
+        if self.reliable and role and role["role"] in {"writer","creative_reviewer","fact_reviewer","source_reviewer"}:
+            max_tokens=min(max_tokens,1600)
         for provider,model in candidates:
+            remaining=deadline-self.clock() if deadline is not None else None
+            if remaining is not None and remaining<=1:
+                break
             if provider=="local":
-                if self.cooldown.get(model,0)>self.clock():
+                if model in self.blocked or self.cooldown.get(model,0)>self.clock():
                     continue
                 try:
                     from local_llm import complete_adaptive
+                    kwargs={"prefer":"quality"}
+                    if self.reliable:
+                        # One bounded CPU attempt; do not load a second model
+                        # after a 150-second timeout. Keep long-form defaults.
+                        kwargs.update(prefer="fast",budget_seconds=min(75,remaining),max_tiers=1)
                     text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
-                                           temperature=temperature,prefer="quality")
+                                           temperature=temperature,**kwargs)
                     validate_json(text,schema)
                     if role and model in excluded:
                         role["reused"].append(model)
@@ -208,7 +226,10 @@ class Router:
                     return text
                 except (RuntimeError,ValueError,TypeError,ModelError):
                     self._event(model,"local_unavailable_or_invalid")
-                    self.cooldown[model]=self.clock()+90
+                    if self.reliable:
+                        self.blocked.add(model)
+                    else:
+                        self.cooldown[model]=self.clock()+90
                     continue
             if not self.keys[provider] or provider in self.blocked or model in self.blocked:
                 continue
@@ -216,7 +237,7 @@ class Router:
                 continue
             try:
                 text=self.request(provider,model,messages=messages,schema=schema,
-                                  max_tokens=max_tokens,temperature=temperature)
+                                  max_tokens=max_tokens,temperature=temperature,remaining=remaining)
                 if role and model in excluded:
                     role["reused"].append(model)
                     print("[TEXT REVIEW] previous model reused after independent alternatives unavailable",model,flush=True)
@@ -268,9 +289,14 @@ def install_short_provider(upstream):
         def __init__(self):
             self.router=Router()
         def complete(self,system,user,*,schema=None,temperature=.2,max_tokens=4000):
-            return self.router.complete([{"role":"system","content":system},
-                {"role":"user","content":user}],schema=schema,
-                temperature=temperature,max_tokens=max_tokens)
+            try:
+                return self.router.complete([{"role":"system","content":system},
+                    {"role":"user","content":user}],schema=schema,
+                    temperature=temperature,max_tokens=max_tokens)
+            except RuntimeError as exc:
+                # The shared router already exhausted all compatible choices.
+                # Do not let upstream replay the entire chain immediately.
+                raise upstream.PermanentError(str(exc)) from None
     def build(name,settings,model=""):
         return Provider() if name=="purffle-router" else original(name,settings,model)
     upstream.build_provider=build

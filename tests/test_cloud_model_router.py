@@ -147,3 +147,31 @@ def test_preferred_model_id_is_a_preference_not_an_exclusion():
     with model_role("writer",prefer="gemini-3.1-flash-lite"):
         r.complete(MESSAGES,schema=SCHEMA)
     assert calls==["gemini-3.1-flash-lite","openai/gpt-oss-120b"]
+
+
+def test_healthy_cloud_reviewer_precedes_cold_local_after_independent_failure():
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        return response() if model=="gemini-3.1-flash-lite" else response(429)
+    router=Router({"GROQ_API_KEY":"test","GEMINI_API_KEY":"test",
+                   "PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_LOCAL_LLM":"1"},send)
+    with patch("local_llm.complete_adaptive") as local:
+        with model_role("fact_reviewer",exclude={"gemini-3.1-flash-lite"},allow_reuse=True) as role:
+            assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+        local.assert_not_called()
+    assert calls[-1]=="gemini-3.1-flash-lite"
+    assert role["reused"]==["gemini-3.1-flash-lite"]
+
+
+def test_reliable_router_bounds_local_and_does_not_repeat_failed_cpu_fallback():
+    router=Router({"PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_LOCAL_LLM":"1"})
+    with patch("local_llm.complete_adaptive",side_effect=RuntimeError("deadline")) as local:
+        for _ in range(2):
+            with __import__("pytest").raises(RuntimeError,match="unavailable"):
+                router.complete(MESSAGES,schema=SCHEMA)
+        local.assert_called_once()
+        assert local.call_args.kwargs["budget_seconds"]<=75
+        assert local.call_args.kwargs["max_tiers"]==1

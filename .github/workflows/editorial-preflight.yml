@@ -1,4 +1,4 @@
-name: 'Editorial preflight - production 120 regression'
+name: 'Editorial preflight - bilingual production text'
 on:
   workflow_dispatch:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   editorial-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 18
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -50,10 +50,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
+            .cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
             .cache/local-llm/llama-b12644.tar.gz
-          key: purffle-qwen-quality-v1-${{ runner.os }}
-      - name: Run the real production text pipeline for both failed topics
+          key: purffle-qwen-fast-v1-${{ runner.os }}
+      - name: Run real production text pipeline without footage or TTS
         env:
           PURFFLE_STRICT: '1'
         run: |
@@ -61,19 +61,19 @@ jobs:
           import os, subprocess, sys, json
           from pathlib import Path
           cases = [
-              ("moon", "Why Does the Moon Turn Blood Red During an Eclipse?"),
-              ("giraffe", "Why Don't Giraffes Faint When They Bend Down to Drink?"),
+              ("wolf", "en", "Why Do Wolves Howl at Night?"),
+              ("aurora", "de", "Wie entstehen Nordlichter?"),
           ]
           results = []
-          for name, topic in cases:
+          for name, language, topic in cases:
               target = Path("editorial-preflight") / name
               target.mkdir(parents=True, exist_ok=True)
-              env = dict(os.environ, VIDEO_TOPIC=topic, SCIENCE_REPORT=str(target/"science-report.json"),
+              env = dict(os.environ, LANGUAGE=language, VIDEO_TOPIC=topic, SCIENCE_REPORT=str(target/"science-report.json"),
                          JOB_RESULT=str(target/"job-result.json"), PURFFLE_REVIEWED_SCRIPT=str(target/"reviewed-script.json"),
                          OUTPUT_DIR=str(target/"render"))
               try:
                   proc = subprocess.run([sys.executable, "-c", "from render_job import main; raise SystemExit(main(script_only=True))"],
-                                        env=env, timeout=840)
+                                        env=env, timeout=420)
                   code = proc.returncode
               except subprocess.TimeoutExpired:
                   code = 124
@@ -89,7 +89,7 @@ jobs:
                             and all(selected[k] is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")))
               except (OSError, ValueError, TypeError, KeyError, StopIteration):
                   passed = False
-              results.append({"topic":topic,"passed":passed,"exit_code":code})
+              results.append({"topic":topic,"language":language,"passed":passed,"exit_code":code})
               for filename in ("job-result.json","editorial-quality-report.json"):
                   p = target / filename
                   if p.is_file():

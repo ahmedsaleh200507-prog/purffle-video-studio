@@ -48,3 +48,19 @@ class LocalLLMTests(unittest.TestCase):
             self.assertEqual(complete_adaptive([],prefer="quality"),'{"ok":true}')
             self.assertEqual([x.args for x in q.call_args_list],[("quality",),("fast",)])
 if __name__=="__main__": unittest.main()
+
+
+def test_bounded_cpu_failure_never_loads_second_model(monkeypatch):
+    from local_llm import complete_adaptive
+    import local_llm
+    import pytest
+    monkeypatch.setattr(local_llm,"_INSTANCE",None)
+    monkeypatch.setattr(local_llm,"_FAILED",set())
+    monkeypatch.setenv("PURFFLE_LOCAL_QUALITY","1")
+    with patch("local_llm.instance") as q:
+        q.return_value.complete.side_effect=RuntimeError("deadline")
+        with pytest.raises(RuntimeError,match="unavailable"):
+            complete_adaptive([],prefer="fast",budget_seconds=75,max_tiers=1)
+        q.assert_called_once_with("fast")
+        assert q.return_value.complete.call_args.kwargs["deadline"]>0
+        assert "fast" in local_llm._FAILED
