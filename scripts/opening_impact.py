@@ -156,7 +156,7 @@ def _measure_opening(path, focus, specification, *, preverified_subject=None):
 
 
 def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
-                       semantic_analyzer=None) -> dict:
+                       semantic_analyzer=None,theme_only=False) -> dict:
     """Put strongest verified FIRST-SECOND shot first for all Shorts.
 
     Reorder clip+visual-plan+source-provenance together *before* screenplay
@@ -164,7 +164,7 @@ def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
     doubles without media bytes may skip inspection; real media paths never do.
     """
     from topic_footage import is_lava_ocean_topic, opening_subject_prompts
-    specification = opening_subject_prompts(topic)
+    specification = opening_subject_prompts(topic,theme_only=theme_only)
     if not len(items) == len(plans) == len(reports):
         raise RuntimeError("opening_quality_unverified: scene/plan/report lengths differ")
     if not items:
@@ -176,7 +176,7 @@ def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
     if not all(paths):
         raise RuntimeError("opening_quality_unverified: one source has no video file")
     analyze = analyzer or inspect_opening
-    lava = is_lava_ocean_topic(topic)
+    lava = is_lava_ocean_topic(topic) and not theme_only
     from topic_footage import words
     topic_tokens = words(topic)
     steel_ship = bool(({"steel", "ship", "float"} <= topic_tokens

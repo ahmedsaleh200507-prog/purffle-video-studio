@@ -309,7 +309,7 @@ def contradicts_floating_ship(topic: str, candidate_description: str) -> bool:
         r"dry\s*dock|grounded vessel|stranded ship)\b", text))
 
 
-def opening_subject_prompts(topic: str):
+def opening_subject_prompts(topic: str, *, theme_only=False):
     """Positive/negative captions for a comparative local CLIP opening screen.
 
     This is a *heuristic* object-prominence screen, not a detector or a
@@ -317,6 +317,27 @@ def opening_subject_prompts(topic: str):
     The caller must check the actually rendered 9:16 crop, not full landscape.
     """
     t = words(topic)
+    # Ordinary educational montages illustrate the main subject, not a
+    # literal event asserted by every sentence. The exact-event contract
+    # remains unchanged for legacy/event-specific callers.
+    if theme_only:
+        from question_grounding import animal_subjects
+        animals=animal_subjects(topic)
+        if animals=={"whale"}:
+            return {"subject":"whale","positive":"A real recognizable whale swimming, surfacing or resting in seawater.",
+                    "negatives":("Empty ocean without a whale.","A dolphin or shark instead of a whale.")}
+        if animals=={"turtle"}:
+            return {"subject":"turtle","positive":"A real recognizable turtle or tortoise, on land or in water.",
+                    "negatives":("An empty landscape or aquarium without a turtle.","A lizard or other unrelated animal.")}
+        if t & {"volcano","volcanic","lava"}:
+            return {"subject":"volcano","positive":"Real recognizable volcanic terrain, crater, lava or active volcano.",
+                    "negatives":("An unrelated ordinary landscape or city.","An animation or artificial lava lamp.")}
+        if t & {"mirror","mirrors","spiegel","badezimmerspiegel"}:
+            return {"subject":"bathroom_mirror","positive":"A real bathroom mirror, clear or covered in condensation.",
+                    "negatives":("An empty bathroom without a mirror.","A person writing on a transparent board.")}
+        if t & {"wave"} and not is_glowing_ocean_topic(topic):
+            return {"subject":"wave","positive":"Real ocean waves, swell or surf moving across seawater.",
+                    "negatives":("An unrelated indoor room or artificial animation.","A dry landscape without water.")}
     # Production #92: the middle mirror scene passed because the original
     # topic-level subject classifier had no bathroom/mirror rule. A palm tree
     # is NOT a fogged mirror; compare real portrait frames for every scene.

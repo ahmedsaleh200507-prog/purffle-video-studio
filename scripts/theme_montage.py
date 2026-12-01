@@ -223,7 +223,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             if idx == 0:
                 row["opening_policy"] = "recognizable_theme_subject"
             row.update(verified_seconds=round(cap,3), visual_mode="theme_montage",
-                       illustrative_not_exact_event=True)
+                       illustrative_not_exact_event=True,visual_policy="theme_subject_not_narration_action")
             raw = row.get("plan") or {}
             plans.append(_scene_data({**plan, **{k:v for k,v in raw.items()
                                                  if isinstance(v,str)}}))
@@ -240,10 +240,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # must still extend or fail closed before any MP4 is rendered.
         ready = len(items) >= 2 and (sum(capacities) + 1e-6 >= minimum or (not final and not coverage_first))
         opening = (visuals.report.get("opening_review") or
-                   prioritize_opening(topic,items[:1],plans[:1],rows[:1])) if ready else {
+                   prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)) if ready else {
             "state":"not_selected_incomplete_pool"}
         if ready and opening.get("state") != "selected":
-            opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1])
+            opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)
         visuals.report.update(strategy="theme_montage",visual_topic=topic,state="footage_ready" if ready else "failed",
                               preflight_attempts=attempts,opening_review=opening,
                               independent_visual_timeline=True,estimated_narration_seconds=round(desired,3),
@@ -301,7 +301,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         opening = visuals.report.get("opening_review",{})
         if challenger:
             try:
-                better = prioritize_opening(topic,[items[challenger]],[plans[challenger]],[rows[challenger]])
+                better = prioritize_opening(topic,[items[challenger]],[plans[challenger]],[rows[challenger]],theme_only=True)
                 if better.get("state") == "selected":
                     for group in (items,plans,capacities,rows):
                         group.insert(0,group.pop(challenger))
@@ -311,7 +311,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # If the original opening was removed, establish proof for the new
         # first clip instead of carrying stale proof from the discarded shot.
         if keep[0] != 0 and not challenger:
-            opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1])
+            opening = prioritize_opening(topic,items[:1],plans[:1],rows[:1],theme_only=True)
         for i,row in enumerate(rows,1):
             row["index"] = i
         visuals.report.update(scenes=list(rows),opening_review=opening,

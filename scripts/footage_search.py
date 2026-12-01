@@ -146,7 +146,8 @@ class TopicCandidateCatalog:
         sources=topic_source_order(self.topic,sources)
         offered=set()
 
-        def emit(sources):
+        def emit(sources, *, max_rounds=None):
+            queues={}
             for source in sources:
                 rows=[item for (obj,src,key),item in self.entries.items()
                       if obj==subject and src==source and key not in offered
@@ -156,14 +157,21 @@ class TopicCandidateCatalog:
                 rows.sort(key=lambda i:(not bool(subject_words & words(getattr(i,"text",""))),
                                         not (i.height>i.width>0),
                                         -min(i.width or 0,i.height or 0),i.rank))
-                for start in range(0,len(rows),4):
+                queues[source]=rows
+            rounds=0
+            while any(queues.values()) and (max_rounds is None or rounds<max_rounds):
+                rounds+=1
+                for source in sources:
                     if time.monotonic()>=deadline:
                         return
-                    chunk=rows[start:start+4]
-                    offered.update(i.key for i in chunk)
-                    yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
+                    rows=queues[source]
+                    chunk=[i for i in rows[:4] if i.key not in offered and i.key not in self.excluded and eligible(i)]
+                    del rows[:4]
+                    if chunk:
+                        offered.update(i.key for i in chunk)
+                        yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
 
-        for batch in emit(sources):
+        for batch in emit(sources,max_rounds=1):
             self.reused+=len(batch[1])
             yield batch
         # First use broad/topic-specialized indexes, then other existing
@@ -177,7 +185,7 @@ class TopicCandidateCatalog:
                 for source in group:
                     for item in self.query_results.get((source,query.casefold()),()):
                         self.entries.setdefault((subject,source,item.key),item)
-                yield from emit(group)
+                yield from emit(group,max_rounds=1)
                 pending=[s for s in group if (s,query.casefold()) not in self.searched
                          and s not in getattr(self.registry,"_circuit",())]
                 if not pending:
@@ -190,4 +198,6 @@ class TopicCandidateCatalog:
                     for item in items:
                         key=(subject,source,item.key)
                         self.entries.setdefault(key,deepcopy(item))
-                yield from emit(group)
+                yield from emit(group,max_rounds=1)
+
+        yield from emit(sources)

@@ -132,7 +132,7 @@ PROFILES = {
 }
 
 
-def profile_for(topic, *, opening=False):
+def profile_for(topic, *, opening=False,theme_only=False):
     from curiosity_reference_dossiers import exact_kind
     from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
     terms = words(topic)
@@ -143,9 +143,9 @@ def profile_for(topic, *, opening=False):
             re.search(r"\b(?:leaves|leaf|foliage|blätter|laub)\b",normalized)):
         return PROFILES["autumn_leaf_color"]
     if family == "cat_eyeshine":
-        return PROFILES["cat_eyeshine" if opening else "cat_staring"]
+        return PROFILES["cat_eyeshine" if opening and not theme_only else "cat_staring"]
     if family == "flamingo_balance":
-        return PROFILES["flamingo_one_leg" if opening else "flamingo"]
+        return PROFILES["flamingo_one_leg" if opening and not theme_only else "flamingo"]
     if ({"mantis", "shrimp"} <= terms or "stomatopod" in terms
             or "fangschreckenkrebs" in normalized):
         return PROFILES["mantis_shrimp"]
@@ -155,6 +155,11 @@ def profile_for(topic, *, opening=False):
     if is_glowing_ocean_topic(topic):
         return PROFILES['ocean_glow']
     if is_lava_ocean_topic(topic):
+        if theme_only:
+            return {"positive":("Real red molten lava flowing over volcanic rock.","A real volcanic eruption or lava field with visible hot molten rock."),
+                    "negative":("Empty ocean waves without volcanic lava.","A lava lamp or animated lava."),
+                    "caption_positive":r"\b(?:lava|molten rock|volcanic eruption)\b",
+                    "caption_negative":r"\b(?:lava lamp|animation|empty ocean)\b"}
         return PROFILES['lava_ocean']
     if ('northern' in terms and 'light' in terms) or terms & {'aurora','polarlicht','polarlichter','nordlicht','nordlichter'}:
         return PROFILES['aurora']
@@ -166,6 +171,11 @@ def profile_for(topic, *, opening=False):
         return PROFILES["black_sand"]
     from fact_checked_topics import verified_documentary_kind
     if verified_documentary_kind(topic) == "mirror_condensation":
+        if theme_only:
+            return {"positive":("A real bathroom mirror with or without condensation.","A real mirror above a bathroom sink."),
+                    "negative":("An empty bathroom without a mirror.","A hand writing on a transparent board with a marker."),
+                    "caption_positive":r"\b(?:mirror|mirrors)\b",
+                    "caption_negative":r"\b(?:marker|writing on a board|writing on a screen)\b"}
         return PROFILES["mirror_condensation"]
     existing = PROFILES.get(exact_kind(topic))
     if existing:

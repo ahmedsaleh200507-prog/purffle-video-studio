@@ -44,7 +44,7 @@ def explicit_visual_disagreement(topic,subject,match,review):
     animals=animal_subjects(topic)
     if len(animals)==1:
         wanted=subject_terms(next(iter(animals)))
-    profile=profile_for(topic,opening=False)
+    profile=profile_for(topic,opening=False,theme_only=True)
     observed=[str(row.get("caption","")) for row in review.get("models",{}).values()
               if row.get("state")=="observed" and str(row.get("caption","")).strip()]
     if not observed or not wanted:
@@ -72,7 +72,7 @@ def stable_visual_evidence(topic, subject, match, review):
     positives=sum(r.get("state")=="observed" and r.get("agrees") is True
                   and r.get("sampled_frames",0)>=3 for r in (second,theme))
     zeros=sum(zero_frame_match(r) for r in (second,theme))
-    profile=profile_for(topic,opening=False)
+    profile=profile_for(topic,opening=False,theme_only=True)
     animals=animal_subjects(topic)
     wanted=subject_terms(next(iter(animals)) if len(animals)==1 else subject)-STOP
     wanted-= {"main","visible","close","view","shot","video","footage","scene","group","swarm","male","female","wildlife","animal","nature"}
@@ -117,7 +117,7 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
     visibility=review_visibility(frames,spec.object)
     if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny":
         return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
-    profile=profile_for(topic,opening=False)
+    profile=profile_for(topic,opening=False,theme_only=True)
     from event_theme_review import observe_theme
     theme_spec={"positive":" ".join(profile["positive"]),"negatives":profile["negative"]} if profile else None
     theme=observe_theme(frames,topic,spec.object,theme_spec,shortlisted=True)
@@ -194,7 +194,7 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             rows.append(row)
             continue
         try:
-            profile=profile_for(topic,opening=False)
+            profile=profile_for(topic,opening=False,theme_only=True)
             from hybrid_subject_guard import PROFILES
             semantic_subject="colorful autumn foliage" if profile is PROFILES["autumn_leaf_color"] else subject
             sig=secondary(frames,semantic_subject,semantic_subject)

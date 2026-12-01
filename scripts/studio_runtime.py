@@ -363,7 +363,8 @@ class StrictVisuals:
         requested_need = float(need)
         relaxed = hybrid_active() and director_contract is None
         from theme_story import active as theme_active
-        staged = relaxed and theme_active() and os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1"
+        theme_only = relaxed and theme_active()
+        staged = theme_only and os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1"
         spec = SceneSpec.from_dict(data)
         scene = {"index": idx + 1, "plan": data, "required_seconds": need,
                  "status": "searching", "rejections": []}
@@ -587,7 +588,7 @@ class StrictVisuals:
                     from topic_footage import (
                         is_sudden_volcano_eruption_topic,
                         explosive_volcano_evidence_in_metadata)
-                    if (idx >= 3 and is_sudden_volcano_eruption_topic(topic)
+                    if (not theme_only and idx >= 3 and is_sudden_volcano_eruption_topic(topic)
                             and not explosive_volcano_evidence_in_metadata(
                                 " ".join((
                                     str(item.text),
@@ -831,7 +832,8 @@ class StrictVisuals:
                         second=match["crop_subject_proof"].get("siglip_shadow_review",{})
                         if (words(spec.object) & {"whale","wal","wale","buckelwal"}
                                 and second.get("state")=="observed"
-                                and second.get("agrees") is False):
+                                and second.get("agrees") is False
+                                and not theme_only):
                             raise ValueError("whale_subject_secondary_disagreement: SigLIP did not corroborate the visible whale")
                     from scene_relevance import suitability
                     match["suitability"] = suitability(item.extra.get("relevance_evidence", {}), match, quality)
@@ -843,8 +845,8 @@ class StrictVisuals:
                     # clip-level CLIP, motion, source provenance and dedup.
                     from topic_footage import opening_subject_prompts
                     from media_validation import SceneMatcher
-                    subject_specification = opening_subject_prompts(topic)
-                    if idx >= 3 and is_sudden_volcano_eruption_topic(topic):
+                    subject_specification = opening_subject_prompts(topic,theme_only=theme_only)
+                    if not theme_only and idx >= 3 and is_sudden_volcano_eruption_topic(topic):
                         from topic_footage import explosive_volcano_last_shot_prompts
                         subject_specification = explosive_volcano_last_shot_prompts()
                     if subject_specification and isinstance(self.matcher, SceneMatcher):
@@ -873,7 +875,7 @@ class StrictVisuals:
                         subject_kind = subject_specification["subject"]
                         permanent_subject = subject_kind in {
                             "bathroom_mirror", "iceberg",
-                            "floating_cargo_ship"}
+                            "floating_cargo_ship"} and not theme_only
                         critical_margin = (.05 if subject_kind == "lightning"
                             else .032 if permanent_subject else .012)
                         subject_result = _semantic_subject_screen(
@@ -960,7 +962,7 @@ class StrictVisuals:
                     if relaxed and isinstance(self.matcher, SceneMatcher):
                         from hybrid_subject_guard import profile_for, review_candidate
                         from theme_montage import opening_fallback
-                        profile = profile_for(topic, opening=(idx == 0 and not opening_fallback()))
+                        profile = profile_for(topic, opening=(idx == 0 and not opening_fallback()),theme_only=theme_only)
                         if profile:
                             from hybrid_subject_guard import subject_too_small, PROFILES
                             if not staged and any(profile is PROFILES[k] for k in ("zebra","dolphin")) and subject_too_small(match):
@@ -1026,7 +1028,7 @@ class StrictVisuals:
                                 "match": match,
                                 "license": license_info,
                                 "source_url": item.url,
-                            }])
+                            }],theme_only=theme_only)
                         match["opening_preflight"] = {
                             "state": opening_candidate["state"],
                             "chosen_score": opening_candidate["chosen_score"],
