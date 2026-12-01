@@ -23,6 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -189,11 +191,12 @@ class VideoDownloader:
         if shutil.disk_usage(self.cache_dir).free < self.min_free_bytes + self.max_bytes:
             raise ValidationError("Insufficient free disk for bounded video download")
         started = time.monotonic()
+        end=started+remaining_media_time(self.total_timeout)
         current = url
         response = None
         for _ in range(6):
             self.validate_url(current)
-            if time.monotonic() - started > self.total_timeout:
+            if time.monotonic() >= end:
                 raise ValidationError("Download time budget exceeded")
             # Asset manifests (notably NASA) can contain spaces or Unicode
             # paths. Encode those while retaining existing signed escapes.
@@ -205,7 +208,7 @@ class VideoDownloader:
                 "User-Agent": "PurffleVideoStudio/2.0 (+https://github.com/ahmedsaleh200507-prog/purffle-video-studio)",
                 "Accept": "video/*,application/octet-stream;q=0.8", "Accept-Encoding": "identity"})
             try:
-                response = self.opener.open(req, timeout=self.timeout)
+                response = self.opener.open(req, timeout=min(self.timeout,max(.1,end-time.monotonic())))
                 break
             except urllib.error.HTTPError as exc:
                 if exc.code in (301, 302, 303, 307, 308):
@@ -242,9 +245,10 @@ class VideoDownloader:
                 digest = hashlib.sha256()
                 with os.fdopen(fd, "wb") as stream:
                     while True:
-                        if time.monotonic() - started > self.total_timeout:
+                        if time.monotonic() >= end:
                             raise ValidationError("Download time budget exceeded")
-                        chunk = response.read(min(1024 * 1024, self.max_bytes - count + 1))
+                        read=getattr(response,"read1",response.read)
+                        chunk = read(min(1024 * 1024, self.max_bytes - count + 1))
                         if not chunk:
                             break
                         count += len(chunk)
@@ -262,9 +266,25 @@ class VideoDownloader:
                 temp_path.unlink(missing_ok=True)
 
 
+_MEDIA_DEADLINE=ContextVar("media_stage_deadline",default=float("inf"))
+
+@contextmanager
+def use_media_deadline(deadline):
+    token=_MEDIA_DEADLINE.set(min(_MEDIA_DEADLINE.get(),float(deadline)))
+    try:
+        yield
+    finally:
+        _MEDIA_DEADLINE.reset(token)
+
+def remaining_media_time(limit):
+    seconds=min(float(limit),_MEDIA_DEADLINE.get()-time.monotonic())
+    if seconds<=0:
+        raise ValidationError("visual_stage_budget_exhausted")
+    return seconds
+
 def _run(cmd: list[str], timeout=30, *, raw=False):
     try:
-        result = subprocess.run(cmd, capture_output=True, timeout=timeout, check=True)
+        result = subprocess.run(cmd, capture_output=True, timeout=remaining_media_time(timeout), check=True)
     except (subprocess.SubprocessError, OSError) as exc:
         raise ValidationError(f"Media command failed: {cmd[0]}") from exc
     return result.stdout if raw else result.stdout.decode("utf-8", errors="replace")
@@ -861,6 +881,7 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
             raise failure
         raise ValidationError("No usable partial interval")
     for url in urls:
+        remaining_media_time(1)
         if prefer_range:
             try:
                 return partial(url)
@@ -878,6 +899,7 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
             if len(urls)>1:
                 print("[SOURCE VARIANT REJECT]",getattr(item,"source","unknown"),type(exc).__name__,flush=True)
     for url in range_candidates[:2]:
+        remaining_media_time(1)
         try:
             return partial(url)
         except Exception as exc:

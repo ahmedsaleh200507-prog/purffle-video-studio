@@ -24,6 +24,11 @@ def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
     result = []
     for second in seconds:
         try:
+            from media_validation import remaining_media_time,ValidationError
+            timeout=remaining_media_time(8)
+        except ValidationError:
+            return []
+        try:
             process = subprocess.run(
                 [binary, "-hide_banner", "-nostdin", "-loglevel", "error",
                  "-threads", "2", "-ss", str(second), "-i", str(path),
@@ -33,7 +38,7 @@ def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
                  "-frames:v", "1", "-f", "image2pipe",
                  "-vcodec", "mjpeg", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                timeout=8, check=False)
+                timeout=timeout, check=False)
             if process.returncode or not process.stdout:
                 return []
             with Image.open(io.BytesIO(process.stdout)) as frame:

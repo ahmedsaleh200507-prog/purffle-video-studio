@@ -89,3 +89,18 @@ def scoped_queries(queries,required):
     prefix=" ".join("Amazon rainforest" if n=="amazon" else n for n in required)
     return list(dict.fromkeys((q if set(required)<=named_regions(q) else prefix+" "+q)
                              for q in queries if q.strip()))
+
+
+def primary_region(topic):
+    """Recognize a named place as the subject of a question, not just a
+    location mentioned in an animal, object, or process question."""
+    regions=specific(named_regions(topic))
+    if len(regions)!=1:
+        return None
+    region=regions[0]
+    clean=normalized(topic)
+    for alias in (region,*REGIONS[region]):
+        phrase=normalized(alias)
+        if re.match(r"^(?:(?:why|how|what|where|when) (?:is|are|was|were|does|do|did|can|could|has|have)|(?:warum|wieso|weshalb|wie|wo|was) (?:ist|sind|war|waren|hat|haben|kann|konnen|wurde|wird)) (?:the |die |der |das )?"+re.escape(phrase)+r"(?: |$)",clean):
+            return region
+    return region if clean in {normalized(a) for a in (region,*REGIONS[region])} else None

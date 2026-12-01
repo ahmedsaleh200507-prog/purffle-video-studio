@@ -101,7 +101,10 @@ def topic_source_order(topic, sources):
     # Proper nouns (Mars, Venus) are not English plurals. Use raw tokens
     # alongside normalized stock vocabulary for provider routing only.
     terms=words(topic)|set(re.findall(r"[a-zäöüß]+",text))
-    if terms & {"moon","planet","space","rocket","mars","venus","mercury","jupiter","saturn","uranus","neptune","sun","astronaut","eclipse","galaxy","telescope"}:
+    from geography_policy import primary_region
+    if primary_region(topic):
+        preferred=("wikimedia-video","archive-video","nps-video","usgs-video","pixabay","nasa-video")
+    elif terms & {"moon","planet","space","rocket","mars","venus","mercury","jupiter","saturn","uranus","neptune","sun","astronaut","eclipse","galaxy","telescope"}:
         preferred=("nasa-video","wikimedia-video","pixabay","coverr-video")
     elif terms & {"volcano","lava","earthquake","geyser","glacier","geology","hurricane"}:
         preferred=("usgs-video","nps-video","wikimedia-video","pixabay","coverr-video")

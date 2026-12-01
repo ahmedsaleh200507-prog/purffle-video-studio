@@ -184,7 +184,8 @@ def extract_segment(url, downloader, seconds, *, offset=0):
     if not math.isfinite(offset) or not 0<=offset<=86400:
         raise ValidationError("Invalid partial clip offset")
     budget=min(downloader.max_bytes,64*1024*1024)
-    timeout=min(downloader.total_timeout,85)
+    from media_validation import remaining_media_time
+    timeout=remaining_media_time(min(downloader.total_timeout,85))
     folder=Path(downloader.cache_dir)
     folder.mkdir(parents=True,exist_ok=True)
     if (shutil.disk_usage(folder).free < downloader.min_free_bytes+budget or

@@ -1096,8 +1096,15 @@ class StrictVisuals:
             # Slow models are reserved for ranked finalists, not discarded
             # candidates. A measured conflict tries the next screened clip.
             from staged_visual_review import review_shortlisted
+            from media_validation import remaining_media_time,ValidationError
             for _, payload in sorted(pool.rows,key=lambda pair:pair[0],reverse=True):
                 item, _, _, _, path, _, match, *_ = payload
+                try:
+                    remaining_media_time(1)
+                except ValidationError:
+                    scene["rejections"].append({"source":item.source,"id":item.id,
+                        "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
+                    break
                 result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0)
                 match["shortlist_review"] = result
                 if result["state"] == "rejected":
@@ -1111,6 +1118,27 @@ class StrictVisuals:
                             catalog.reject_interval(spec.object,item.key,match.get("verified_interval_seconds",requested_need))
                     scene["rejections"].append({"source":item.source,"id":item.id,
                         "reason":result["reason"],"stage":"ranked_finalist_review"})
+                    # Keep at most six small private diagnostic samples of
+                    # licensed, non-graphic rejected finalists. No raw clip or
+                    # signed provider URL is included in this sample.
+                    samples=self.report.setdefault("rejected_frame_samples",[])
+                    if (len(samples)<6 and result["reason"]!="graphic_or_predation_caption"
+                            and not any(x["reason"]==result["reason"] for x in samples)):
+                        report_path=os.getenv("FOOTAGE_REPORT")
+                        if report_path:
+                            try:
+                                from opening_impact import _first_frames
+                                frames=_first_frames(path,focus=float(match.get("crop_focus_x",.5)),seconds=(.15,))
+                                if frames:
+                                    folder=Path(report_path).parent/"rejected-frame-samples"
+                                    folder.mkdir(exist_ok=True)
+                                    name=f"sample-{len(samples)+1:02d}.jpg"
+                                    frames[0].save(folder/name,quality=75)
+                                    samples.append({"source":item.source,"id":item.id,"reason":result["reason"],
+                                        "file":"rejected-frame-samples/"+name,"license":item.extra.get("license",{}).get("id"),
+                                        "source_page":item.extra.get("license",{}).get("source_page")})
+                            except Exception:
+                                pass
                     print("[FINALIST REJECTED]",item.id,result["reason"],flush=True)
                     continue
                 scene["editorial_selection"]["selected_score"]=match["editorial_rank"]["score"]

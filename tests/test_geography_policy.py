@@ -20,3 +20,11 @@ class GeographyTests(unittest.TestCase):
     def test_german(self):
         self.assertEqual(scene_requirement({},"Der Amazonas-Regenwald"),["amazon"])
 if __name__=="__main__": unittest.main()
+
+
+def test_named_primary_place_not_replaced_by_climate_label():
+    from geography_policy import primary_region
+    assert primary_region("Why Is Antarctica a Desert?")=="antarctica"
+    assert primary_region("Warum ist die Sahara so trocken?")=="sahara"
+    assert primary_region("Why do elephants live in Africa?") is None
+    assert primary_region("Why do wolves howl at night?") is None

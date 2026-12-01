@@ -159,26 +159,26 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             # Final MP3 validation still runs for a successful video. A
             # checkpoint export error must not trigger another TTS call.
             print("[APPROVED VOICE CHECKPOINT] failed:",type(exc).__name__,flush=True)
-    def check(screenplay):
-        nonlocal prepared,palette,coverage,first_approved_seconds,picture_wait_seconds
-        picture_error=None
+    def resolve_and_extend(total):
+        nonlocal palette,coverage,picture_wait_seconds
         if palette is None:
-            first_approved_seconds=round(time.monotonic()-story_started,3)
             started=time.monotonic()
             try:
                 palette=resolve_palette()
                 coverage=sum(palette.capacities)
-            except CoverageInputError as exc:
-                picture_error=exc
-            picture_wait_seconds=round(time.monotonic()-started,3)
-            # Never release engines while the picture worker is using them.
+            finally:
+                picture_wait_seconds+=round(time.monotonic()-started,3)
             release_engines()
+        return try_extend(total) if total>coverage else coverage
+    def check(screenplay):
+        nonlocal prepared,first_approved_seconds
+        if first_approved_seconds is None:
+            first_approved_seconds=round(time.monotonic()-story_started,3)
         trial=directory/str(len(measured)+1)
+        # Piper and checkpoint export happen before waiting for a long
+        # visual future. A picture exception cannot erase the approved audio.
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
-            extend=try_extend if palette is not None else None,on_speech=checkpoint)
-        if picture_error is not None:
-            measured.append(result)
-            raise picture_error
+            extend=resolve_and_extend,on_speech=checkpoint)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:

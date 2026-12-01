@@ -110,7 +110,16 @@ class LocalQwen:
                 self.port=sock.getsockname()[1]
             env={**os.environ,"LD_LIBRARY_PATH":str(binary.parent)}
             self.log=(self.root/("server-"+self.tier+".log")).open("w",encoding="utf8")
-            threads=max(1,min(4,os.cpu_count() or 1))
+            cpus=len(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else (os.cpu_count() or 1)
+            try:
+                quota,period=Path("/sys/fs/cgroup/cpu.max").read_text().split()
+                if quota!="max":
+                    cpus=min(cpus,max(1,int(quota)//int(period)))
+            except (OSError,ValueError):
+                pass
+            reserve=2 if os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1" else 0
+            threads=max(1,min(4,cpus-reserve))
+            print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
                 "--port",str(self.port),"--alias",self.model,"-ngl","0","-c","8192","-t",str(threads),
                 "-np","1","--no-webui"],stdout=self.log,stderr=subprocess.STDOUT,env=env)

@@ -81,14 +81,14 @@ def caption_frames(processor, model, frames):
         raise ValueError("three ordered frames required")
     content=[{"type":"image"} for _ in frames]
     content.append({"type":"text","text":
-        "These are three sampled frames of the same video in temporal order. "
-        "Describe the main visible subject and only changes directly visible between these frames. "
-        "If the subject is unclear say so. Do not infer cause, unseen action, or camera authenticity. "
-        "Give one or two short factual sentences."})
+        "Three sampled video frames. Identify the main visible subject precisely, including species if recognizable. "
+        "Mention another subject, obvious synthetic or graphic imagery, or uncertainty if present. "
+        "One short factual sentence, no speculation."})
     prompt=processor.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True)
     inputs=processor(text=[prompt],images=frames,return_tensors="pt")
     with torch.inference_mode():
-        ids=model.generate(**inputs,max_new_tokens=100,do_sample=False)
+        from media_validation import remaining_media_time
+        ids=model.generate(**inputs,max_new_tokens=48,max_time=remaining_media_time(50),do_sample=False)
     return processor.batch_decode(ids[:,inputs.input_ids.shape[1]:],skip_special_tokens=True)[0].strip()
 
 

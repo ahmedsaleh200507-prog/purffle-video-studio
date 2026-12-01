@@ -189,3 +189,18 @@ def test_measured_recovery_accepts_shorter_single_take_without_loop(monkeypatch,
         assert sum(palette.capacities)>=18.
         palette.finalize(18.)
         assert len(palette.items)==2
+
+
+def test_media_deadline_nested_budget_and_expiry(monkeypatch):
+    import media_validation as media
+    clock=[100.]
+    monkeypatch.setattr(media.time,"monotonic",lambda:clock[0])
+    with media.use_media_deadline(110):
+        assert media.remaining_media_time(30)==10
+        with media.use_media_deadline(120):
+            assert media.remaining_media_time(30)==10
+        clock[0]=111.
+        import pytest
+        with pytest.raises(media.ValidationError,match="visual_stage_budget_exhausted"):
+            media.remaining_media_time(30)
+    assert media.remaining_media_time(30)==30

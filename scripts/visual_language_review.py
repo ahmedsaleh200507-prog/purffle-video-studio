@@ -132,6 +132,12 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
             if counts[key] >= limit:
                 result["models"][key] = {"state": "budget_exhausted"}
                 continue
+            from media_validation import remaining_media_time,ValidationError
+            try:
+                remaining_media_time(1)
+            except ValidationError:
+                result["models"][key]={"state":"budget_exhausted"}
+                continue
             counts[key] += 1
             t = time.monotonic()
             try:
@@ -146,6 +152,8 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                     _CAPTION_CACHE[cache_key]=dict(result["models"][key])
                 if multi:
                     result["scope"]="ordered sampled frame descriptions; no acceptance or continuous action verdict"
+            except ValidationError:
+                result["models"][key]={"state":"budget_exhausted"}
             except Exception as exc:
                 _FAILED.add(key)
                 _ENGINES.pop(key,None)

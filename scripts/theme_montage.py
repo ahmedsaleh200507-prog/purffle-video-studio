@@ -127,7 +127,15 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
-    if family=="elephant_bees":
+    from geography_policy import primary_region
+    region=primary_region(topic)
+    if region and not animals:
+        # The named place itself is the observable subject. A climate label
+        # (desert etc.) must not replace it with an unrelated landform.
+        common=[dict(object=region,visual_search_query=q,action="ambient")
+                for q in (region,region+" landscape",region+" aerial footage",region+" nature")]
+        seeds=[]
+    elif family=="elephant_bees":
         common=[dict(object=obj,visual_search_query=q,action="ambient") for obj,q in (
             ("elephant","elephant herd"),("elephant","elephant close up"),("elephant","african elephant walking"),("bee","honey bee swarm"),("bee","honeybee close up"))]
     elif len(animals) == 1 and family not in {"mantis_light"}:
@@ -169,8 +177,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     ordered = list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
     for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
+        from geography_policy import named_regions
+        place_match=bool(region and not animals and region in named_regions(obj) and region in named_regions(query))
         if (not obj.strip() or not query.strip() or query.casefold() in seen or
-                not related_to_topic(topic, obj, query) or synthetic_metadata(obj + " " + query)):
+                not (place_match or related_to_topic(topic, obj, query)) or synthetic_metadata(obj + " " + query)):
             continue
         seen.add(query.casefold())
         # Only the visible subject and simple query are required. Never let a
@@ -235,7 +245,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"))
             start = len(visuals.report["scenes"])
             try:
-                with allow_subject_opening(idx == 0):
+                from media_validation import use_media_deadline
+                # All child decoders, transfers and generative visual checks
+                # share the enclosing preflight/extension deadline.
+                with allow_subject_opening(idx == 0), use_media_deadline(deadline):
                     item = visuals.for_scene(idx, query, json.dumps(plan), topic, need, dest)
             except RuntimeError as exc:
                 if "No suitable verified REAL VIDEO" not in str(exc):
