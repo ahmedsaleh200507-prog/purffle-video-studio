@@ -1,0 +1,21 @@
+name: 'Quality regression | replay user-selected production 126'
+run-name: 'Quality regression | replay production 126'
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/replay-production-126.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    # One intentional replay of topics already selected by the user.
+    # No scheduled runs, no topic discovery and no general push trigger.
+    if: github.event.head_commit.message == 'Replay user-selected production 126 once [quality-regression-126]'
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why Do Elephants Fear Bees?'
+      video_2: 'en|How Can Camels Survive Without Water for So Long?'
+      video_3: 'en|Why Do Tigers Have Striped Skin?'
+      video_4: 'en|Why Do Fireflies Glow in the Dark?'
