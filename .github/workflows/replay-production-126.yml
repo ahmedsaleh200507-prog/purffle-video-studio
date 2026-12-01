@@ -1,5 +1,5 @@
-name: 'Quality regression | replay user-selected production 126'
-run-name: 'Coverage-first regression | elephant and camel'
+name: 'Quality regression | replay previously selected production 127'
+run-name: 'Production 127 regression | wolf, seal and horse'
 on:
   push:
     branches: [main]
@@ -9,9 +9,10 @@ permissions:
   contents: read
 jobs:
   replay:
-    if: github.event.head_commit.message == 'Coverage-first regression of two user-selected topics'
+    if: github.event.head_commit.message == 'Unify subject grounding and measured narration; replay production 127'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
-      video_1: 'en|Why Do Elephants Fear Bees?'
-      video_2: 'en|How Can Camels Survive Without Water for So Long?'
+      video_1: 'en|Why Do Wolves Howl at Night?'
+      video_2: 'en|Why Do Seals Clap Underwater?'
+      video_3: 'en|Why Do Horses Sleep Standing Up?'

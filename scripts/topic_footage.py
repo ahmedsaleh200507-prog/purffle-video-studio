@@ -57,6 +57,10 @@ ALIASES = {
 }
 
 
+# The same canonical animal vocabulary drives research grounding, query generation
+# and subject verification. Never maintain three incompatible animal lists.
+ANIMAL_SUBJECTS = frozenset("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino rhinoceros hippo kangaroo koala sloth squirrel raccoon meerkat monkey chimpanzee gorilla orangutan leopard cheetah jaguar hyena bison buffalo sheep deer reindeer elk moose duck swan goose parrot pelican stork sparrow beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster shrimp snail squid cuttlefish seahorse eel salmon tuna goldfish clownfish bird fish fly mouse capybara porcupine".split())
+
 # Safe real-camera subjects for entirely new topics when the LLM is absent.
 # This is NOT a license to show generic scenery for an abstract topic: a
 # subject must literally appear in the user's topic before it can be seeded.
@@ -68,7 +72,7 @@ FILMABLE_SUBJECTS = frozenset("""
     bicycle motorcycle car factory robot computer laptop smartphone
     telescope microscope bridge building dam castle pyramid monument
     mirror bathroom shower
-""".split())
+""".split()) | ANIMAL_SUBJECTS
 
 
 # Minimal fallback vocabulary for frequent German titles. These translate only
@@ -99,6 +103,15 @@ GERMAN_FILMABLE = {
     "hai": "shark", "haie": "shark",
     "wal": "whale", "wale": "whale",
     "delfin": "dolphin", "delfine": "dolphin",
+    "wolf": "wolf", "wölfe": "wolf", "woelfe": "wolf",
+    "pferd": "horse", "pferde": "horse",
+    "robbe": "seal", "robben": "seal", "seehund": "seal", "seehunde": "seal",
+    "fuchs": "fox", "füchse": "fox", "fuechse": "fox",
+    "fliege": "fly", "fliegen": "fly", "maus": "mouse", "mäuse": "mouse",
+    "kamel": "camel", "kamele": "camel", "chamäleon": "chameleon", "chamäleons": "chameleon",
+    "elefant": "elephant", "elefanten": "elephant", "giraffe": "giraffe", "giraffen": "giraffe",
+    "kolibri": "hummingbird", "kolibris": "hummingbird",
+    "glühwürmchen": "firefly", "gluehwuermchen": "firefly",
 }
 
 
@@ -108,17 +121,20 @@ def words(value: str) -> set[str]:
     for word in re.findall(r"[a-zäöüß]+", str(value).lower()):
         if len(word) < 3:
             continue
-        if word == "leaves":
-            word = "leaf"
+        irregular = {"leaves": "leaf", "wolves": "wolf", "foxes": "fox",
+                     "flies": "fly", "mice": "mouse", "geese": "goose",
+                     "walruses": "walrus", "hooves": "hoof"}
+        if word in irregular:
+            word = irregular[word]
         elif word in {"octopuses", "octopi"}:
             word = "octopus"
         elif word == "buses":
             word = "bus"
-        elif word.endswith("ies") and len(word) > 5:
+        elif word.endswith("ies") and len(word) > 4:
             word = word[:-3] + "y"
         elif word.endswith("oes") and len(word) > 5:
             word = word[:-2]
-        elif word.endswith(("ches", "shes", "xes", "zes")) and len(word) > 5:
+        elif word.endswith(("ches", "shes", "xes", "zes")) and len(word) > 4:
             word = word[:-2]
         elif word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
             word = word[:-1]
@@ -141,7 +157,8 @@ def subject_terms(topic: str) -> set[str]:
         expanded.add("cat")
     elif kind == "crow_faces":
         expanded.update({"crow", "raven"})
-    expanded.update(GERMAN_FILMABLE[word] for word in basic
+    expanded.update(GERMAN_FILMABLE[word] for word in
+                    (basic | set(re.findall(r"[a-zäöüß]+", str(topic).casefold())))
                     if word in GERMAN_FILMABLE)
     # Each group must be *activated* by a concrete word in the original title;
     # don't add the entire natural-world dictionary to every query.
@@ -430,6 +447,23 @@ def opening_subject_prompts(topic: str, *, theme_only=False):
                 "subject": name, "positive": positive, "negatives": (negative,)
             }
     return None
+
+
+def fallback_subject_plans(topic: str):
+    """Literal visible subjects only; a fallback is a search, not an approval."""
+    if (is_black_sand_topic(topic) or is_glowing_ocean_topic(topic)
+            or is_lava_ocean_topic(topic)):
+        return deterministic_stock_shots(topic)
+    from question_grounding import animal_subjects, research_family
+    if research_family(topic) in {"autumn_leaf_color", "lunar_red", "mantis_light", "fungal_ant"}:
+        return deterministic_stock_shots(topic)
+    animals = animal_subjects(topic)
+    visible = animals or (subject_terms(topic) & FILMABLE_SUBJECTS)
+    return [dict(main_character="", object=obj, action="ambient", location="", time="",
+                 visual_search_query=query)
+            for obj in sorted(visible)
+            for query in (obj, obj + " close up", obj + " natural footage")
+            if related_to_topic(topic, obj, query)]
 
 
 def deterministic_stock_shots(topic: str):

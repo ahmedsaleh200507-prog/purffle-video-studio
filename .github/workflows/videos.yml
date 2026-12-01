@@ -447,6 +447,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
+      - name: Require actual validated MP4 for each requested slot
+        if: always() && steps.selected.outputs.render == 'true'
+        env:
+          SLOT_INDEX: ${{ matrix.slot }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path("finished") / ("video_%02d" % int(os.environ["SLOT_INDEX"])) / "report.json"
+          report = json.loads(path.read_text(encoding="utf-8"))
+          mp4 = Path(report.get("mp4") or "")
+          if report.get("status") != "ok" or not mp4.is_file() or mp4.stat().st_size <= 1000:
+              raise SystemExit("Requested video did not produce a validated MP4; diagnostic artifact retained")
+          PY
 
   collect-results:
     name: create-videos

@@ -49,7 +49,7 @@ def test_elephant_bee_real_research_family():
     assert not reference_relevant(topic,"Elephant habitat","Elephants inhabit savannahs and forests.")
 
 
-def test_picture_pool_is_collected_before_narration_and_never_extends(monkeypatch,tmp_path):
+def test_picture_pool_is_collected_before_narration_and_can_extend_only_if_needed(monkeypatch,tmp_path):
     import json
     from unittest.mock import patch
     from theme_montage import prepare_theme_pool,use_independent_montage
@@ -78,8 +78,22 @@ def test_picture_pool_is_collected_before_narration_and_never_extends(monkeypatc
     with patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
         palette=prepare_theme_pool("How can camels survive without water?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True)
         assert sum(palette.capacities)==pytest.approx(17.7)
-        assert palette.start is None and palette.extend is None
+        assert palette.start is None and callable(palette.extend)
         media=palette.media_map
         with use_independent_montage(palette,media):
             shots=pipeline.split_shots([Shot(0,0,16.6)],[],0)
         assert shots[-1].end==16.6 and len(shots)==len(media)>=2
+
+def test_measured_voice_can_extend_existing_pool_without_resynthesizing(monkeypatch,tmp_path):
+    monkeypatch.setitem(sys.modules,"purffle_shorts.pipeline",SimpleNamespace(END_PAD=.6))
+    settings=SimpleNamespace(language="en",tts_engine="piper")
+    script=SimpleNamespace(narration="A complete supported answer.")
+    def synth(script,work,settings):
+        audio=work/"voice.wav";audio.write_bytes(b"exact audio")
+        return Speech(audio,20.0)
+    studio=SimpleNamespace(_speak=Mock(side_effect=synth))
+    extend=Mock(return_value=22.0)
+    result,prepared=measure_candidate(studio,settings,script,tmp_path/"extended",17.7,extend=extend)
+    assert result["state"]=="fits" and prepared.total==20.6
+    extend.assert_called_once_with(20.6)
+    studio._speak.assert_called_once()

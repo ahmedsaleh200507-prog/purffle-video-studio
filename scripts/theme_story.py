@@ -103,7 +103,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if candidate is None:
                     writer_feedback=feedback
                     if word_budget is not None:
-                        writer_feedback=(f"STRICT TOTAL WORD LIMIT: {word_budget} words across all narration blocks. "
+                        writer_feedback=(f"TARGET TOTAL WORDS: {word_budget} words across all narration blocks (approximate, actual audio decides). "
                             "Use two or three concise blocks. Answer the exact question completely and retain the strongest supported fact. "
                             "Do not pad, omit the mechanism, or speed up the voice. "+feedback)
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
@@ -113,16 +113,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             audit_storyboard(topic, screenplay, settings.language)
             if word_budget is not None:
                 count=len(re.findall(r"\b[\w'-]+\b"," ".join(str(s.narration) for s in screenplay.scenes)))
-                if count>word_budget:
+                if duration_check is None and count>word_budget:
                     raise RuntimeError(f"coverage_word_limit: {count} words exceeds {word_budget}; remove nonessential details, preserve the complete answer")
                 if duration_check is not None:
                     measured=duration_check(screenplay)
                     if measured.get("state")!="fits":
-                        word_budget=min(word_budget-1,measured["next_word_budget"])
-                        if word_budget<12:
-                            raise RuntimeError("coverage_story_unfit: no complete narration fits available footage")
-                        raise RuntimeError(f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; rewrite in at most {word_budget} words")
-            if estimate_story_seconds(screenplay, settings.language) >= 59:
+                        word_budget=max(12, min(word_budget-1, measured["next_word_budget"]))
+                        raise RuntimeError(f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; shorten the existing narration toward {word_budget} words")
+            if duration_check is None and estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
             fact_role = {"accepted":[]}
             if not audience_first:
@@ -197,11 +195,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     best_candidate = (screenplay, pick, writer)
                     best_revision = ("EDITORIAL REVISION: Previous narration (preserve its supported meaning): " + previous[:1000] +
                                      "\nWeak dimensions: " + str(exc)[:550] +
-                                     "\nChange only the weak portions. Preserve the strongest supported facts and wording. "
+                                     "\nChange only the weak portions. Preserve the strongest supported facts and wording. Reviewer suggestions are not evidence: do not copy any new factual assertion without direct source support. "
                                      "Use an unexpected concrete opening, a clear causal reveal and a specific payoff. Never add unsupported claims.")
                 feedback = best_revision
             else:
-                feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. " + str(exc)[:160]).strip()
+                previous = " ".join(str(s.narration) for s in screenplay.scenes) if screenplay is not None else ""
+                feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. "
+                            + str(exc)[:400] + ("\nPrevious narration (edit only what is needed): " + previous[:1200] if previous else "")).strip()
             if "topic mismatch" in str(exc):
                 feedback = ("ANSWER THE EXACT QUESTION: " + str(topic) + ". Name the actual subject and explain the asked mechanism and outcome in plain language using the available sources. "
                             "A life-cycle summary or a different fact is not sufficient. Preserve uncertainty. " + feedback)

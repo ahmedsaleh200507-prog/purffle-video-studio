@@ -7,6 +7,12 @@ import re
 import math
 
 PROFILES = {
+    "seal": {
+        "positive": ("A clearly visible true seal with no external ear flaps, in real camera footage.", "A real grey seal or harbor seal with a rounded head, swimming or resting."),
+        "negative": ("A sea lion with visible external ear flaps and long front flippers.", "A fur seal or walrus, not a true seal.", "Empty water or an unrecognizable distant animal."),
+        "caption_positive": r"\b(?:grey seals?|gray seals?|harbou?r seals?|true seals?|seals?)\b",
+        "caption_negative": r"\b(?:sea[ -]?lions?|fur seals?|walrus(?:es)?)\b",
+    },
     "zebra": {
         "positive": ("A clearly visible real zebra with black and white striped fur.", "Real zebras with unmistakable striped bodies in a natural setting."),
         "negative": ("A herd of ordinary horses with no black and white stripes.", "Sheep or goats grazing in a pasture.", "Elk or deer with antlers.", "A distant landscape with tiny indistinguishable animals."),

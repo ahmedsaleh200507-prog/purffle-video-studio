@@ -309,3 +309,17 @@ def test_actual_duration_drops_low_quality_surplus_picture():
     keep=choose_montage_indices(37.032,capacities,scores)
     assert keep==[0,1,2,3,4]
     assert sum(capacities[i] for i in keep)>=37.032
+
+def test_actual_voice_is_authoritative_over_word_estimate(monkeypatch,tmp_path):
+    monkeypatch.setenv("SCIENCE_REPORT",str(tmp_path/"science.json"))
+    story=SimpleNamespace(scenes=[SimpleNamespace(narration=" ".join(["word"]*30)),
+                                  SimpleNamespace(narration=" ".join(["word"]*31))])
+    studio=SimpleNamespace(llm=Mock())
+    writer=Mock(return_value=(story,None,"simple_source_story"))
+    evidence=Evidence("test",(),"model_screened_reference")
+    duration=Mock(return_value={"state":"fits","duration":25.0})
+    with patch("editorial_quality.assess",return_value={"state":"passed"}),patch("science_sources.screen_narration"),patch("science_fact_guard.validate_unsourced_quantities"),patch("retention_storyboard.audit_storyboard"),patch("short_recovery.save_reviewed_script"):
+        result=draft_theme_story(studio,SimpleNamespace(language="en"),"test",evidence,script_only=True,draft_writer=writer,word_budget=58,duration_check=duration)
+    duration.assert_called_once_with(story)
+    writer.assert_called_once()
+    assert result[1] is story

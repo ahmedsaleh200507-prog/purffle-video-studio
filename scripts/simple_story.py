@@ -47,9 +47,9 @@ def story_payload(llm, topic, language, evidence, feedback=""):
     if feedback:
         prompt["previous_draft_feedback"] = str(feedback)
         import re
-        budget=re.search(r"STRICT TOTAL WORD LIMIT: (\d+) words",str(feedback))
+        budget=re.search(r"(?:TARGET TOTAL WORDS|STRICT TOTAL WORD LIMIT): (\d+) words",str(feedback))
         if budget:
-            prompt["writing_task"]=(f"Write one engaging, complete, source-supported spoken answer in at most {budget.group(1)} words TOTAL. "
+            prompt["writing_task"]=(f"Write one engaging, complete, source-supported spoken answer, aiming near {budget.group(1)} total words. This is a soft estimate: measured speech determines fit. Preserve explanatory value; avoid filler. "
                 "Use 2–3 connected blocks, each at least five words, last at least seven. "
                 "A specific surprising opening, the actual causal explanation, and a concise payoff. "
                 "Never sacrifice factual accuracy or add filler. The verified picture montage is independent of speech.")

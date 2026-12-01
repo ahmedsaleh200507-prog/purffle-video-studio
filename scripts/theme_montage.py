@@ -103,7 +103,7 @@ def candidate_interval(requested, reported_duration):
 
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False):
     from media_first import _grounded_candidates
-    from topic_footage import deterministic_stock_shots, related_to_topic
+    from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
     from studio_runtime import StrictVisuals, _scene_data
     from hybrid_visual import synthetic_metadata
     from question_grounding import research_family, animal_subjects
@@ -162,8 +162,15 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                            object=obj.strip(), visual_search_query=query.strip(),
                                            action="ambient")))
     if not candidates:
-        raise RuntimeError("theme_montage_no_grounded_queries: no filmable topic query survived")
-    desired = 22.0 if coverage_first else total_target(script, settings.language)
+        for row in fallback_subject_plans(topic):
+            obj,query=row["object"],row["visual_search_query"]
+            if (query.casefold() not in seen and related_to_topic(topic,obj,query)
+                    and not synthetic_metadata(obj+" "+query)):
+                seen.add(query.casefold())
+                candidates.append(_scene_data(row))
+    if not candidates:
+        raise RuntimeError("theme_montage_no_grounded_queries: no safe visible subject survived deterministic and planned search")
+    desired = 30.0 if coverage_first else total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
     preferred = max(3, min(5, math.ceil(desired / 8)))
@@ -277,6 +284,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         now = time.monotonic()
         # Recovery must try new subject searches, not spend the extra time
         # replaying the long initial queue. No eligibility rule is weakened.
+        if coverage_first:
+            # One bounded extension of the same pool, using the remaining
+            # interval queue and cached candidates, never a new search pipeline.
+            deadline = now + 90
+            with use_theme(), use_hybrid():
+                collect(total, final=True, allow_partial=True)
+            return
         deadline = now + 300
         attempted={a["query"] for a in attempts}
         fresh=[row for row in candidates if row["visual_search_query"] not in attempted]
@@ -341,7 +355,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         with use_theme(),use_hybrid():
             collect(desired,final=True,allow_partial=True)
 
-    palette.extend = None if coverage_first else extend
+    palette.extend = extend
     palette.finalize = finalize
     if coverage_first:
         collect(desired,final=True)

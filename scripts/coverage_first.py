@@ -31,6 +31,10 @@ def prepare_inputs(studio,settings,topic):
     from topic_footage import related_to_topic
     plan=plan_research_search(studio.llm,topic,settings.language)
     visual_topic=plan[0] if str(settings.language).startswith("de") else topic
+    # A translated search plan cannot replace an explicitly named species.
+    original_animals=animal_subjects(topic)
+    if original_animals and animal_subjects(visual_topic)!=original_animals:
+        visual_topic=topic
     # Finish any visual vocabulary LLM call before parallel research. The
     # visual verifier only uses local vision models, not the shared router.
     with use_theme(),use_hybrid():
@@ -66,7 +70,7 @@ class PreparedVoice:
     total: float
     directory: Path
 
-def measure_candidate(studio,settings,screenplay,directory,coverage):
+def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None):
     from purffle_shorts.pipeline import END_PAD
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
@@ -75,6 +79,8 @@ def measure_candidate(studio,settings,screenplay,directory,coverage):
     if not math.isfinite(total) or total<=0:
         raise RuntimeError("coverage_story_unfit: invalid measured narration")
     count=len(re.findall(r"\b[\w'-]+\b",str(screenplay.narration)))
+    if total>coverage and total<60 and extend is not None:
+        coverage=max(coverage, float(extend(total)))
     if total<=coverage and total<60:
         return {"state":"fits","duration":total},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
     budget=max(0,math.floor(count*max(0.,coverage-END_PAD-.65)/max(.1,total-END_PAD)))
@@ -85,15 +91,26 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     from simple_story import draft_story
     from visual_language_review import release_engines
     coverage=sum(palette.capacities)
-    budget=initial_word_budget(coverage,settings.language)
+    # Start with a useful spoken answer, not an 8-second story dictated by
+    # a temporarily small stock pool. Only measured audio can require cuts.
+    budget=max(50, initial_word_budget(coverage,settings.language))
     directory=Path(tempfile.mkdtemp(prefix="coverage-voice-",dir=str(Path(report_dir).resolve())))
     prepared=None
     measured=[]
     release_engines()
+    extension_attempted=False
+    def try_extend(total):
+        nonlocal coverage, extension_attempted
+        if not extension_attempted and palette.extend is not None:
+            extension_attempted=True
+            palette.extend(total)
+            coverage=sum(palette.capacities)
+            release_engines()
+        return coverage
     def check(screenplay):
         nonlocal prepared
         trial=directory/str(len(measured)+1)
-        result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage)
+        result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,extend=try_extend)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         return result
@@ -108,7 +125,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         write_json(Path(report_dir)/"coverage-first-report.json",{
             "state":"ready","verified_picture_seconds":round(coverage,3),
             "initial_word_budget":budget,"measured_voice_with_pad_seconds":prepared.total,
-            "unique_clips":len(palette.items),"measurements":measured})
+            "unique_clips":len(palette.items),"extension_attempted":extension_attempted,"measurements":measured})
         return palette,screenplay,pick,writer,evidence,prepared
     except Exception:
         shutil.rmtree(directory,ignore_errors=True)

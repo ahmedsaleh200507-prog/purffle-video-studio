@@ -79,3 +79,30 @@ def test_full_reference_fetch_uses_single_page_no_illegal_char_limit():
     assert full_reference_extract(client,"https://en.wikipedia.org/w/api.php",123)=="Full article text."
     params=client.get.call_args.kwargs["params"]
     assert params["pageids"]=="123" and "exchars" not in params and "exintro" not in params
+
+@pytest.mark.parametrize("topic,animal",[
+    ("Why Do Wolves Howl at Night?","wolf"),("Warum heulen Wölfe nachts?","wolf"),
+    ("Why Do Horses Sleep Standing Up?","horse"),("Warum schlafen Pferde im Stehen?","horse"),
+    ("Why Do Seals Clap Underwater?","seal"),("Warum klatschen Robben unter Wasser?","seal"),
+    ("Why do flies rub their legs?","fly"),("Why do foxes hunt at night?","fox"),
+])
+def test_named_subject_has_real_search_fallback(topic,animal):
+    from topic_footage import fallback_subject_plans,related_to_topic
+    assert animal_subjects(topic)=={animal}
+    rows=fallback_subject_plans(topic)
+    assert rows and rows[0]["visual_search_query"]==animal
+    assert all(related_to_topic(topic,p["object"],p["visual_search_query"]) for p in rows)
+
+def test_127_explicit_people_and_sea_lion_captions_cannot_be_outvoted_by_similarity():
+    from staged_visual_review import stable_visual_evidence
+    positive={"state":"observed","matching_frames":3,"sampled_frames":3,"agrees":True}
+    match={"crop_subject_proof":{"siglip_shadow_review":positive},"theme_review":positive}
+    people={"models":{"florence":observation("A group of people sitting on chairs."),
+                      "qwen":observation("The main visible subject is a person moving through a crowd.")}}
+    sea_lion={"models":{"florence":observation("An animal in the water."),
+                        "qwen":observation("The main visible subject is a sea lion in the water.")}}
+    horse={"models":{"florence":observation("A person on a horse."),
+                     "qwen":observation("A horse grazing in a field.")}}
+    assert stable_visual_evidence("Why do horses sleep standing up?","horse",match,people)["state"]=="rejected"
+    assert stable_visual_evidence("Why do seals clap underwater?","seal",match,sea_lion)["state"]=="rejected"
+    assert stable_visual_evidence("Why do horses sleep standing up?","horse",match,horse)["state"]=="passed"

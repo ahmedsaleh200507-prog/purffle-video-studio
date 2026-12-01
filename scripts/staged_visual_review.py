@@ -58,6 +58,39 @@ def explicit_visual_disagreement(topic,subject,match,review):
     return negatives>=2 or (negatives>=1 and zero_frame_match(second) and zero_frame_match(theme))
 
 
+def named_subject_conflict(topic, review):
+    """Explicit visual descriptions can expose false-positive embedding matches.
+    Missing/uncertain descriptions or a lone generic low score are not vetoes.
+    """
+    import re
+    from question_grounding import animal_subjects, _ANIMALS
+    from topic_footage import words
+    animals=animal_subjects(topic)
+    if len(animals)!=1:
+        return ""
+    animal=next(iter(animals))
+    captions=[str(r.get("caption","")) for r in review.get("models",{}).values()
+              if r.get("state")=="observed" and str(r.get("caption","")).strip()]
+    if not captions:
+        return ""
+    # A clear lookalike identification is an unresolved species conflict, not
+    # proof that the other frame model is right. Try another ranked candidate.
+    def close_alternative(caption):
+        return animal=="seal" and bool(re.search(r"\b(?:sea[ -]?lions?|fur seals?|walrus(?:es)?)\b", caption, re.I))
+    positive=[c for c in captions if animal in words(c) and not close_alternative(c)]
+    if positive:
+        return ""
+    if any(close_alternative(c) for c in captions):
+        return "unresolved_measured_visual_conflict"
+    negatives=0
+    human={"person","people","human","crowd","man","woman","men","women"}
+    for caption in captions:
+        terms=words(caption)
+        if terms & ((_ANIMALS-animals) | human):
+            negatives+=1
+    return "two_caption_models_explicit_conflict" if negatives>=2 else ""
+
+
 def stable_visual_evidence(topic, subject, match, review):
     """Fixed production gate. A missing model is not a positive observation.
     The existing CLIP crop, motion and license gates are still mandatory.
@@ -84,7 +117,10 @@ def stable_visual_evidence(topic, subject, match, review):
         verdict=caption_state(profile,caption) if profile else "uncertain"
         if verdict=="corroborated" or (verdict!="contradicted" and wanted & words(caption)):
             supported.append(key)
-    if explicit_visual_disagreement(topic,subject,match,review) or zeros==2:
+    conflict=named_subject_conflict(topic,review)
+    if conflict:
+        reason=conflict
+    elif explicit_visual_disagreement(topic,subject,match,review) or zeros==2:
         reason="contradicted_independent_visual_evidence"
     elif not positives:
         reason="missing_positive_independent_frame_evidence"
