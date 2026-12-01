@@ -245,7 +245,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors):
                         type(row.get("material_claims_supported")) is not bool or
                         not isinstance(row.get("reason"),str) or not row["reason"].strip() for row in checks) or
                     sorted(row["scene"] for row in checks)!=list(range(1,len(screenplay.scenes)+1))):
-                return {"state":"rejected","reason":"Independent fact review omitted one or more narration blocks; reassess every claim."}
+                return {"state":"unavailable","reason":"Independent fact review omitted one or more narration blocks; response incomplete."}
             if not all(row["material_claims_supported"] for row in checks):
                 return {"state":"rejected","reason":" ".join(row["reason"] for row in checks if not row["material_claims_supported"])[:700],"scene_checks":checks}
         if passed and repair_anchors:

@@ -67,6 +67,10 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         try:
             research_started=time.monotonic()
             evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+            import os
+            if os.getenv("SCIENCE_REPORT"):
+                from science_sources import _report
+                _report(Path(os.environ["SCIENCE_REPORT"]),evidence,"answer_sources_selected_pending_narration")
             print("[STAGE TIMING] research_and_source_review_seconds=",round(time.monotonic()-research_started,2),flush=True)
             if story_callback is not None:
                 return story_callback(evidence,actual_plan,get_palette)
@@ -103,7 +107,8 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     timing={"tts_seconds":tts_seconds,"picture_extension_seconds":extension_seconds}
     if total<=coverage+1e-6 and total<60:
         return {"state":"fits","duration":total,**timing},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
-    budget=max(0,math.floor(count*max(0.,min(coverage,59.)-END_PAD-.65)/max(.1,total-END_PAD)))
+    limit=59. if total>=60 else min(coverage,59.)
+    budget=max(0,math.floor(count*max(0.,limit-END_PAD-.65)/max(.1,total-END_PAD)))
     return {"state":"too_long","duration":total,"next_word_budget":budget,**timing},None
 
 def preserve_approved_voice(speech,screenplay,settings,report_dir):

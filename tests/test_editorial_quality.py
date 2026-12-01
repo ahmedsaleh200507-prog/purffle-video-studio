@@ -260,7 +260,7 @@ def test_independent_claim_review_cannot_skip_final_narration_block():
     result={"exact_answer_supported":True,"all_material_claims_supported":True,"reason":"The stay apparatus is supported.",
         "scene_checks":[{"scene":1,"material_claims_supported":True,"reason":"Source names the stay apparatus."}]}
     llm.complete_json.return_value=result
-    assert audit_claim_support(llm,evidence.topic,draft,evidence,[{"claim":"stay apparatus"}])["state"]=="rejected"
+    assert audit_claim_support(llm,evidence.topic,draft,evidence,[{"claim":"stay apparatus"}])["state"]=="unavailable"
     result["scene_checks"].append({"scene":2,"material_claims_supported":False,"reason":"No REM duration or frequency in source."})
     assert audit_claim_support(llm,evidence.topic,draft,evidence,[{"claim":"stay apparatus"}])["state"]=="rejected"
 

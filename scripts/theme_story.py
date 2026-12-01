@@ -96,7 +96,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
                 repair_candidate=duration_candidate or best_candidate
-                if candidate is None and repair_candidate is not None and attempt % 2 == 1 and not feedback.startswith('NEW REFERENCES:'):
+                if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:'):
                     from editorial_quality import revise_scenes
                     try:
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision)
@@ -130,6 +130,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
+                    if quality["state"]=="unavailable" and editor_role["accepted"]:
+                        with model_role("creative_reviewer",exclude=set(editor_role["accepted"])) as alternate_editor:
+                            quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
+                        editor_role["accepted"].extend(alternate_editor["accepted"])
                     if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         from editorial_quality import audit_claim_support
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
@@ -147,15 +151,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         quality["independent_claim_review"]=verdict
                         quality["reviewer_model_reused"]=bool(previous_models & set(fact_role["accepted"]))
                         if verdict["state"]=="unavailable":
-                            raise RuntimeError("science_review_unavailable: "+verdict["reason"])
+                            quality.update(state="science_review_unavailable",reason=verdict["reason"])
                         if verdict["state"]=="passed" and verdict.get("claim_anchors"):
                             quality["claim_anchors"]=verdict["claim_anchors"]
                             quality["anchor_state"]="verified_by_fact_review"
-                        if verdict["state"]!="passed":
+                        if verdict["state"]=="rejected":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
-                            error="" if quality["state"] == "passed" else str(quality.get("revision") or quality.get("error_type") or "review rejected"),
+                            error="" if quality["state"] == "passed" else str(quality.get("reason") or quality.get("revision") or quality.get("error_type") or "review rejected"),
                             checks=quality.get("claim_anchors",[]))
                 else:
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
@@ -186,6 +190,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})
             if duration_error:
                 raise RuntimeError(duration_error)
+            if quality["state"]=="science_review_unavailable":
+                raise RuntimeError("science_review_unavailable: "+quality["reason"])
             if quality["state"]=="unavailable":
                 raise RuntimeError("editorial_quality_unavailable: no valid quality assessment")
             if quality["state"]!="passed":
@@ -272,7 +278,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             if (audience_first and not refreshed and evidence.method == "model_screened_reference"
                     and str(exc).startswith("editorial_quality_rejected:")
                     and (quality.get("exact_question_answered") is False
-                         or quality.get("no_unsupported_or_misleading_claims") is False)):
+                         or quality.get("independent_claim_review",{}).get("exact_answer_supported") is False
+                         or (draft_writer is None and quality.get("no_unsupported_or_misleading_claims") is False))):
                 refreshed = True
                 old_urls = {src["url"] for src in evidence.sources}
                 try:

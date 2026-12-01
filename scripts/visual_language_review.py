@@ -140,12 +140,23 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                 continue
             counts[key] += 1
             t = time.monotonic()
+            import sys
+            local_module=sys.modules.get("local_llm")
+            local_active=getattr(local_module,"_GENERATING",None)
+            resources={"available_memory_before_bytes":_available_memory(),
+                       "local_text_active_at_start":bool(local_active and local_active.is_set())}
+            try:
+                resources["cpu_load_1m"]=round(os.getloadavg()[0],2)
+            except OSError:
+                pass
             try:
                 answer=(_infer_sequence([frames[i] for i in indices]) if multi
                         else _infer(key,frames[indices[0]]))
                 result["models"][key] = {"state": "observed", "caption": str(answer)[:1000],
                     "sample_indices":indices,"sample_count":len(indices),
-                    "seconds": round(time.monotonic()-t, 2)}
+                    "seconds": round(time.monotonic()-t, 2),
+                    "resources":{**resources,"available_memory_after_bytes":_available_memory(),
+                        "local_text_active_at_end":bool(local_active and local_active.is_set())}}
                 if cache_key is not None:
                     if len(_CAPTION_CACHE)>=64:
                         _CAPTION_CACHE.pop(next(iter(_CAPTION_CACHE)))

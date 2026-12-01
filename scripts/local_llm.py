@@ -178,6 +178,7 @@ class LocalQwen:
 
 _INSTANCE=None
 _ROUTER_LOCK=threading.RLock()
+_GENERATING=threading.Event()
 _FAILED=set()
 def instance(tier="fast"):
     global _INSTANCE
@@ -205,6 +206,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             if tier in _FAILED:
                 continue
             started=time.monotonic()
+            _GENERATING.set()
             try:
                 answer=instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature)
                 if schema is not None:
@@ -220,6 +222,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     _INSTANCE.close()
                     _INSTANCE=None
             finally:
+                _GENERATING.clear()
                 print("[LOCAL STAGE TIMING]",tier,"wall_seconds=",round(time.monotonic()-started,2),flush=True)
         raise RuntimeError("All permitted local models unavailable")
 

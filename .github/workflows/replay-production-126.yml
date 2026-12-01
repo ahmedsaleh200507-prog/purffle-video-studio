@@ -1,5 +1,5 @@
-name: 'Quality regression | replay previously selected production 127'
-run-name: 'Production 127 regression | wolf, seal and horse'
+name: 'Quality regression | targeted bilingual recovery'
+run-name: 'Targeted production | reviewer, timeout, sources and place recovery'
 on:
   workflow_dispatch:
   push:
@@ -7,16 +7,18 @@ on:
     paths:
       - '.github/workflows/replay-production-126.yml'
 concurrency:
-  group: production-127-regression-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
-  cancel-in-progress: true
+  group: targeted-production-regression-${{ github.run_id }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   replay:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Preserve proper planet names in provider routing'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Validate targeted bilingual recovery on previously selected topics'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
       video_1: 'en|Why Do Wolves Howl at Night?'
-      video_2: 'en|Why Do Seals Clap Underwater?'
-      video_3: 'en|Why Do Horses Sleep Standing Up?'
+      video_2: 'en|How Do Chameleons Really Change Color?'
+      video_3: 'en|Why Is Antarctica a Desert?'
+      video_4: 'de|Wie entstehen Nordlichter?'
+      video_5: 'en|Why Do Seals Clap Underwater?'
