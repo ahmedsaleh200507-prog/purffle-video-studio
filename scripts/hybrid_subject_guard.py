@@ -158,7 +158,7 @@ def profile_for(topic, *, opening=False,theme_only=False):
         if theme_only:
             return {"positive":("Real red molten lava flowing over volcanic rock.","A real volcanic eruption or lava field with visible hot molten rock."),
                     "negative":("Empty ocean waves without volcanic lava.","A lava lamp or animated lava."),
-                    "caption_positive":r"\b(?:lava|molten rock|volcanic eruption)\b",
+                    "caption_positive":r"\b(?:lava(?!\s+lamp)|molten rock|volcanic eruption)\b",
                     "caption_negative":r"\b(?:lava lamp|animation|empty ocean)\b"}
         return PROFILES['lava_ocean']
     if ('northern' in terms and 'light' in terms) or terms & {'aurora','polarlicht','polarlichter','nordlicht','nordlichter'}:
