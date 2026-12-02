@@ -1284,12 +1284,19 @@ def screen_answer_sources(llm,topic,bundle):
             _report(Path(os.environ["SCIENCE_REPORT"]),candidate_bundle,"source_selection_failed",
                     checks=checks,error=reason)
         raise RuntimeError(reason)
+    from research_fallback import asks_daily_timing, mentions_daily_timing
+    # In real multi-study timing retrievals, copying lengthy verbatim
+    # quotations repeatedly failed even with the correct studies present.
+    # Choose the existing indexed citation format from the start instead.
+    indexed_first=asks_daily_timing(topic) and sum(
+        source.get("tier") in {"research_abstract","official_science"}
+        and mentions_daily_timing(source["excerpt"]) for source in views.values())>=2
     for attempt in range(2):
         passages={}
         request_schema=schema
         request_system=system
         request_prompt=prompt
-        if attempt:
+        if attempt or indexed_first:
             passages=literal_source_passages(Evidence(str(topic),tuple(views.values()),bundle.method))
             if passages:
                 request_schema={"type":"object","properties":{
@@ -1298,7 +1305,7 @@ def screen_answer_sources(llm,topic,bundle):
                         "required":["passage_id"],"additionalProperties":False}},
                     "answer_scope":{"type":"string","enum":["direct","observed_pattern","partial","none"]}},
                     "required":["selected","answer_scope"],"additionalProperties":False}
-                request_system=system+" CITATION FORMAT OVERRIDE: choose exact passage_id values from the supplied literal catalog, rather than copying quotations. The complete-question scope requirement is unchanged."
+                request_system=system+" CITATION FORMAT OVERRIDE: choose exact passage_id values from the supplied literal catalog, rather than copying quotations. If a why-at-night question has a measured daily pattern but no demonstrated cause for that timing, choose observed_pattern, NOT partial. Select the actual timing result and the study population/context, and a separate function finding if available. A hypothesis alone is not a measured result. The complete-question scope requirement is unchanged."
                 request_prompt=json.dumps({"question":topic,
                     "sources":[{k:v for k,v in source.items() if k!="excerpt"} for source in views.values()],
                     "literal_passages":[{"id":key,"source_id":sid,"quote":quote}
@@ -1314,6 +1321,11 @@ def screen_answer_sources(llm,topic,bundle):
         scope=result.get("answer_scope") if isinstance(result,dict) else None
         if scope in ("partial","none") or isinstance(rows,list) and not rows:
             checks.append({"state":"no_direct_answer","answer_scope":scope,"models":role["accepted"]})
+            if indexed_first and not attempt and scope=="partial":
+                # One second opinion on the SAME retrieved evidence, rather
+                # than another network search for a causal result the studies
+                # may never have measured. The next verdict must still pass.
+                continue
             fail("science_sources_unavailable: no retrieved passage answers the exact question")
         valid_rows = 0
         selected = []

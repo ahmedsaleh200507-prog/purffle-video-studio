@@ -294,12 +294,15 @@ def test_source_selection_compacts_large_bundle_and_keeps_original_evidence():
     evidence=Evidence(topic,tuple({"id":f"s{i}","title":"Wolf observations","tier":"research_abstract",
                                   "excerpt":filler+" "+timing} for i in range(9)),"model_screened_reference")
     reviewer=Mock()
-    reviewer.complete_json.return_value={"answer_scope":"observed_pattern","selected":[{"source_id":"s8","quote":timing}]}
+    def choose(system,prompt,schema):
+        payload=json.loads(prompt)
+        match=next(row for row in payload["literal_passages"] if row["source_id"]=="s8" and row["quote"]==timing)
+        return {"answer_scope":"observed_pattern","selected":[{"passage_id":match["id"]}]}
+    reviewer.complete_json.side_effect=choose
     selected=screen_answer_sources(reviewer,topic,evidence)
     payload=json.loads(reviewer.complete_json.call_args.args[1])
     assert len(payload["sources"])==9
-    assert sum(len(row["excerpt"]) for row in payload["sources"])<=9000
-    assert all(timing in row["excerpt"] for row in payload["sources"])
+    assert sum(len(row["quote"]) for row in payload["literal_passages"])<=9000
     assert timing in selected.sources[0]["excerpt"]
 
 
@@ -350,3 +353,36 @@ def test_catalog_keeps_passage_after_retrieval_gap_without_joining_across_gap():
     catalog=literal_source_passages(evidence)
     assert ("s",second) in catalog.values()
     assert all(quote in evidence.sources[0]["excerpt"] and "[...]" not in quote for _,quote in catalog.values())
+
+
+def test_timing_studies_use_indexed_first_review_without_recopying_quotes():
+    import json
+    topic="Why do wolves howl at night?"
+    observation="All sessions recorded occurred from dusk through early morning, with an evening peak for one pack."
+    context="Howling sessions were monitored at two Minnesota wolf pack homesites for 2255 h between 29 April and 3 August 1973."
+    second="As most instances of howling occur at night, the system provides location information that would otherwise be unavailable to researchers."
+    evidence=Evidence(topic,(
+        {"id":"a","title":"Howling at two Minnesota wolf pack summer homesites","tier":"research_abstract","excerpt":context+" "+observation},
+        {"id":"b","title":"Tracking cryptic animals using acoustic multilateration: A system for long-range wolf detection.","tier":"research_abstract","excerpt":second}),"model_screened_reference")
+    reviewer=Mock()
+    def choose(system,prompt,schema):
+        catalog=json.loads(prompt)["literal_passages"]
+        ids=[row["id"] for row in catalog if row["quote"] in (observation,context)]
+        assert ids and "observed_pattern, NOT partial" in system
+        return {"answer_scope":"observed_pattern","selected":[{"passage_id":key} for key in ids]}
+    reviewer.complete_json.side_effect=choose
+    result=screen_answer_sources(reviewer,topic,evidence)
+    reviewer.complete_json.assert_called_once()
+    assert observation in result.sources[0]["answer_passages"]
+    assert result.sources[0]["answer_scope"]=="observed_pattern"
+
+
+def test_timing_scope_still_fails_closed_after_two_partial_verdicts():
+    import pytest
+    topic="Why do wolves howl at night?"
+    evidence=Evidence(topic,tuple({"id":str(i),"tier":"research_abstract","excerpt":"The wolves called at night during the monitoring period."} for i in range(2)),"model_screened_reference")
+    reviewer=Mock()
+    reviewer.complete_json.return_value={"answer_scope":"partial","selected":[]}
+    with pytest.raises(RuntimeError,match="science_sources_unavailable"):
+        screen_answer_sources(reviewer,topic,evidence)
+    assert reviewer.complete_json.call_count==2

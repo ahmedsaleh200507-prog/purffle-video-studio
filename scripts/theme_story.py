@@ -264,6 +264,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 previous = " ".join(str(s.narration) for s in screenplay.scenes) if screenplay is not None else ""
                 feedback = (repair + " Correct only the unsupported or excessive parts. Keep a natural compelling hook, complete causal answer and memorable payoff. "
                             + str(exc)[:400] + ("\nPrevious narration (edit only what is needed): " + previous[:1200] if previous else "")).strip()
+                if str(exc).startswith("unverified_quantitative_claim:"):
+                    feedback += " Remove the unsupported measurement entirely and use a supported qualitative detail instead; do not substitute another number or merely change its formatting."
             if "topic mismatch" in str(exc):
                 feedback = ("ANSWER THE EXACT QUESTION: " + str(topic) + ". Name the actual subject and explain the asked mechanism and outcome in plain language using the available sources. "
                             "A life-cycle summary or a different fact is not sufficient. Preserve uncertainty. " + feedback)
