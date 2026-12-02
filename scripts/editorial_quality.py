@@ -101,12 +101,9 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
     minimum = AUDIENCE_MIN_SCORE if audience_first else MIN_SCORE
     if audience_first:
         system = (
-            "Edit this spoken science short, not its title. Judge the first six to eight spoken words: "
-            "does a concrete, unexpected true observation make the listener want the answer? "
-            "Score each of the seven dimensions independently: 8 strong, 9 excellent, 10 outstanding. "
-            "Do not give a high score for smooth prose that is ordinary, technical, translated-sounding, "
-            "or merely describes a phenomenon without explaining why. Reject stock myth-busting openings, "
-            "generic transitions and sentimental or redundant endings when they add no supported insight. "
+            "Edit this spoken science short, not its title. Would an ordinary listener stop scrolling at the opening, before any scientific explanation? "
+            "Score each dimension independently: 8 strong, 9 excellent, 10 outstanding. A technical or encyclopedia-like opening, a generic Did you know, or a repeated title is ordinary (hook and curiosity at most 6), even when the subsequent explanation is accurate. "
+            "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The ending should deliver a new supported insight worth retelling, not repeat the opening or merely praise the phenomenon. "
             "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. This is entertainment grounded in real facts, not an academic lecture. "
             "The story must answer the question honestly; a relevant observed pattern plus a plainly stated limit is enough when the exact cause is not established. "
             "Require support for the central answer, surprising fact and other material factual claims. Reject invented facts, unsupported precision, misleading generalizations or causal leaps. "

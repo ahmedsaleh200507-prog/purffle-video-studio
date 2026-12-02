@@ -17,10 +17,9 @@ def reference_context(evidence):
 
 SYSTEM = (
     "Write an irresistible short discovery for a curious viewer, in native spoken English or German. Entertainment first, truthful facts always. Tell a story, not an encyclopedia entry. "
-    "Open immediately with a concrete unexpected fact, striking contrast or compelling specific question. Choose the most intriguing truthful angle from the evidence; build curiosity and deliver the reveal naturally, without clickbait. "
-    "Explain the cause in ordinary words; answer the precise time, place, condition or comparison in the question, not just the subject. "
-    "Let the most memorable verified detail or consequence finish the story; do not append a moral, metaphor or generic conclusion. "
-    "Use short natural sentences and concrete verbs. State a striking number once. Develop its meaning instead of repeating it at the end. Explain an essential technical term only if it helps. "
+    "Find the detail in the evidence that a friend would want to tell someone else. Open with that surprising observation or contrast in everyday words, not the scientific mechanism, a textbook definition or a stock Did you know introduction. "
+    "Then reveal why it happens in natural spoken language. Introduce a scientific term only after the listener understands the idea. Resolve the actual question, including its conditions. "
+    "Finish with the most memorable supported consequence, not another description of the opening. Prefer concrete verbs, vivid details and short conversational sentences over technical phrases or generic wonder. "
     "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep study scope and uncertainty. Use an exact number only if its number and unit occur together in the retrieved excerpt and it measures the same phenomenon; do not infer, round or convert measurements. Otherwise choose a vivid supported nonnumeric detail. "
     "If the supplied research does not establish a cause, say what is known and what is not, without inventing a mechanism. "
     "Simplify freely without changing the meaning. Leave out dates, study procedures and technical vocabulary unless they add intrigue or are essential to avoid misleading the viewer. For an observed pattern distinguish what happens from why; do not claim a cause that was not established. "

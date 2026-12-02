@@ -255,21 +255,30 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
+        variety_until=None
         while len(items) < (12 if measured or not coverage_first else 5) and time.monotonic() < deadline and not stop():
             if coverage_first and not measured:
                 actual=measured_target()
                 if actual is not None and 0<actual<60:
                     target=float(actual)
                     available=sum(capacities)
-                    if usable_picture_pool(capacities,target) or (available>=12. and 0<target-available<=1.5):
+                    if usable_picture_pool(capacities,target):
+                        # Prefer a third distinct take, but spend at most a
+                        # short remaining window on variety, not another full search.
+                        if len(items)>=min(3,preferred) or target<12.:
+                            break
+                        variety_until=variety_until or min(deadline,time.monotonic()+25)
+                        if time.monotonic()>=variety_until:
+                            break
+                    elif available>=12. and 0<target-available<=1.5:
                         break
             if measured and usable_picture_pool(capacities,target):
                 break
-            if coverage_first and not measured and len(items)>=2 and sum(capacities)>=14.0:
+            if coverage_first and not measured and variety_until is None and len(items)>=2 and sum(capacities)>=14.0:
                 coverage_at=coverage_at or time.monotonic()
                 if sum(capacities)>=target or time.monotonic()-coverage_at>=90:
                     break
-            if sum(capacities) >= target and len(items)>=2:
+            if variety_until is None and sum(capacities) >= target and len(items)>=2:
                 if len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
                     break
                 if defer_until_voice:
@@ -281,6 +290,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             except StopIteration:
                 break
             query = plan["visual_search_query"]
+            if variety_until is not None:
+                if query in {p["visual_search_query"] for p in plans}:
+                    continue
+                need=min(need,5.5)
             if (coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
                     and attempts[-1]["status"] == "selected"):
                 # After the first successful take, prefer ordinary cuts.
@@ -289,7 +302,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 need = min(7.,max(need,target-sum(capacities)+.25))
             idx = len(items)
             visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice or coverage_first else 45),
-                                         coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"))
+                                         coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
+                                         variety_until if variety_until is not None else float("inf"))
             start = len(visuals.report["scenes"])
             try:
                 from media_validation import use_media_deadline
