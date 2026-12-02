@@ -405,7 +405,7 @@ class StrictVisuals:
         deferred=[]
         catalog = getattr(self,"_topic_catalog",None) if staged else None
         if catalog is not None:
-            batches=catalog.batches(spec.object,queries,source_order,attempt_deadline,
+            batches=catalog.batches(spec.object,queries,source_order,attempt_deadline,seconds=requested_need,
                 eligible=lambda item: item.key not in self.used and item.key not in self._technical_rejections
                     and rejection_scope(item) not in self._rejected_candidates)
         elif portrait_first:
@@ -743,6 +743,8 @@ class StrictVisuals:
                     scene["rejections"].append({"source": source, "reason": "orientation_phase_budget_exhausted",
                                                 "phase":orientation_phase})
                     break
+                if catalog is not None:
+                    catalog.validation_attempts[item.key] = catalog.validation_attempts.get(item.key, 0) + 1
                 path, digest = None, None
                 try:
                     from media_validation import download_hd_variant

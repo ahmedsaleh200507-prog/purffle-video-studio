@@ -77,20 +77,26 @@ def mentions_daily_timing(passage):
     return bool(re.search(r"\b(night\w*|daytime|daylight|dawn|dusk|sunrise|sunset|diurnal|nocturnal|crepuscular|diel|circadian|evening|morning|around the clock|time of day|24[ -]?(?:h(?:ours?)?|stunden)|after dark|darkness|light.dark|all hours|sun goes down|nightfall|nacht\w*|tagsüber|dämmerung|abend\w*|morgen\w*)\b", passage, re.I))
 
 
-def journal_timing_sources(client, topic, queries, exclude_urls):
+def journal_timing_sources(client, topic, exclude_urls):
     """Retrieve actual journal abstracts when the first index lacks timing data."""
     from html import unescape
     from question_grounding import reference_relevant
     from topic_footage import STOP, words
     import requests
 
-    # Use the model's scientific vocabulary or the original question.
-    terms = [w for w in re.findall(r"[\w-]+", topic.casefold()) if w not in STOP and len(w) > 2]
-    query = queries[0] if queries else " ".join(terms)
+    # Generic day/night words alone also match journal articles about places,
+    # book titles or organisations. Search for the activity and subject first.
+    terms = [term for token in re.findall(r"[\w-]+", topic.casefold())
+             for term in words(token) - STOP if term != "day" and not mentions_daily_timing(term)]
+    if not terms:
+        return []
+    activity = terms[-1]
+    inflection = activity.removesuffix("e") + "ing"
+    query = " ".join(dict.fromkeys([*terms, inflection, "temporal activity"]))
     params = {"query.bibliographic": query, "filter": "type:journal-article,has-abstract:true",
               "select": "title,DOI,abstract", "rows": 24}
     try:
-        with client.get("https://api.crossref.org/works", params=params, timeout=(4, 8),
+        with client.get("https://api.crossref.org/works", params=params, timeout=(8, 12),
                         allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
                 return []
@@ -113,7 +119,7 @@ def journal_timing_sources(client, topic, queries, exclude_urls):
             continue
         url = "https://doi.org/" + quote(doi, safe="/")
         title_terms = words(title)
-        matched = {term for term in words(topic) - STOP if term in title_terms or
+        matched = {term for term in terms if term in title_terms or
                    any(len(term) >= 4 and titled in (term + "ing", term + "ed") for titled in title_terms)}
         if (url in exclude_urls or len(abstract) < 180 or not mentions_daily_timing(abstract)
                 or len(matched) < 2 or not reference_relevant(topic, title, abstract)):

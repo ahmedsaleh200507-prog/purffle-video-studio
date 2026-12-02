@@ -135,6 +135,7 @@ class TopicCandidateCatalog:
         self.query_results={}
         self.excluded=set()
         self.rejected_intervals=set()
+        self.validation_attempts = {}
         self.searches=0
         self.reused=0
 
@@ -150,7 +151,7 @@ class TopicCandidateCatalog:
                 "catalog_assets":len({k[2] for k in self.entries}),
                 "reused_candidate_offers":self.reused}
 
-    def batches(self,subject,queries,sources,deadline,*,eligible=lambda item:True):
+    def batches(self,subject,queries,sources,deadline,*,eligible=lambda item:True, seconds=0.):
         from copy import deepcopy
         from topic_footage import subject_terms,words
         subject=str(subject).casefold().strip()
@@ -166,10 +167,11 @@ class TopicCandidateCatalog:
                       and key not in self.excluded and eligible(item)]
                 # Explicit subject tags are a ranking cue, never a proof or
                 # eligibility gate. Relevant landscape precedes unrelated HD.
-                rows.sort(key=lambda i:(i.key not in fresh_keys,
+                rows.sort(key=lambda i:(self.validation_attempts.get(i.key, 0), i.key not in fresh_keys,
                                         not bool(subject_words & words(getattr(i,"text",""))),
                                         not (i.height>i.width>0),
-                                        -min(i.width or 0,i.height or 0),i.rank))
+                                        -min(float(getattr(i, "duration", 0) or 0), seconds),
+                                        i.rank, -min(i.width or 0,i.height or 0)))
                 queues[source]=rows
             # Fresh candidate lists from all available indexes are collected
             # before expensive inference. Prefer a directly named subject
