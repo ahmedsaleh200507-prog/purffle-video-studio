@@ -282,9 +282,17 @@ def remaining_media_time(limit):
         raise ValidationError("visual_stage_budget_exhausted")
     return seconds
 
+def transient_media_failure(reason):
+    # A timeout or unavailable dependency does not establish a bad asset.
+    text=str(reason).casefold()
+    return any(marker in text for marker in ("budget_exhausted","timed out",
+        "timeout","unavailable","connectionerror","network","finalist_frame_decode_failed"))
+
 def _run(cmd: list[str], timeout=30, *, raw=False):
     try:
         result = subprocess.run(cmd, capture_output=True, timeout=remaining_media_time(timeout), check=True)
+    except subprocess.TimeoutExpired as exc:
+        raise ValidationError(f"media_command_timeout: {cmd[0]}") from exc
     except (subprocess.SubprocessError, OSError) as exc:
         raise ValidationError(f"Media command failed: {cmd[0]}") from exc
     return result.stdout if raw else result.stdout.decode("utf-8", errors="replace")

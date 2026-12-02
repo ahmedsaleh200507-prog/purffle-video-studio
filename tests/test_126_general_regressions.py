@@ -37,7 +37,8 @@ def test_source_screen_requires_contiguous_retrieved_passage():
     bundle=Evidence("Why do elephants fear bees?",(good,wrong),"model_screened_reference")
     llm=Mock()
     llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"a","quote":quote}]}
-    assert screen_answer_sources(llm,bundle.topic,bundle).sources==(good,)
+    selected=screen_answer_sources(llm,bundle.topic,bundle).sources
+    assert selected==({**good,"answer_passages":[quote]},)
     llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"b","quote":quote}]}
     with pytest.raises(RuntimeError,match="science_review_unavailable: source reviewer"):
         screen_answer_sources(llm,bundle.topic,bundle)
@@ -140,7 +141,9 @@ def test_source_selection_typographic_difference_needs_no_extra_call():
     bundle=Evidence("Why do birds fly backwards?",({"id":"a","excerpt":text},),"model_screened_reference")
     llm=Mock()
     llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"a","quote":"The birds' wing-tip motion changes during backwards flight."}]}
-    assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
+    result=screen_answer_sources(llm,bundle.topic,bundle)
+    assert tuple({k:v for k,v in source.items() if k!="answer_passages"} for source in result.sources)==bundle.sources
+    assert all(source["answer_passages"] for source in result.sources)
     llm.complete_json.assert_called_once()
 
 
@@ -150,7 +153,9 @@ def test_source_quote_repair_keeps_original_retrieval():
     llm=Mock()
     llm.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"a","quote":"The animals are frightened by insect activity."}]},
                                    {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
-    assert screen_answer_sources(llm,bundle.topic,bundle).sources==bundle.sources
+    result=screen_answer_sources(llm,bundle.topic,bundle)
+    assert tuple({k:v for k,v in source.items() if k!="answer_passages"} for source in result.sources)==bundle.sources
+    assert all(source["answer_passages"] for source in result.sources)
     assert llm.complete_json.call_count==2
 
 
@@ -233,3 +238,25 @@ def test_source_repair_can_select_actual_passage_without_copying_quote():
                                    {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
     assert screen_answer_sources(llm,topic,bundle).sources==bundle.sources
     assert llm.complete_json.call_count==2
+
+
+def test_source_selection_retains_the_exact_answer_passage_for_writer():
+    from simple_story import reference_context,normalize_spoken_punctuation
+    passage="The observed animals retreat when they hear the sounds of disturbed bees."
+    evidence=Evidence("Why do elephants fear bees?",({"id":"a","url":"https://example.test/a","excerpt":passage},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"answer_scope":"direct","selected":[{"source_id":"a","quote":passage}]}
+    selected=screen_answer_sources(llm,evidence.topic,evidence)
+    assert reference_context(selected)[0]["answer_passages"]==[passage]
+    assert normalize_spoken_punctuation("Das Licht leuchtet – auch nachts.")=="Das Licht leuchtet, auch nachts."
+    assert normalize_spoken_punctuation("The sea is cold—very cold.")=="The sea is cold—very cold."
+
+
+def test_media_timeout_is_not_a_measured_semantic_rejection():
+    import subprocess
+    from media_validation import _run,transient_media_failure,ValidationError
+    with patch("media_validation.subprocess.run",side_effect=subprocess.TimeoutExpired("ffmpeg",1)):
+        with pytest.raises(ValidationError,match="media_command_timeout") as error:
+            _run(["ffmpeg"],timeout=1)
+    assert transient_media_failure(str(error.value))
+    assert not transient_media_failure("Actual output crop lacks the requested subject in two of three frames")

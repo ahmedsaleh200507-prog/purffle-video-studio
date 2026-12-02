@@ -494,6 +494,59 @@ class StrictVisuals:
             return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
                     item.key, round(interval, 3), idx == 0)
 
+        def verify_ranked_finalist(payload):
+            # Finish the existing slow gate while this candidate is still
+            # within its budget. An approved clip must not be discarded
+            # because a later comparison or provider lookup consumed time.
+            from staged_visual_review import review_shortlisted
+            from media_validation import remaining_media_time,ValidationError
+            item, _, _, _, path, _, match, *_ = payload
+            try:
+                remaining_media_time(1)
+            except ValidationError:
+                scene["rejections"].append({"source":item.source,"id":item.id,
+                    "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
+                return False
+            result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0)
+            match["shortlist_review"] = result
+            if result["state"] == "rejected":
+                from media_validation import transient_media_failure
+                if not transient_media_failure(result["reason"]):
+                    self._rejected_candidates.add(rejection_scope(item))
+                if catalog is not None:
+                    if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike"}:
+                        catalog.excluded.add(item.key)
+                    elif result["reason"] in {"two_caption_models_explicit_conflict","caption_and_siglip_subject_conflict",
+                            "independent_frames_and_caption_subject_disagreement","contradicted_independent_visual_evidence",
+                            "unresolved_measured_visual_conflict","theme_subject_too_small_on_actual_crop"}:
+                        catalog.reject_interval(spec.object,item.key,match.get("verified_interval_seconds",requested_need))
+                scene["rejections"].append({"source":item.source,"id":item.id,
+                    "reason":result["reason"],"stage":"ranked_finalist_review"})
+                # Keep at most six small private diagnostic samples of
+                # licensed, non-graphic rejected finalists. No raw clip or
+                # signed provider URL is included in this sample.
+                samples=self.report.setdefault("rejected_frame_samples",[])
+                if (len(samples)<6 and result["reason"]!="graphic_or_predation_caption"
+                        and not any(x["reason"]==result["reason"] for x in samples)):
+                    report_path=os.getenv("FOOTAGE_REPORT")
+                    if report_path:
+                        try:
+                            from opening_impact import _first_frames
+                            frames=_first_frames(path,focus=float(match.get("crop_focus_x",.5)),seconds=(.15,))
+                            if frames:
+                                folder=Path(report_path).parent/"rejected-frame-samples"
+                                folder.mkdir(exist_ok=True)
+                                name=f"sample-{len(samples)+1:02d}.jpg"
+                                frames[0].save(folder/name,quality=75)
+                                samples.append({"source":item.source,"id":item.id,"reason":result["reason"],
+                                    "file":"rejected-frame-samples/"+name,"license":item.extra.get("license",{}).get("id"),
+                                    "source_page":item.extra.get("license",{}).get("source_page")})
+                        except Exception:
+                            pass
+                print("[FINALIST REJECTED]",item.id,result["reason"],flush=True)
+                return False
+            return True
+
         pool = CandidatePool()
         protected_hashes = set()
         protected_paths = set()
@@ -501,7 +554,8 @@ class StrictVisuals:
         pooled_urls = set()
         for source, candidates, orientation_phase, phase_deadline in batches:
             need=requested_need
-            if relaxed and pool.should_stop(time.monotonic()):
+            if relaxed and (pool.should_stop(time.monotonic()) or
+                        (staged and pool.best() is not None and attempt_deadline-time.monotonic()<25)):
                 break
             print(f"[SOURCE CHECK] {source}: {len(candidates)} candidates scene={idx+1} phase={orientation_phase}", flush=True)
             ranked = []
@@ -676,7 +730,8 @@ class StrictVisuals:
                 if catalog is not None:
                     from theme_montage import candidate_interval
                     need=candidate_interval(requested_need,item.duration)
-                if relaxed and pool.should_stop(time.monotonic()):
+                if relaxed and (pool.should_stop(time.monotonic()) or
+                        (staged and pool.best() is not None and attempt_deadline-time.monotonic()<25)):
                     break
                 if item.extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check":
                     if subject_only_attempts >= 2:
@@ -1048,6 +1103,12 @@ class StrictVisuals:
                         if not (license_info.get("attribution") or item.credit):
                             raise ValueError("Missing license provenance/attribution")
                         payload = (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
+                        if staged and isinstance(self.matcher, SceneMatcher):
+                            if not verify_ranked_finalist(payload):
+                                # Unavailable evidence is not an approval.
+                                # Continue only with another candidate while
+                                # the existing shared deadline permits.
+                                continue
                         pool.add(match["editorial_rank"]["score"], payload, time.monotonic())
                         protected_hashes.update((digest, actual_digest))
                         protected_paths.add(Path(path).resolve())
@@ -1058,7 +1119,10 @@ class StrictVisuals:
                         break
                     return commit_candidate(item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                 except Exception as exc:
-                    self._rejected_candidates.add(rejection_scope(item))
+                    reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
+                    from media_validation import transient_media_failure
+                    if not transient_media_failure(reason):
+                        self._rejected_candidates.add(rejection_scope(item))
                     # A rejected 4K file must not accumulate until it fills the CI disk.
                     # Preserve anything referenced by accepted footage, including a
                     # duplicate hash reached through another URL.
@@ -1069,7 +1133,6 @@ class StrictVisuals:
                             Path(path).with_suffix(".json").unlink(missing_ok=True)
                         except OSError:
                             pass  # aggregate cache budget still fails safely when full
-                    reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
                     # Reuse an observed negative result for the identical
                     # subject/interval even when an alternate query finds it.
                     # Never memoize transport, timeout or model-access errors.
@@ -1080,7 +1143,8 @@ class StrictVisuals:
                     scene["rejections"].append({"source": source, "id": item.id,
                                                 "reason": reason, "stage": "download_quality_or_visual"})
                     print(f"[REJECTED FOOTAGE] scene={idx+1} provider={source} id={item.id} reason={reason}", flush=True)
-            if relaxed and pool.should_stop(time.monotonic()):
+            if relaxed and (pool.should_stop(time.monotonic()) or
+                        (staged and pool.best() is not None and attempt_deadline-time.monotonic()<25)):
                 break
             self._save()
         if relaxed and pool.best() is not None:
@@ -1098,59 +1162,10 @@ class StrictVisuals:
                 "max_extra_comparison_seconds": pool.extra_seconds,
                 "max_verified_candidates": pool.cap,
             }
-            if not staged or not isinstance(self.matcher, SceneMatcher):
-                return commit_candidate(*winner[1])
-            # Slow models are reserved for ranked finalists, not discarded
-            # candidates. A measured conflict tries the next screened clip.
-            from staged_visual_review import review_shortlisted
-            from media_validation import remaining_media_time,ValidationError
-            for _, payload in sorted(pool.rows,key=lambda pair:pair[0],reverse=True):
-                item, _, _, _, path, _, match, *_ = payload
-                try:
-                    remaining_media_time(1)
-                except ValidationError:
-                    scene["rejections"].append({"source":item.source,"id":item.id,
-                        "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
-                    break
-                result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0)
-                match["shortlist_review"] = result
-                if result["state"] == "rejected":
-                    self._rejected_candidates.add(rejection_scope(item))
-                    if catalog is not None:
-                        if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike"}:
-                            catalog.excluded.add(item.key)
-                        elif result["reason"] in {"two_caption_models_explicit_conflict","caption_and_siglip_subject_conflict",
-                                "independent_frames_and_caption_subject_disagreement","contradicted_independent_visual_evidence",
-                                "unresolved_measured_visual_conflict","theme_subject_too_small_on_actual_crop"}:
-                            catalog.reject_interval(spec.object,item.key,match.get("verified_interval_seconds",requested_need))
-                    scene["rejections"].append({"source":item.source,"id":item.id,
-                        "reason":result["reason"],"stage":"ranked_finalist_review"})
-                    # Keep at most six small private diagnostic samples of
-                    # licensed, non-graphic rejected finalists. No raw clip or
-                    # signed provider URL is included in this sample.
-                    samples=self.report.setdefault("rejected_frame_samples",[])
-                    if (len(samples)<6 and result["reason"]!="graphic_or_predation_caption"
-                            and not any(x["reason"]==result["reason"] for x in samples)):
-                        report_path=os.getenv("FOOTAGE_REPORT")
-                        if report_path:
-                            try:
-                                from opening_impact import _first_frames
-                                frames=_first_frames(path,focus=float(match.get("crop_focus_x",.5)),seconds=(.15,))
-                                if frames:
-                                    folder=Path(report_path).parent/"rejected-frame-samples"
-                                    folder.mkdir(exist_ok=True)
-                                    name=f"sample-{len(samples)+1:02d}.jpg"
-                                    frames[0].save(folder/name,quality=75)
-                                    samples.append({"source":item.source,"id":item.id,"reason":result["reason"],
-                                        "file":"rejected-frame-samples/"+name,"license":item.extra.get("license",{}).get("id"),
-                                        "source_page":item.extra.get("license",{}).get("source_page")})
-                            except Exception:
-                                pass
-                    print("[FINALIST REJECTED]",item.id,result["reason"],flush=True)
-                    continue
-                scene["editorial_selection"]["selected_score"]=match["editorial_rank"]["score"]
-                scene["editorial_selection"]["policy"]="cheap_screen_then_ranked_finalist_review"
-                return commit_candidate(*payload)
+            if staged and isinstance(self.matcher, SceneMatcher):
+                scene["editorial_selection"]["selected_score"]=winner[0]
+                scene["editorial_selection"]["policy"]="cheap_screen_then_verified_finalist_comparison"
+            return commit_candidate(*winner[1])
         scene["status"] = "failed"
         self.report["state"] = "failed"
         self.report["error"] = f"No verified real video for scene {idx+1}"

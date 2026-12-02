@@ -33,7 +33,7 @@ jobs:
       video_1: 'en|Why Do Elephants Fear Bees?'
 
   checkpoint_test:
-    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production')
+    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -55,9 +55,9 @@ jobs:
 
   checkpoint_smoke:
     needs: checkpoint_test
-    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production') && needs.checkpoint_test.result == 'success'
+    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages') && needs.checkpoint_test.result == 'success'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
       artifact_group: checkpoint
-      video_1: ${{ github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}
+      video_1: ${{ (github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages') && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}

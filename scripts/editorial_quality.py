@@ -157,7 +157,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
 def revise_scenes(llm, topic, language, evidence, candidate, feedback):
     """Revise selected narration blocks, not the whole source-screened story."""
     from copy import deepcopy
-    from simple_story import reference_context
+    from simple_story import reference_context,normalize_spoken_punctuation
     story, pick, writer = candidate
     old = [str(s.narration) for s in story.scenes]
     schema = {"type":"object", "properties":{"edits":{"type":"array","items":{
@@ -189,7 +189,7 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback):
         if type(i) is not int or not 1 <= i <= len(old) or i in seen or not isinstance(line,str) or not line.strip():
             raise ValueError("invalid scene index or narration")
         seen.add(i)
-        revised.scenes[i-1].narration = line.strip()
+        revised.scenes[i-1].narration = normalize_spoken_punctuation(line)
     if [str(s.narration) for s in revised.scenes] == old:
         raise ValueError("revision made no change")
     return revised,pick,"targeted_editorial_revision"

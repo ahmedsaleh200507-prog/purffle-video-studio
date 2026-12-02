@@ -1227,7 +1227,9 @@ def screen_answer_sources(llm,topic,bundle):
     sources={str(s.get("id","")):s for s in bundle.sources}
     # The source gate sees bounded, real excerpts; keep the exact same
     # passages available to writer and verifier afterwards.
-    sources={k:dict(s,excerpt=str(s.get("excerpt",""))[:3600]) for k,s in sources.items()}
+    sources={k:dict(s,excerpt=(relevant_extract(str(s.get("excerpt","")),topic,(),limit=3500)
+                  if len(str(s.get("excerpt","")))>3600 else str(s.get("excerpt",""))))
+             for k,s in sources.items()}
     from cloud_model_router import model_role
     system=(
         "Select ONLY sources containing direct evidence for the exact question, not just its subject. "
@@ -1289,8 +1291,23 @@ def screen_answer_sources(llm,topic,bundle):
                 sid,raw_quote=str(row.get("source_id","")),row.get("quote","")
             source=sources.get(sid)
             quoted=_normalize_quote(raw_quote)
-            if source and len(quoted)>=30 and "[...]" not in quoted and quoted in _normalize_quote(source.get("excerpt","")) and source not in selected:
-                selected.append(source)
+            if not source or len(quoted)<30 or "[...]" in quoted or quoted not in _normalize_quote(source.get("excerpt","")):
+                continue
+            # Comparative papers about another animal are not evidence of
+            # the requested species unless the selected passage itself
+            # explicitly names that subject. The full semantic audit remains.
+            from question_grounding import animal_subjects
+            requested=animal_subjects(topic)
+            studied=animal_subjects(str(source.get("title","")))
+            if (source.get("tier")=="research_abstract" and requested and studied
+                    and not requested & studied and not requested & animal_subjects(str(raw_quote))):
+                continue
+            prior=next((x for x in selected if x["id"]==source["id"]),None)
+            if prior is None:
+                prior={**source,"answer_passages":[]}
+                selected.append(prior)
+            if str(raw_quote) not in prior["answer_passages"]:
+                prior["answer_passages"].append(str(raw_quote))
         if selected:
             break
         checks.append({"state":"invalid_source_quote","models":role["accepted"],

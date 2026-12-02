@@ -1,10 +1,17 @@
 """One source-to-story call. No topic discovery, SEO or image-generation prompts."""
 import json
+import re
+
+def normalize_spoken_punctuation(text):
+    # A standalone dash is a typographic pause, not a spoken word.
+    # Normalize before scientific/editorial approval; preserve all words.
+    return re.sub(r"\s+[–—-]\s+", ", ", str(text)).strip()
 
 def reference_context(evidence):
     return [{"id": str(s.get("id", "")), "title": str(s.get("title", "")),
              "url": str(s.get("url", "")), "tier": str(s.get("tier", "")),
-             "excerpt": str(s.get("excerpt", ""))}
+             "excerpt": str(s.get("excerpt", "")),
+             **({"answer_passages":s["answer_passages"]} if s.get("answer_passages") else {})}
             for s in evidence.sources]
 
 SYSTEM = (
@@ -58,7 +65,7 @@ def story_payload(llm, topic, language, evidence, feedback=""):
             # Known subject vocabulary is more reliable than speculative image prompts.
             seed = seeds[i % len(seeds)]
             obj, query = seed["object"], seed["visual_search_query"]
-        rows.append({"speaker":"A","narration":row["narration"].strip(),
+        rows.append({"speaker":"A","narration":normalize_spoken_punctuation(row["narration"]),
                      "object":obj,"action":"ambient","main_character":"","location":"","time":"",
                      "visual_search_query":query,"search_query":query,"image_prompt":"",
                      "emoji":"","emphasis":[]})
