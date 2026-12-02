@@ -7,6 +7,7 @@ The existing narration, evidence and media validators remain authoritative.
 from __future__ import annotations
 import json
 import os
+import re
 import time
 from types import SimpleNamespace
 from contextlib import contextmanager
@@ -66,9 +67,10 @@ def strict_role_active():
     return bool(role and role['exclude'])
 
 class ModelError(RuntimeError):
-    def __init__(self,status,detail=""):
+    def __init__(self,status,detail="",retry_after=None):
         self.status_code=status
         self.detail=detail
+        self.retry_after=retry_after
         super().__init__(f"model response unavailable ({status})")
 
 def enabled(env=None):
@@ -163,14 +165,23 @@ class Router:
         if status!=200:
             # Inspect but never output account/provider error details.
             detail=""
+            retry_after=None
             if status==429:
                 try:
                     body=str(response.json().get("error",{})).lower()
                     if any(x in body for x in ("per day","daily","(tpd)","(rpd)","perday","per_day")):
                         detail="daily"
                 except Exception:
-                    pass
-            raise ModelError(status,detail)
+                    body=""
+                if not detail and self.reliable:
+                    try:
+                        delay=float(getattr(response,"headers",{}).get("Retry-After",""))
+                    except (TypeError,ValueError):
+                        match=re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s",body)
+                        delay=float(match.group(1)) if match else 0
+                    if 0 < delay <= 65:
+                        retry_after=delay+1
+            raise ModelError(status,detail,retry_after)
         try:
             choice=response.json()["choices"][0]
             if choice.get("finish_reason")!="stop":
@@ -203,6 +214,12 @@ class Router:
                 independent.append(backup)
         local=("local","local-qwen")
         candidates=independent+reused
+        # After trying all healthy cloud options, prefer one explicitly timed
+        # short rate-limit reset to an expensive cold CPU fallback or redraft.
+        # The same request, role exclusions, and schema remain in force.
+        rate_limited=[]
+        if self.reliable:
+            candidates.append(("rate_retry",""))
         if self.local and (local[1] not in excluded or (role and role["allow_reuse"])):
             candidates.append(local)
         deadline=self.clock()+110 if self.reliable else None
@@ -214,6 +231,22 @@ class Router:
             remaining=deadline-self.clock() if deadline is not None else None
             if remaining is not None and remaining<=1:
                 break
+            if provider=="rate_retry":
+                eligible=[pair for pair in rate_limited
+                          if pair[0] not in self.blocked and pair[1] not in self.blocked
+                          and self.keys[pair[0]]
+                          and self.cooldown.get(pair[0],0)<=self.clock()]
+                if not eligible:
+                    continue
+                provider,model=min(eligible,key=lambda pair:self.cooldown.get(pair[1],0))
+                wait=max(0,self.cooldown.get(model,0)-self.clock())
+                if wait>25 or remaining-wait<8:
+                    continue
+                if wait:
+                    time.sleep(wait)
+                remaining=deadline-self.clock()
+                if remaining<=1:
+                    break
             if provider=="local":
                 if model in self.blocked or self.cooldown.get(model,0)>self.clock():
                     continue
@@ -259,7 +292,9 @@ class Router:
                 elif status in (403,404,402,410) or (status==429 and exc.detail=="daily"):
                     self.blocked.add(model)
                 elif status==429:
-                    self.cooldown[model]=self.clock()+65
+                    self.cooldown[model]=self.clock()+(exc.retry_after or 65)
+                    if self.reliable and exc.retry_after is not None:
+                        rate_limited.append((provider,model))
                 elif status==422:
                     self.cooldown[model]=self.clock()+20
                 elif status>=500:

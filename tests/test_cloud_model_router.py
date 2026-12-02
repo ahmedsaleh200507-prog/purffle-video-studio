@@ -189,3 +189,58 @@ def test_existing_small_model_is_only_last_independent_fact_challenger():
         assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
     assert role["accepted"]==["openai/gpt-oss-20b"]
     assert "gemini-3.1-flash-lite" not in calls
+
+
+def test_short_explicit_rate_reset_retries_same_schema_before_cpu():
+    from cloud_model_router import model_role
+    now=[0.0]
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append((model,kw["json"]["response_format"]))
+        if model!="openai/gpt-oss-120b":
+            return response(404)
+        if len([m for m,_ in calls if m==model])==1:
+            return SimpleNamespace(status_code=429,headers={"Retry-After":"2"},
+                                   json=lambda:{"error":{"message":"token limit per minute"}})
+        return response()
+    router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1",
+                   "PURFFLE_LOCAL_LLM":"1"},send,clock=lambda:now[0])
+    with patch("cloud_model_router.time.sleep",side_effect=lambda seconds:now.__setitem__(0,now[0]+seconds)) as sleep, patch("local_llm.complete_adaptive") as local:
+        with model_role("fact_reviewer",exclude={"local-qwen"}) as role:
+            assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+        sleep.assert_called_once_with(3.0)
+        local.assert_not_called()
+    assert calls[0]==calls[-1]
+    assert role["accepted"]==["openai/gpt-oss-120b"]
+
+
+def test_explicit_rate_limit_does_not_wait_if_alternate_succeeds():
+    calls=[]
+    def send(url,**kw):
+        calls.append(kw["json"]["model"])
+        if len(calls)==1:
+            return SimpleNamespace(status_code=429,headers={"Retry-After":"2"},
+                                   json=lambda:{"error":{"message":"per minute"}})
+        return response()
+    router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
+    with patch("cloud_model_router.time.sleep") as sleep:
+        assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+        sleep.assert_not_called()
+    assert len(calls)==2
+
+
+def test_long_or_daily_rate_limit_never_waits():
+    import pytest
+    for message in ("daily quota","token limit per minute"):
+        calls=[]
+        def send(url,**kw):
+            calls.append(kw["json"]["model"])
+            return SimpleNamespace(status_code=429,headers={"Retry-After":"60"},
+                                   json=lambda:{"error":{"message":message}})
+        router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send,clock=lambda:0)
+        with patch("cloud_model_router.time.sleep") as sleep:
+            with pytest.raises(RuntimeError,match="unavailable"):
+                router.complete(MESSAGES,schema=SCHEMA)
+            sleep.assert_not_called()
+        assert len(calls)==2
