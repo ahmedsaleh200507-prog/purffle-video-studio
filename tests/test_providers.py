@@ -420,3 +420,26 @@ def test_no_manual_credit_rejects_licenses_requiring_attribution(monkeypatch):
     assert [x.id for x in reg.search("wikimedia-video", "waves")] == ["free"]
     monkeypatch.setenv("PURFFLE_NO_ATTRIBUTION", "0")
     assert [x.id for x in reg.search("wikimedia-video", "waves")] == ["cc", "free"]
+
+
+@pytest.mark.parametrize("query", [
+    "geyser eruption close up", "geyser steam water", "geothermal geyser",
+    "geyser erupting", "geysers",
+])
+def test_usgs_geyser_queries_never_return_lava_ocean_entry(query):
+    result = registry().search("usgs-video", query)
+    assert {item.id for item in result} == {"steamboat-geyser-yellowstone-national-park"}
+
+
+def test_usgs_distinguishes_event_families_even_with_shared_words():
+    from video_sources import usgs_subject_matches
+    volcanic = "Kilauea Volcano lava ocean entry steam plume eruption"
+    geyser = "Steamboat Geyser geothermal hot water steam eruption"
+    assert not usgs_subject_matches("geyser", volcanic)
+    assert not usgs_subject_matches("volcano", geyser)
+    assert usgs_subject_matches("volcanic eruption", volcanic)
+    assert usgs_subject_matches("geyser", geyser)
+    assert registry().search("usgs-video", "steam eruption") == []
+    landslides = registry().search("usgs-video", "landslide")
+    assert len(landslides) == 2
+    assert all("landslide" in item.text.casefold() for item in landslides)
