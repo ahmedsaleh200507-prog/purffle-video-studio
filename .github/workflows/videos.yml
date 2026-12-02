@@ -104,6 +104,7 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       PURFFLE_LOCAL_LLM: '1'
+      PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_QUALITY: '0' # single bounded 4B CPU recovery
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_RELIABLE_MODEL_PROFILE: '1'
@@ -253,9 +254,12 @@ jobs:
           path: |
             .cache/huggingface
             .cache/piper
-          key: purffle-v4-model-${{ runner.os }}-${{ hashFiles('requirements*.txt', 'scripts/local_voice.py', 'scripts/media_validation.py') }}
+          key: purffle-v5-model-${{ runner.os }}-${{ hashFiles('requirements.txt', 'scripts/local_voice.py', 'scripts/visual_language_audit.py', 'scripts/siglip_review.py') }}
+          restore-keys: |
+            purffle-v4-model-${{ runner.os }}-
+      # Cloud-first jobs provision CPU recovery only on demand.
       - name: Restore verified local Qwen download cache
-        if: steps.selected.outputs.render == 'true'
+        if: steps.selected.outputs.render == 'true' && (vars.PURFFLE_PREWARM_LOCAL == '1' || (env.GROQ_API_KEY == '' && env.GEMINI_API_KEY == '' && env.NVIDIA_API_KEY == ''))
         id: qwen-cache
         uses: actions/cache/restore@v4
         with:
@@ -313,7 +317,7 @@ jobs:
           path: |
             .cache/huggingface
             .cache/piper
-          key: purffle-v4-model-${{ runner.os }}-${{ hashFiles('requirements*.txt', 'scripts/local_voice.py', 'scripts/media_validation.py') }}
+          key: purffle-v5-model-${{ runner.os }}-${{ hashFiles('requirements.txt', 'scripts/local_voice.py', 'scripts/visual_language_audit.py', 'scripts/siglip_review.py') }}
       - name: Save public-domain verified source index
         if: always() && steps.selected.outputs.render == 'true' && hashFiles('media_cache/verified-library/index.json') != ''
         continue-on-error: true

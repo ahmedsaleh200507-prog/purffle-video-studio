@@ -231,8 +231,19 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             started=time.monotonic()
             _GENERATING.set()
             try:
+                worker=instance(tier)
+                if (deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
+                        and not worker.process
+                        and not all((worker.root/name).is_file() for name in
+                                    (worker.model+".gguf","llama-b12644.tar.gz"))):
+                    # Only a genuinely needed cold fallback pays setup cost.
+                    # Verified download and inference each remain bounded.
+                    cold_started=time.monotonic()
+                    worker.start(cold_started+180)
+                    deadline+=time.monotonic()-cold_started
+                    print("[LOCAL COLD SETUP] seconds=",round(time.monotonic()-cold_started,2),flush=True)
                 kwargs={"deadline":deadline} if deadline is not None else {}
-                answer=instance(tier).complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature,**kwargs)
+                answer=worker.complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature,**kwargs)
                 if schema is not None:
                     from jsonschema import Draft202012Validator
                     if not Draft202012Validator(schema).is_valid(json.loads(answer)):

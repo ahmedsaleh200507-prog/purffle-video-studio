@@ -123,7 +123,7 @@ def test_production_85_matrix_respects_shared_free_groq_rate_limit():
     workflow = (Path(__file__).resolve().parents[1] /
                 ".github" / "workflows" / "videos.yml").read_text()
     assert "max-parallel: 1" in workflow
-    assert "Reject combined topics before costly setup" in workflow
+    assert "Validate topic and identify checkpoint before costly setup" in workflow
 
 
 def test_previous_commit_mp4_cannot_be_resumed_even_when_decodable(tmp_path, monkeypatch):

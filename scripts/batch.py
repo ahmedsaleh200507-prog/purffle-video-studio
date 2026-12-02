@@ -284,6 +284,12 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
     result = {'index': index, 'topic': raw, 'original_input': raw, 'status': 'failed',
               'mp4': None, 'producer_commit': _producer_revision()}
     started = time.monotonic()
+    try:
+        import resource
+        child_before=resource.getrusage(resource.RUSAGE_CHILDREN)
+    except ImportError:
+        resource=None
+        child_before=None
     log_path = target / 'purffle.log'
     ledger_path = _footage_ledger_path()
     ledger_before = ledger_path.read_bytes() if ledger_path.is_file() else None
@@ -394,6 +400,12 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
                     'transcript':'approved-narration/narration.txt',
                     'report':'approved-narration/report.json'}
         result['seconds'] = round(time.monotonic() - started, 1)
+        if child_before is not None:
+            usage=resource.getrusage(resource.RUSAGE_CHILDREN)
+            result["resources"]={"child_cpu_seconds":round(
+                usage.ru_utime+usage.ru_stime-child_before.ru_utime-child_before.ru_stime,2),
+                "largest_child_peak_rss_mib":round(usage.ru_maxrss/(1024 if sys.platform=="linux" else 1024**2),2),
+                "scope":"waited children CPU; maximum single-child RSS, not concurrent process-tree memory"}
         result['log'] = str(log_path)
         write_json(target / 'report.json', result)
         if log_path.exists():
@@ -546,6 +558,10 @@ def retry_approved_stages(index,raw,out,result):
                              "first_seconds":result.get("seconds"),
                              "retry_seconds":retry.get("seconds")}
     retry["seconds"]=round(float(result.get("seconds") or 0)+float(retry.get("seconds") or 0),1)
+    if result.get("resources") and retry.get("resources"):
+        before,after=result["resources"],retry["resources"]
+        after["child_cpu_seconds"]=round(before["child_cpu_seconds"]+after["child_cpu_seconds"],2)
+        after["largest_child_peak_rss_mib"]=max(before["largest_child_peak_rss_mib"],after["largest_child_peak_rss_mib"])
     write_json(target/"report.json",retry)
     return retry
 

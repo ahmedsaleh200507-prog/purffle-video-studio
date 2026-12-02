@@ -64,3 +64,18 @@ def test_bounded_cpu_failure_never_loads_second_model(monkeypatch):
         q.assert_called_once_with("fast")
         assert q.return_value.complete.call_args.kwargs["deadline"]>0
         assert "fast" in local_llm._FAILED
+
+
+def test_cold_cpu_model_gets_separate_bounded_setup_only_on_demand(monkeypatch,tmp_path):
+    import local_llm
+    from types import SimpleNamespace
+    from unittest.mock import Mock,patch
+    monkeypatch.setenv("PURFFLE_LAZY_LOCAL_DOWNLOAD","1")
+    monkeypatch.setenv("PURFFLE_LOCAL_QUALITY","0")
+    monkeypatch.setattr(local_llm,"_FAILED",set())
+    worker=SimpleNamespace(process=None,root=tmp_path,model="test-model",
+        start=Mock(),complete=Mock(return_value='{"ok":true}'))
+    with patch("local_llm.instance",return_value=worker):
+        assert local_llm.complete_adaptive([],prefer="fast",budget_seconds=75,max_tiers=1)=='{"ok":true}'
+    worker.start.assert_called_once()
+    worker.complete.assert_called_once()
