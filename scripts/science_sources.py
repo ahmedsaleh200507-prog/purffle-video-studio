@@ -813,8 +813,8 @@ def literal_source_passages(bundle):
                         chunk.append(token)
                     if len(" ".join(chunk)) >= 20:
                         candidates.append(" ".join(chunk))
-        per_source.append(iter((source["id"], quote) for quote in dict.fromkeys(candidates)
-                               if "[...]" not in quote and _normalize_quote(quote) in _normalize_quote(excerpt)))
+        per_source.append(iter([(source["id"], quote) for quote in dict.fromkeys(candidates)
+                                if "[...]" not in quote and _normalize_quote(quote) in _normalize_quote(excerpt)]))
     # A verbose first source must not crowd every later source out of the
     # bounded catalog, especially when complementary studies are needed.
     while per_source and len(passages)<75:
