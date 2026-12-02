@@ -217,6 +217,10 @@ def categorical_scope_conflict(anchors):
 def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason=""):
     """Independent semantic assessment, not just quote string containment."""
     from simple_story import reference_context
+    from research_fallback import asks_daily_timing, mentions_daily_timing
+    if asks_daily_timing(topic) and not mentions_daily_timing(" ".join(s.narration for s in screenplay.scenes)):
+        return {"state":"rejected","reason":"Answer the time-of-day condition with the actual observation and its scope.",
+                "exact_answer_supported":False,"all_material_claims_supported":False,"scene_checks":[]}
     repair_anchors=not anchors
     schema={"type":"object","properties":{
         "exact_answer_supported":{"type":"boolean"},

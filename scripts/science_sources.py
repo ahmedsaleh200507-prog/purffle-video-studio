@@ -533,6 +533,11 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
         # A refresh must not stop at another pair of encyclopedia leads.
         sources = tuple((supplemental + list(sources) if excluded or extra_queries else list(sources) + supplemental)[:8 if extra_queries else 3])
+    from research_fallback import asks_daily_timing, mentions_daily_timing, journal_timing_sources
+    if asks_daily_timing(topic) and not any(src["tier"] == "research_abstract" and
+            mentions_daily_timing(src["excerpt"]) for src in sources):
+        timing = journal_timing_sources(client, topic, extra_queries, excluded | {src["url"] for src in sources})
+        sources = tuple(timing) + sources
     if not sources:
         suffix = (f"; retrieval_errors={','.join(source_errors[:3])}"
                   if source_errors else "")
@@ -1314,6 +1319,15 @@ def screen_answer_sources(llm,topic,bundle):
         # The scope verdict applies to the whole set. Losing a citation can
         # remove the only evidence for a condition in the question.
         if selected and valid_rows == len(rows):
+            from research_fallback import asks_daily_timing, mentions_daily_timing
+            if asks_daily_timing(topic) and not any(mentions_daily_timing(quote)
+                    for source in selected for quote in source["answer_passages"]):
+                checks.append({"state":"no_direct_answer","reason":"selected passages omit daily timing"})
+                if not attempt and any(mentions_daily_timing(source["excerpt"]) for source in sources.values()):
+                    selected = []
+                    system += " The previous citations omitted timing. Select a literal timing observation or return partial."
+                    continue
+                fail("science_sources_unavailable: selected evidence omits the time of day in the question")
             break
         selected = []
         checks.append({"state":"invalid_source_quote","models":role["accepted"],

@@ -67,6 +67,65 @@ def _scholarly_pair(tokens, *, concepts=2):
     return " AND ".join(clauses) if len(clauses)>=2 else ""
 
 
+# Time-of-day questions require observations about timing. The semantic
+# reviewer still decides whether the passage explains the question.
+def asks_daily_timing(question):
+    return bool(re.search(r"\b(at night|by night|during the night|during the day|by day|in the daytime|at dusk|at dawn|nachts|tagsüber|in der nacht|bei nacht)\b", question, re.I))
+
+
+def mentions_daily_timing(passage):
+    return bool(re.search(r"\b(night\w*|daytime|daylight|dawn|dusk|sunrise|sunset|diurnal|nocturnal|crepuscular|diel|circadian|evening|morning|around the clock|time of day|24[ -]?(?:h(?:ours?)?|stunden)|after dark|darkness|light.dark|all hours|sun goes down|nightfall|nacht\w*|tagsüber|dämmerung|abend\w*|morgen\w*)\b", passage, re.I))
+
+
+def journal_timing_sources(client, topic, queries, exclude_urls):
+    """Retrieve actual journal abstracts when the first index lacks timing data."""
+    from html import unescape
+    from question_grounding import reference_relevant
+    from topic_footage import STOP, words
+    import requests
+
+    # Use the model's scientific vocabulary or the original question.
+    terms = [w for w in re.findall(r"[\w-]+", topic.casefold()) if w not in STOP and len(w) > 2]
+    query = queries[0] if queries else " ".join(terms)
+    params = {"query.bibliographic": query, "filter": "type:journal-article,has-abstract:true",
+              "select": "title,DOI,abstract", "rows": 24}
+    try:
+        with client.get("https://api.crossref.org/works", params=params, timeout=(4, 8),
+                        allow_redirects=False, stream=True) as response:
+            if response.status_code != 200:
+                return []
+            body = bytearray()
+            for chunk in response.iter_content(16384):
+                body.extend(chunk)
+                if len(body) > 300000:
+                    return []
+            items = json.loads(body)["message"]["items"]
+    except (requests.RequestException, OSError, ValueError, TypeError, KeyError):
+        return []
+    found = []
+    for row in items:
+        if not isinstance(row, dict):
+            continue
+        title = unescape(re.sub(r"<[^>]+>", "", next(iter(row.get("title") or []), "")))
+        abstract = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", row.get("abstract") or ""))).strip()
+        doi = row.get("DOI", "")
+        if not re.fullmatch(r"10\.\d{4,9}/[^\s<>]+", doi):
+            continue
+        url = "https://doi.org/" + quote(doi, safe="/")
+        title_terms = words(title)
+        matched = {term for term in words(topic) - STOP if term in title_terms or
+                   any(len(term) >= 4 and titled in (term + "ing", term + "ed") for titled in title_terms)}
+        if (url in exclude_urls or len(abstract) < 180 or not mentions_daily_timing(abstract)
+                or len(matched) < 2 or not reference_relevant(topic, title, abstract)):
+            continue
+        found.append({"id": f"journal-{len(found)+1}", "url": url, "title": title,
+                      "tier": "research_abstract", "excerpt": abstract[:6000],
+                      "license": "Source publication terms; use as reference only"})
+        if len(found) == 3:
+            break
+    return found
+
+
 def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_queries=()):
     import requests
     from question_grounding import reference_relevant, answer_signal, has_answer_intent, research_family

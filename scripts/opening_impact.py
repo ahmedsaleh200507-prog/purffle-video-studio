@@ -13,6 +13,9 @@ import statistics
 from pathlib import Path
 import shutil
 import subprocess
+import threading
+
+_frame_cache = threading.local()
 
 
 def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
@@ -21,6 +24,15 @@ def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
     binary = shutil.which("ffmpeg")
     if not binary or not path or not Path(path).is_file():
         return []
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return []
+    identity = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    if getattr(_frame_cache, "identity", None) != identity:
+        _frame_cache.identity = identity
+        _frame_cache.frames = {}
+    frames = _frame_cache.frames
     result = []
     for second in seconds:
         try:
@@ -28,6 +40,12 @@ def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
             timeout=remaining_media_time(8)
         except ValidationError:
             return []
+        # Match the exact crop and timestamp sent to FFmpeg. Different
+        # visual gates often inspect the same pixels of the same candidate.
+        key = (f"{focus:.5f}", str(second))
+        if key in frames:
+            result.append(frames[key].copy())
+            continue
         try:
             process = subprocess.run(
                 [binary, "-hide_banner", "-nostdin", "-loglevel", "error",
@@ -42,7 +60,11 @@ def _first_frames(path: Path, *, focus: float = 0.5, seconds=(0.15, 1.15)):
             if process.returncode or not process.stdout:
                 return []
             with Image.open(io.BytesIO(process.stdout)) as frame:
-                result.append(frame.convert("RGB").copy())
+                decoded = frame.convert("RGB")
+                if len(frames) >= 24:
+                    frames.pop(next(iter(frames)))
+                frames[key] = decoded
+                result.append(decoded.copy())
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return []
     return result

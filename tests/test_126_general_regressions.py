@@ -274,3 +274,13 @@ def test_full_answer_cannot_survive_a_missing_citation():
     with pytest.raises(RuntimeError, match="science_sources_unavailable"):
         screen_answer_sources(reviewer, evidence.topic, evidence)
     assert reviewer.complete_json.call_count == 2
+
+
+def test_time_of_day_question_rejects_a_general_behavior_quote():
+    topic = "Why do wolves howl at night?"
+    quote = "Wolves howl to assemble the pack before and after hunts."
+    evidence = Evidence(topic, ({"id":"s","excerpt":quote},), "model_screened_reference")
+    reviewer = Mock()
+    reviewer.complete_json.return_value = {"answer_scope":"direct","selected":[{"source_id":"s","quote":quote}]}
+    with pytest.raises(RuntimeError, match="omits the time of day"):
+        screen_answer_sources(reviewer, topic, evidence)

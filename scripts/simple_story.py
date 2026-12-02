@@ -19,7 +19,7 @@ SYSTEM = (
     "Start with a specific unexpected observation directly supported by the references. Make the listener want to know why. "
     "Explain the cause in ordinary words; answer the precise time, place, condition or comparison in the question, not just the subject. "
     "Let the most memorable verified detail or consequence finish the story; do not append a moral, metaphor or generic conclusion. "
-    "Use short natural sentences and concrete verbs. Explain an essential technical term only if it helps. "
+    "Use short natural sentences and concrete verbs. State a striking number once. Develop its meaning instead of repeating it at the end. Explain an essential technical term only if it helps. "
     "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep study scope and uncertainty. Use an exact number only when it is a meaningful, directly supported measurement. "
     "If the supplied research does not establish a cause, say what is known and what is not, without inventing a mechanism. "
     "The footage is chosen independently. Return JSON with simple English subject hints separately from the spoken text."

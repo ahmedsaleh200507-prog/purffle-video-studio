@@ -942,6 +942,8 @@ class StrictVisuals:
                             require_all_frames=permanent_subject,
                             minimum_margin=critical_margin)
                         if not subject_result["verified"]:
+                            if subject_result.get("reason") == "subject_frames_unavailable":
+                                raise ValueError("subject_frames_unavailable")
                             raise ValueError(
                                 "visual_subject_not_grounded: vertical scene "
                                 "shows scenery rather than the main topic subject")

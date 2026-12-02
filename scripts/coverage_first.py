@@ -219,7 +219,6 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             extension_attempted=True
             palette.extend(total)
             coverage=sum(palette.capacities)
-            release_engines()
         return coverage
     def checkpoint(speech,screenplay,settings):
         try:
@@ -237,8 +236,10 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 coverage=sum(palette.capacities)
             finally:
                 picture_wait_seconds+=round(time.monotonic()-started,3)
+        try:
+            return try_extend(total) if total>coverage else coverage
+        finally:
             release_engines()
-        return try_extend(total) if total>coverage else coverage
     def check(screenplay):
         nonlocal prepared,first_approved_seconds
         if first_approved_seconds is None:
@@ -246,8 +247,13 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         trial=directory/str(len(measured)+1)
         # Piper and checkpoint export happen before waiting for a long
         # visual future. A picture exception cannot erase the approved audio.
+        wait_before = picture_wait_seconds
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
             extend=resolve_and_extend,on_speech=checkpoint,stage_cache=stage_cache)
+        # The callback also waits for the initial parallel picture search.
+        # Report that wait separately from genuine extension time.
+        result["picture_extension_seconds"] = round(max(0., result["picture_extension_seconds"]
+            - (picture_wait_seconds - wait_before)), 3)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:

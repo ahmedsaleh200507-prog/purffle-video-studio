@@ -286,7 +286,8 @@ def transient_media_failure(reason):
     # A timeout or unavailable dependency does not establish a bad asset.
     text=str(reason).casefold()
     return any(marker in text for marker in ("budget_exhausted","timed out",
-        "timeout","unavailable","connectionerror","network","finalist_frame_decode_failed"))
+        "timeout","unavailable","connectionerror","network","finalist_frame_decode_failed",
+        "portrait_crop_frames_missing"))
 
 def _run(cmd: list[str], timeout=30, *, raw=False):
     try:
