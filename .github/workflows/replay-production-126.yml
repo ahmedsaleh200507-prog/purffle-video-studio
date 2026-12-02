@@ -22,10 +22,10 @@ on:
       - 'scripts/cloud_model_router.py'
       - 'tests/test_cloud_model_router.py'
 concurrency:
-  # Serialize automatic production validation without interrupting an active
-  # render. Manual production and manual replays retain independent IDs.
+  # Serialize automatic validation normally. An explicit restart marker
+  # replaces active and pending automatic validation runs.
   group: targeted-production-regression-${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') && github.ref || github.run_id }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[restart-production]') && contains(github.event.head_commit.message, '[validate-production]') }}
 permissions:
   contents: read
 jobs:
