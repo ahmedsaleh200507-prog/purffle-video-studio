@@ -102,7 +102,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
                 repair_candidate=duration_candidate or best_candidate or pre_editorial_candidate
-                if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:'):
+                if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:') and not (duration_candidate is not None and draft_writer is not None):
                     from editorial_quality import revise_scenes
                     try:
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision)
@@ -112,8 +112,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     writer_feedback=feedback
                     if word_budget is not None:
                         writer_feedback=(f"TARGET TOTAL WORDS: {word_budget} words across all narration blocks (approximate, actual audio decides). "
-                            "Use two or three concise blocks. Answer the exact question completely and retain the strongest supported fact. "
-                            "Do not pad, omit the mechanism, or speed up the voice. "+feedback)
+                            "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+feedback)
+                    if duration_candidate is not None:
+                        writer_feedback=("Shorten the approved narration as a whole; delete nonessential details rather than paraphrasing them. "
+                                         "Keep the most interesting fact and its explanation. "+writer_feedback)
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
@@ -206,7 +208,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured
                 if measured.get("state") != "fits":
-                    word_budget = max(12, min(word_budget-1, measured["next_word_budget"]))
+                    # A reduction of one word repeatedly failed on real Piper
+                    # audio. Leave modest room for spoken-language variation.
+                    spoken_count=len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in screenplay.scenes)))
+                    word_budget = max(12, min(word_budget-1, measured["next_word_budget"], int(spoken_count*.85)))
                     duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
                                       f"shorten the existing narration toward {word_budget} words")
                     quality.update(state="duration_revision_required", reason=duration_error)
@@ -345,7 +350,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         print("[RESEARCH] Added independent alternative answer sources", flush=True)
                 except RuntimeError:
                     feedback += " Alternative answer sources unavailable; do not guess missing facts."
-            if best_revision and not str(exc).startswith(("editorial_quality_rejected:","coverage_")) and not feedback.startswith("NEW REFERENCES:"):
+            if best_revision and duration_candidate is None and not str(exc).startswith(("editorial_quality_rejected:","coverage_")) and not feedback.startswith("NEW REFERENCES:"):
                 feedback = best_revision + "\nThe last attempted revision failed. Return to the stronger source-screened draft; avoid the last revision's error: " + str(exc)[:160]
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)

@@ -81,18 +81,21 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 safe_put(stage_cache,"visual-plans",visual_topic,plans)
     start=time.monotonic()
     stop=threading.Event()
+    voice_target=[None]
     def collect_picture():
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
                 coverage_first=True,budget_seconds=120 if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
-                stage_cache=stage_cache,resume_total=resume_total)
+                stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
     # Research and narration use the text router on the calling thread.
     # Footage has its own visual context and never calls that shared router.
     # A failed picture search cannot erase the independently reviewed story.
     with ThreadPoolExecutor(max_workers=1,thread_name_prefix="theme-picture") as executor:
         future=executor.submit(collect_picture)
-        def get_palette():
+        def get_palette(total=None):
+            if total is not None:
+                voice_target[0]=float(total)
             try:
                 palette=future.result()
             except Exception as exc:
@@ -205,7 +208,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     stage_cache=production_store(topic,settings)
     # Initial draft is independent of the picture budget. Only the actual
     # approved Piper audio may trigger extension and then a targeted edit.
-    resolve_palette=palette if callable(palette) else lambda palette=palette:palette
+    resolve_palette=palette if callable(palette) else lambda total=None,palette=palette:palette
     palette=None
     coverage=0.
     budget=65
@@ -235,12 +238,14 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         if palette is None:
             started=time.monotonic()
             try:
-                palette=resolve_palette()
+                palette=resolve_palette(total)
                 coverage=sum(palette.capacities)
             finally:
                 picture_wait_seconds+=round(time.monotonic()-started,3)
         try:
-            return try_extend(total) if total>coverage else coverage
+            # A tiny shortfall does not warrant two more minutes of stock
+            # searches. Fit the existing approved story instead.
+            return try_extend(total) if total>coverage and (coverage<MIN_COVERAGE or total-coverage>1.5) else coverage
         finally:
             release_engines()
     def check(screenplay):

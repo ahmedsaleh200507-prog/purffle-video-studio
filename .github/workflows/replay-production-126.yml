@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/replay-production-126.yml'
       - 'scripts/theme_montage.py'
+      - 'scripts/coverage_first.py'
       - 'scripts/research_fallback.py'
       - 'scripts/science_sources.py'
       - 'scripts/editorial_quality.py'

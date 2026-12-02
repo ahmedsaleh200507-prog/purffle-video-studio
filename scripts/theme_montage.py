@@ -115,7 +115,7 @@ def candidate_interval(requested, reported_duration):
     return min(float(requested),9.)
 
 
-def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None):
+def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None, measured_target=lambda:None):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
     from studio_runtime import StrictVisuals, _scene_data
@@ -256,6 +256,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
         while len(items) < (12 if measured or not coverage_first else 5) and time.monotonic() < deadline and not stop():
+            if coverage_first and not measured:
+                actual=measured_target()
+                if actual is not None and 0<actual<60:
+                    target=float(actual)
+                    available=sum(capacities)
+                    if usable_picture_pool(capacities,target) or (available>=12. and 0<target-available<=1.5):
+                        break
             if measured and usable_picture_pool(capacities,target):
                 break
             if coverage_first and not measured and len(items)>=2 and sum(capacities)>=14.0:

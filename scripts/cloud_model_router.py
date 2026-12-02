@@ -215,6 +215,9 @@ class Router:
                 independent.append(backup)
         local=("local","local-qwen")
         candidates=independent+reused
+        # A network error from an unresponsive sibling endpoint should not
+        # suppress a model that already answered successfully in this video.
+        successful_models={event["model"] for event in self.events if event["status"]=="accepted_json"}
         # After trying all healthy cloud options, prefer one explicitly timed
         # short rate-limit reset to an expensive cold CPU fallback or redraft.
         # The same request, role exclusions, and schema remain in force.
@@ -240,7 +243,7 @@ class Router:
                 eligible=[pair for pair in rate_limited
                           if pair[0] not in self.blocked and pair[1] not in self.blocked
                           and self.keys[pair[0]]
-                          and self.cooldown.get(pair[0],0)<=self.clock()]
+                          and (pair[1] in successful_models or self.cooldown.get(pair[0],0)<=self.clock())]
                 if not eligible:
                     continue
                 provider,model=min(eligible,key=lambda pair:self.cooldown.get(pair[1],0))
@@ -278,7 +281,8 @@ class Router:
                     continue
             if not self.keys[provider] or provider in self.blocked or model in self.blocked:
                 continue
-            if max(self.cooldown.get(model,0),self.cooldown.get(provider,0))>self.clock():
+            if self.cooldown.get(model,0)>self.clock() or (
+                    model not in successful_models and self.cooldown.get(provider,0)>self.clock()):
                 continue
             try:
                 text=self.request(provider,model,messages=messages,schema=schema,

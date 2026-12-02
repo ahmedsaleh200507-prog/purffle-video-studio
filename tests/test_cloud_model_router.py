@@ -267,3 +267,25 @@ def test_explicit_reset_survives_previous_successful_alternate_completion():
             router.complete(MESSAGES,schema=SCHEMA)
         sleep.assert_called_once_with(6.0)
     assert calls==["openai/gpt-oss-120b","qwen/qwen3.8-27b","qwen/qwen3.8-27b","openai/gpt-oss-120b"]
+
+
+def test_network_failure_on_sibling_endpoint_does_not_skip_successful_writer():
+    import requests
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        if model=="gemini-3.1-flash-lite":
+            return response()
+        if model=="gemini-3.6-flash":
+            raise requests.Timeout()
+        return response(404)
+    router=Router({"GEMINI_API_KEY":"test","GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send,clock=lambda:0)
+    with model_role("writer",prefer="gemini-3.1-flash-lite"):
+        router.complete(MESSAGES,schema=SCHEMA)
+    with model_role("creative_reviewer",exclude={"gemini-3.1-flash-lite"},allow_reuse=True) as role:
+        router.complete(MESSAGES,schema=SCHEMA)
+    assert "gemini-3.6-flash" in calls
+    assert role["accepted"]==["gemini-3.1-flash-lite"]
+    assert calls[-1]=="gemini-3.1-flash-lite"
