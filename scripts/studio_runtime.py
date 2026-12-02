@@ -790,10 +790,16 @@ class StrictVisuals:
                             center_quality.clear()
                             center_quality.update(validate_center_sample(path,q,required_width,required_height,
                                 self.quality,seconds=min(5.,float(probe_need),float(q["duration"])-.25) if catalog is not None else min(5.,float(need)),require_motion=(idx==0)))
+                    # After a measured subject rejection, a long source's
+                    # later interval can be tried instead of its same opening.
+                    alternate_window=(catalog is not None and any(
+                        obj==str(spec.object).strip().casefold() and key==item.key
+                        for obj,key,_ in catalog.rejected_intervals))
                     path, source_quality = download_hd_variant(item, self.downloader, self.quality, need=probe_need,
                         segment_seconds=max(1.,float(probe_need)+.5),
                         check=lambda q: layout_for(q) is not None,
-                        segment_check=check_center,allow_shorter=catalog is not None)
+                        segment_check=check_center,allow_shorter=catalog is not None,
+                        alternate_window=alternate_window)
                     if catalog is not None:
                         # The download probe, not provider metadata, is
                         # authoritative for the subsequent crop/subject check.

@@ -832,7 +832,8 @@ class SceneMatcher:
 
 
 def download_hd_variant(item, downloader, validator, *, need=0, check=None,
-                        segment_seconds=0, segment_check=None, allow_shorter=False):
+                        segment_seconds=0, segment_check=None, allow_shorter=False,
+                        alternate_window=False):
     """Normal licensed download, official HD variants, and bounded partial
     extraction when the remote server supports verified byte ranges."""
     extra = getattr(item, "extra", {}) or {}
@@ -848,7 +849,8 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
     # Keep ordinary stock fast. Known long assets may be sliced before their
     # full download; unknown-size assets fall back after the normal byte cap.
     known_duration = float(getattr(item, "duration", 0) or 0)
-    prefer_range = (segment_seconds >= 1 and known_duration > max(120, 4*segment_seconds)
+    prefer_range = (segment_seconds >= 1 and (known_duration > max(120, 4*segment_seconds)
+                    or (alternate_window and known_duration > segment_seconds+20))
                     and getattr(item, "source", "") != "coverr-video")
     def accept(path, evidence):
         if allow_shorter and need and evidence["mode"]=="full_download":
@@ -876,6 +878,9 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
         offsets = [0.,max(20.,segment_seconds+5),max(60.,2*segment_seconds+10)]
         if known_duration > 0:
             offsets = [x for x in offsets if x+segment_seconds <= known_duration+.1] or [0.]
+        if alternate_window:
+            # Previously rejected beginning is last, not the first retry.
+            offsets=offsets[1:]+offsets[:1]
         failure = None
         for offset in offsets:
             try:

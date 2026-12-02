@@ -249,3 +249,24 @@ def test_candidate_catalog_retains_attempt_scope_and_skips_disabled_providers(mo
     scope=("ship","ambient","null","asset",8.0,False)
     catalog.attempted_scopes.add(scope)
     assert catalog.stats()["unique_validation_scopes"]==1
+
+
+def test_known_voice_gap_does_not_stop_at_five_short_clips(monkeypatch,tmp_path):
+    import json
+    from unittest.mock import patch
+    import theme_montage
+    monkeypatch.setenv("MEDIA_FIRST_WORK_DIR",str(tmp_path/"clips"))
+    monkeypatch.setenv("MEDIA_FIRST_REPORT",str(tmp_path/"plan.json"))
+    class Visuals:
+        credits=set()
+        def __init__(self): self.report={"scenes":[]}
+        def _save(self): pass
+        def for_scene(self,idx,query,raw,topic,need,dest):
+            self.report["scenes"].append({"index":idx+1,"status":"selected",
+                "plan":json.loads(raw),"required_seconds":4.5})
+            return SimpleNamespace(duration=4.8,source="fixture",id=str(idx))
+    with patch("opening_impact.prioritize_opening",return_value={"state":"selected"}):
+        palette=theme_montage.prepare_theme_pool("Why do octopuses have three hearts?",
+            SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,
+            budget_seconds=120,allow_incomplete=True,measured_target=lambda:30.)
+    assert len(palette.items)>=7 and sum(palette.capacities)>=30.

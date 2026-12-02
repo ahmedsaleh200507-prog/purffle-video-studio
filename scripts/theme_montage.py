@@ -88,8 +88,9 @@ def interval_requests(candidates, normal_need):
         yield row, normal_need if i==0 else min(7.,normal_need)
         yield row, 4.5
     for need in (9.,5.5,3.5):
-        for row in candidates:
-            yield row, need
+        for i,row in enumerate(candidates):
+            if need not in (normal_need if i==0 else min(7.,normal_need),4.5):
+                yield row, need
 
 
 def usable_picture_pool(capacities, minimum=12.):
@@ -260,9 +261,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
         variety_until=None
-        while len(items) < (12 if measured or not coverage_first else 5) and time.monotonic() < deadline and not stop():
+        while time.monotonic() < deadline and not stop():
+            actual=measured_target() if coverage_first and not measured else None
+            known_target=measured or (actual is not None and 0<actual<60)
+            # Five is a variety preference, not a coverage ceiling when
+            # actual speech requires more short genuine clips.
+            if len(items)>=(12 if known_target or not coverage_first else 5):
+                break
             if coverage_first and not measured:
-                actual=measured_target()
                 if actual is not None and 0<actual<60:
                     target=float(actual)
                     available=sum(capacities)
@@ -282,17 +288,19 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 variety_until=variety_until or min(deadline,time.monotonic()+25)
                 if time.monotonic()>=variety_until:
                     break
-            if coverage_first and not measured and variety_until is None and len(items)>=2 and sum(capacities)>=14.0:
+            if coverage_first and not known_target and variety_until is None and len(items)>=2 and sum(capacities)>=14.0:
                 coverage_at=coverage_at or time.monotonic()
                 if sum(capacities)>=target or time.monotonic()-coverage_at>=90:
                     break
-            if variety_until is None and sum(capacities) >= target and len(items)>=2:
+            if not known_target and variety_until is None and sum(capacities) >= target and len(items)>=2:
                 if len(items) >= (preferred if defer_until_voice else 2 if final else preferred):
                     break
                 if defer_until_voice:
                     coverage_at=coverage_at or time.monotonic()
                     if time.monotonic()-coverage_at>=45:
                         break
+            if known_target:
+                coverage_at=None
             try:
                 plan, need = next(pending)
             except StopIteration:
@@ -437,7 +445,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     if key not in seen:
                         seen.add(key)
                         yield row,need
-            pending=untried(chain(remaining,long_fallback,pending,interval_requests(candidates,normal_need)))
+            # First give fresh ordinary-length candidates and already queued
+            # short alternatives a chance; a huge gap is not a shot length.
+            pending=untried(chain(remaining,pending,interval_requests(candidates,normal_need),long_fallback))
             with use_theme(), use_hybrid():
                 collect(total, final=True, allow_partial=True, measured=True)
             return

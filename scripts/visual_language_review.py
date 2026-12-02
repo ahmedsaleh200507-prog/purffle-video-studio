@@ -51,8 +51,9 @@ def _available_memory():
 
 def release_engines():
     with _LOCK:
-        _ENGINES.clear()
-        gc.collect()
+        if _ENGINES:
+            _ENGINES.clear()
+            gc.collect()
 
 
 def _get_engine(key):
