@@ -268,10 +268,16 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if best_rank is None or rank > best_rank:
                     best_rank = rank
                     best_candidate = (screenplay, pick, writer)
+                    # A creative score is not a license to import facts from
+                    # the reviewer's suggested script. Real drafts regressed
+                    # when the editor invented a numerical hook. For style
+                    # alone, reuse scores and the actual retrieved evidence.
+                    correction=str(exc)[:550]
+                    if audience_first and all(quality.get(k) is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")):
+                        correction=weak+". Improve only those dimensions, using a directly observed source detail relevant to the question; do not introduce a new measurement or causal claim."
                     best_revision = ("EDITORIAL REVISION: Previous narration (preserve its supported meaning): " + previous[:1000] +
-                                     "\nWeak dimensions: " + str(exc)[:550] +
-                                     "\nChange only the weak portions. Preserve the strongest supported facts and wording. Reviewer suggestions are not evidence: do not copy any new factual assertion without direct source support. "
-                                     "Use an unexpected concrete opening, a clear causal reveal and a specific payoff. Never add unsupported claims.")
+                                     "\nWeak dimensions: " + correction +
+                                     "\nPreserve the strongest supported facts and their original scope. Use an unexpected concrete opening, a clear explanation and a specific payoff.")
                 feedback = best_revision
             else:
                 previous = " ".join(str(s.narration) for s in screenplay.scenes) if screenplay is not None else ""

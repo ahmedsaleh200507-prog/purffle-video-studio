@@ -347,3 +347,9 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     result["scene_checks"]=result["scene_checks"][:1]
     review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
     assert "combined_claim_review" not in review
+    result["no_unsupported_or_misleading_claims"]=True
+    result["scene_checks"][0]["material_claims_supported"]=False
+    review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
+    assert review["state"]=="revision_required"
+    assert review["no_unsupported_or_misleading_claims"] is False
+    assert "combined_claim_review" not in review
