@@ -316,7 +316,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 try:
                     if os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         from science_sources import discover_answer_evidence
-                        extra, search_plan=discover_answer_evidence(topic,settings.language,studio.llm,exclude_urls=old_urls,search_plan=search_plan)
+                        extra, search_plan=discover_answer_evidence(topic,settings.language,studio.llm,exclude_urls=old_urls,search_plan=search_plan,screen=False)
                     elif search_plan is None:
                         # Keep the existing source refresh fast when it can answer.
                         try:

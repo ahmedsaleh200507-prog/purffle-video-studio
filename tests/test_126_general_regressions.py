@@ -386,3 +386,26 @@ def test_timing_scope_still_fails_closed_after_two_partial_verdicts():
     with pytest.raises(RuntimeError,match="science_sources_unavailable"):
         screen_answer_sources(reviewer,topic,evidence)
     assert reviewer.complete_json.call_count==2
+
+
+def test_production_reuses_retrieved_timing_evidence_without_quote_selection_call():
+    topic="Why do wolves howl at night?"
+    observation="All sessions recorded occurred from dusk through early morning, with an evening peak for one pack."
+    bundle=Evidence(topic,({"id":"a","url":"https://example.test/study","tier":"research_abstract","excerpt":observation},),"model_screened_reference")
+    reviewer=Mock()
+    with patch("science_sources._official_kind",return_value=None),patch("science_sources.discover_evidence",return_value=bundle) as search,patch("science_sources.screen_answer_sources") as screen:
+        evidence,plan=discover_answer_evidence(topic,"en",reviewer,search_plan=(topic,("wolf howling daily timing",)),screen=False)
+    assert evidence.sources==bundle.sources
+    search.assert_called_once()
+    screen.assert_not_called()
+    reviewer.complete_json.assert_not_called()
+
+
+def test_production_live_official_passages_do_not_require_extra_source_review():
+    topic="Wie entstehen Nordlichter?"
+    source={"id":"official-live-1","url":"https://example.test/aurora","tier":"official_science","excerpt":"Charged particles interact with gases in Earth's upper atmosphere."}
+    reviewer=Mock()
+    with patch("science_sources._official_kind",return_value="aurora"),patch("science_sources.live_official_sources",return_value=[source]),patch("science_sources.screen_answer_sources") as screen:
+        evidence,_=discover_answer_evidence(topic,"de",reviewer,search_plan=("How do auroras form?",("aurora formation",)),screen=False)
+    assert evidence.sources==(source,)
+    screen.assert_not_called()

@@ -1465,7 +1465,7 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
     return sources
 
 
-def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None):
+def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None,screen=True):
     plan=search_plan
     if plan is None:
         plan=plan_research_search(llm,topic,language)
@@ -1478,7 +1478,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         official=live_official_sources(topic,target,queries,exclude_urls=exclude_urls)
         if official:
             try:
-                return screen_answer_sources(llm,topic,Evidence(str(topic),tuple(official),"model_screened_reference")),plan
+                bundle=Evidence(str(topic),tuple(official),"model_screened_reference")
+                return (screen_answer_sources(llm,topic,bundle) if screen else bundle),plan
             except RuntimeError as exc:
                 if not str(exc).startswith("science_sources_unavailable:"):
                     raise
@@ -1487,6 +1488,11 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
     bundle=None
     try:
         bundle=discover_evidence(target,"en",exclude_urls=exclude_urls,extra_queries=queries,**live_kwargs)
+        if not screen:
+            # Retrieval already checks real source relevance. The writer and
+            # combined editor will establish material claim support. Keep the
+            # actual passages, not a second model's transcription of them.
+            return Evidence(str(topic),bundle.sources,bundle.method),plan
         return screen_answer_sources(llm,topic,bundle),plan
     except RuntimeError as first:
         if not str(first).startswith("science_sources_unavailable:"):
@@ -1514,4 +1520,5 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                     prior.sort(key=lambda source: not (
                         source.get("tier") == "research_abstract" and mentions_daily_timing(source["excerpt"])))
                 fallback = Evidence(str(topic), tuple(fallback.sources[:6]) + tuple(prior[:3]), fallback.method)
-        return screen_answer_sources(llm,topic,fallback),plan
+        return (screen_answer_sources(llm,topic,fallback) if screen else
+                Evidence(str(topic),fallback.sources,fallback.method)),plan

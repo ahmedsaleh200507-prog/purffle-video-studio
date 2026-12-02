@@ -276,9 +276,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             query = plan["visual_search_query"]
             if (coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
                     and attempts[-1]["status"] == "selected"):
-                # The short retry is for a failed long search. If that search
-                # succeeded, let the next unused asset cover the remaining gap.
-                need = max(need, target - sum(capacities) + .25)
+                # After the first successful take, prefer ordinary cuts.
+                # A 20-second remaining gap is not a requirement for each
+                # subsequent asset. Short real footage adds useful coverage.
+                need = min(7.,max(need,target-sum(capacities)+.25))
             idx = len(items)
             visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice or coverage_first else 45),
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"))

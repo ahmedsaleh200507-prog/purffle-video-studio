@@ -38,7 +38,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         try:
             evidence=evidence_from(cached["evidence"])
             plan=(str(cached["plan"][0]),tuple(cached["plan"][1]))
-            print("[CHECKPOINT RESUMED] answer-screened sources and research plan",flush=True)
+            print("[CHECKPOINT RESUMED] retrieved sources and research plan",flush=True)
         except (ValueError,TypeError,KeyError,IndexError):
             evidence=None
     approved=load_approved_story(stage_cache,topic,settings)
@@ -105,7 +105,10 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         try:
             research_started=time.monotonic()
             if evidence is None:
-                evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan)
+                # The combined editorial/material-fact review is the gate
+                # for the actual narration. Do not separately gate retrieved
+                # passages on another model's quote formatting.
+                evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan,screen=False)
                 if stage_cache:
                     safe_put(stage_cache,"research",str(topic),{"evidence":evidence_data(evidence),"plan":actual_plan})
             else:
@@ -113,7 +116,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
             import os
             if os.getenv("SCIENCE_REPORT"):
                 from science_sources import _report
-                _report(Path(os.environ["SCIENCE_REPORT"]),evidence,"answer_sources_selected_pending_narration")
+                _report(Path(os.environ["SCIENCE_REPORT"]),evidence,"retrieved_sources_pending_narration_review")
             print("[STAGE TIMING] research_and_source_review_seconds=",round(time.monotonic()-research_started,2),flush=True)
             if story_callback is not None:
                 return story_callback(evidence,actual_plan,get_palette)
