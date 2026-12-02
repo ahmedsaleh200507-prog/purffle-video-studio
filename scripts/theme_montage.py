@@ -273,7 +273,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     elif available>=12. and 0<target-available<=1.5:
                         break
             if measured and usable_picture_pool(capacities,target):
-                if not coverage_first or len(items)>=4 or max(allocate_durations(target,capacities))<=target/2:
+                if not coverage_first or len(items)>=4 or max(allocate_durations(target,capacities))<=max(12.,target/2):
                     break
                 variety_until=variety_until or min(deadline,time.monotonic()+25)
                 if time.monotonic()>=variety_until:
