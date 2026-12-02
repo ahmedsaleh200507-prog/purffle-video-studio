@@ -228,17 +228,25 @@ class Router:
                       and self.cooldown.get(pair[1],0)>self.clock()]
         if self.reliable:
             candidates.append(("rate_retry",""))
+        # Combined editorial/fact review now does the same factual task
+        # previously assigned to the separate fact reviewer. Existing small
+        # independent reviewer is a last cloud option, never a writer.
+        if self.reliable and role and role["role"]=="creative_reviewer" and role["allow_reuse"]:
+            backup=("groq","openai/gpt-oss-20b")
+            if backup[1] not in excluded and backup not in candidates:
+                candidates.append(backup)
         if self.local and (local[1] not in excluded or (role and role["allow_reuse"])):
             candidates.append(local)
-        deadline=self.clock()+110 if self.reliable else None
+        production_text=self.reliable and role and role["role"] in {"writer","creative_reviewer","fact_reviewer"}
+        deadline=self.clock()+(80 if production_text else 110) if self.reliable else None
         # Short structured tasks need far fewer completion tokens than long
         # documentaries. Lower reservation also reduces free-tier TPM pressure.
-        if self.reliable and role and role["role"] in {"writer","creative_reviewer","fact_reviewer","source_reviewer"}:
-            max_tokens=min(max_tokens,1600)
+        if self.reliable and role and role["role"] in {"writer","creative_reviewer","fact_reviewer","source_reviewer","research_planner"}:
+            max_tokens=min(max_tokens,512 if role["role"]=="research_planner" else 1600)
         for provider,model in candidates:
             remaining=deadline-self.clock() if deadline is not None else None
-            if remaining is not None and remaining<=1:
-                break
+            if remaining is not None and remaining<=1 and not (production_text and provider=="local"):
+                continue
             if provider=="rate_retry":
                 eligible=[pair for pair in rate_limited
                           if pair[0] not in self.blocked and pair[1] not in self.blocked
@@ -262,9 +270,11 @@ class Router:
                     from local_llm import complete_adaptive
                     kwargs={"prefer":"quality"}
                     if self.reliable:
-                        # One bounded CPU attempt; do not load a second model
-                        # after a 150-second timeout. Keep long-form defaults.
-                        kwargs.update(prefer="fast",budget_seconds=min(75,remaining),max_tiers=1)
+                        # Actual 4B inference with source excerpts timed out
+                        # after the cloud chain consumed its shared deadline.
+                        # Give this single fallback its own bounded budget;
+                        # footage continues in parallel. No second CPU model.
+                        kwargs.update(prefer="fast",budget_seconds=130 if production_text else min(75,remaining),max_tiers=1)
                     text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                                            temperature=temperature,**kwargs)
                     validate_json(text,schema)

@@ -54,7 +54,9 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     if resume_only and not approved:
         raise CoverageInputError("checkpoint_recovery_unavailable: no compatible fully approved story; no redrafting")
     if evidence is None:
-        plan=plan_research_search(studio.llm,topic,settings.language)
+        # English needs no translation; retrieve directly with existing
+        # search vocabulary. Spend a planning call only if retrieval fails.
+        plan=(topic,()) if str(settings.language).startswith("en") else plan_research_search(studio.llm,topic,settings.language)
     resume_total=None
     if approved:
         from production_checkpoint import load_voice

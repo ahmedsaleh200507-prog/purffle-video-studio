@@ -188,7 +188,10 @@ def main(*, script_only=False):
                             studio,s,os.environ['VIDEO_TOPIC'],evidence,plan,get_palette,target.parent))
                 elif os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                     from science_sources import discover_answer_evidence
-                    evidence, search_plan = discover_answer_evidence(os.environ["VIDEO_TOPIC"],s.language,studio.llm)
+                    # Script-only diagnostics use the same source-to-editor
+                    # route as live production, not the old extra source gate.
+                    evidence, search_plan = discover_answer_evidence(os.environ["VIDEO_TOPIC"],s.language,studio.llm,
+                        search_plan=(os.environ["VIDEO_TOPIC"],()) if str(s.language).startswith("en") else None,screen=False)
                 else:
                     evidence, search_plan = discover_production_evidence(
                         os.environ['VIDEO_TOPIC'], s.language, studio.llm)

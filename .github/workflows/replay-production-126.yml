@@ -22,10 +22,10 @@ on:
       - 'scripts/cloud_model_router.py'
       - 'tests/test_cloud_model_router.py'
 concurrency:
-  # Superseded automatic smoke tests are expendable; manually requested
-  # production and manually launched replays retain independent run IDs.
+  # Serialize automatic production validation without interrupting an active
+  # render. Manual production and manual replays retain independent IDs.
   group: targeted-production-regression-${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

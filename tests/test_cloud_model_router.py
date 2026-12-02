@@ -289,3 +289,33 @@ def test_network_failure_on_sibling_endpoint_does_not_skip_successful_writer():
     assert "gemini-3.6-flash" in calls
     assert role["accepted"]==["gemini-3.1-flash-lite"]
     assert calls[-1]=="gemini-3.1-flash-lite"
+
+
+def test_combined_editor_can_use_existing_small_fact_reviewer_before_cpu():
+    from cloud_model_router import model_role
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        return response() if model=="openai/gpt-oss-20b" else response(429)
+    router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_LOCAL_LLM":"1"},send)
+    with patch("local_llm.complete_adaptive") as local:
+        with model_role("creative_reviewer",exclude={"openai/gpt-oss-120b"},allow_reuse=True) as role:
+            assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+        local.assert_not_called()
+    assert role["accepted"]==["openai/gpt-oss-20b"]
+
+
+def test_production_cpu_fallback_has_budget_even_when_cloud_deadline_is_consumed():
+    from cloud_model_router import model_role
+    now=[0.]
+    def send(*a,**kw):
+        now[0]+=81
+        return response(503)
+    router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1","PURFFLE_LOCAL_LLM":"1"},send,clock=lambda:now[0])
+    with patch("local_llm.complete_adaptive",return_value='{"answer":"ok"}') as local:
+        with model_role("creative_reviewer",allow_reuse=True) as role:
+            assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
+        assert local.call_args.kwargs["budget_seconds"]==130
+        assert local.call_args.kwargs["max_tiers"]==1
+    assert role["accepted"]==["local-qwen"]

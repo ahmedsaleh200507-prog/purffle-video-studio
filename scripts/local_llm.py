@@ -239,7 +239,10 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                         raise ValueError("Local response failed requested schema")
                 return answer
             except Exception as exc:
-                print("[LOCAL ROUTER]",tier,"failed",type(exc).__name__,flush=True)
+                detail=str(exc)
+                category=(detail if detail in {"Local model stage budget exhausted","Local Qwen startup timeout","Local response failed requested schema"}
+                          or detail.startswith("Local Qwen JSON generation failed: ") else type(exc).__name__)
+                print("[LOCAL ROUTER]",tier,"failed",category,flush=True)
                 if deadline is not None or (_INSTANCE is not None and _INSTANCE.failed):
                     _FAILED.add(tier)
                 if _INSTANCE is not None:

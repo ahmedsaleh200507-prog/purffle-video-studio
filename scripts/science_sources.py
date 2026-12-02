@@ -555,7 +555,9 @@ def plan_research_search(llm, topic, language):
         "queries":{"type":"array","items":{"type":"string"}}},
         "required":["english_question","queries"],"additionalProperties":False}
     try:
-        raw = llm.complete_json(
+        from cloud_model_router import model_role
+        with model_role("research_planner"):
+            raw = llm.complete_json(
             "Translate the exact question into English, preserving its subject and qualifiers. "
             "Suggest three distinct short English research search phrases that could retrieve "
             "an explanation of the exact question, not just its subject: one common-language phrase, one scholarly terminology or scientific synonym, and one mechanism or behavioral research phrase. Preserve qualifiers and the subject. Search terms only, "
@@ -1533,6 +1535,13 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         if not str(first).startswith("science_sources_unavailable:"):
             raise
         if target==topic and str(language).startswith("en") and not queries and bundle is None:
+            if not screen:
+                # The native production search was insufficient. Only now
+                # spend a small model call on alternate query vocabulary.
+                alternate_plan=plan_research_search(llm,topic,language)
+                if alternate_plan[1]:
+                    return discover_answer_evidence(topic,language,llm,exclude_urls=exclude_urls,
+                                                    search_plan=alternate_plan,screen=False)
             raise
         # A failed exact-answer screen is not repaired by reviewing the
         # identical source bundle again. Keep the question and search for

@@ -431,3 +431,13 @@ def test_production_compacts_realistic_mixed_wolf_search_results():
     assert {"journal-1","journal-2","wiki-2"}<=ids
     assert len(ids)<=4 and not ids.intersection({"wiki-1","research-3"})
     assert sum(len(src["excerpt"]) for src in selected.sources)<=6000
+
+
+def test_native_english_production_retrieval_only_plans_after_failed_lookup():
+    topic="Why do wolves howl at night?"
+    bundle=Evidence(topic,({"id":"journal-1","title":"Wolf howling","url":"https://example.test/study","tier":"research_abstract","excerpt":"Howling was recorded from dusk through early morning."},),"model_screened_reference")
+    with patch("science_sources._official_kind",return_value=None),patch("science_sources.discover_evidence",side_effect=[RuntimeError("science_sources_unavailable: no sources"),bundle]) as lookup,patch("science_sources.plan_research_search",return_value=(topic,("wolf howling daily activity",))) as planner:
+        evidence,plan=discover_answer_evidence(topic,"en",Mock(),search_plan=(topic,()),screen=False)
+    assert lookup.call_count==2 and planner.call_count==1
+    assert evidence.sources==bundle.sources
+    assert plan[1]==("wolf howling daily activity",)
