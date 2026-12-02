@@ -325,6 +325,10 @@ def test_catalog_keeps_complementary_sources_when_first_is_verbose():
     catalog=literal_source_passages(evidence)
     assert len(catalog)<=75
     assert ("timing",timing) in catalog.values()
+    assert any(sid=="long" for sid,_ in catalog.values())
+    originals={src["id"]:src["excerpt"] for src in evidence.sources}
+    assert all(quote in originals[sid] for sid,quote in catalog.values())
+    assert sum(len(quote) for _,quote in catalog.values())<=9000
 
 
 def test_source_refresh_reuses_existing_search_plan():
@@ -336,3 +340,13 @@ def test_source_refresh_reuses_existing_search_plan():
     planner.assert_not_called()
     assert search.call_args.kwargs["extra_queries"]==plan[1]
     assert result==evidence and actual==plan
+
+
+def test_catalog_keeps_passage_after_retrieval_gap_without_joining_across_gap():
+    from science_sources import literal_source_passages
+    first="The wolves were monitored in a protected reserve."
+    second="The highest frequency of howling occurred after sunset."
+    evidence=Evidence("Why do wolves howl at night?",({"id":"s","excerpt":first+" [...] "+second},),"model_screened_reference")
+    catalog=literal_source_passages(evidence)
+    assert ("s",second) in catalog.values()
+    assert all(quote in evidence.sources[0]["excerpt"] and "[...]" not in quote for _,quote in catalog.values())

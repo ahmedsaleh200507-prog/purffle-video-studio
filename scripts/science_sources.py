@@ -794,7 +794,10 @@ def literal_source_passages(bundle):
     per_source = []
     for source in bundle.sources:
         excerpt = re.sub(r"\s+", " ", str(source.get("excerpt", ""))).strip()
-        sentences = re.split(r"(?<=[.!?])\s+", excerpt)
+        # Split omitted-context markers before indexing; never join quotes
+        # across a retrieval gap or discard the first real sentence after it.
+        sentences = re.split(r"(?<=[.!?])\s+|\s*\[\.\.\.\]\s*", excerpt)
+        normalized_excerpt=_normalize_quote(excerpt)
         candidates = []
         for i, line in enumerate(sentences):
             if 20 <= len(line) <= 300:
@@ -814,16 +817,19 @@ def literal_source_passages(bundle):
                     if len(" ".join(chunk)) >= 20:
                         candidates.append(" ".join(chunk))
         per_source.append(iter([(source["id"], quote) for quote in dict.fromkeys(candidates)
-                                if "[...]" not in quote and _normalize_quote(quote) in _normalize_quote(excerpt)]))
+                                if "[...]" not in quote and _normalize_quote(quote) in normalized_excerpt]))
     # A verbose first source must not crowd every later source out of the
     # bounded catalog, especially when complementary studies are needed.
-    while per_source and len(passages)<75:
+    remaining=9000
+    while per_source and len(passages)<75 and remaining>=20:
         active=[]
         for candidates in per_source:
             item=next(candidates,None)
             if item is not None:
-                passages["p" + str(len(passages)+1)]=item
                 active.append(candidates)
+                if len(item[1])<=remaining:
+                    passages["p" + str(len(passages)+1)]=item
+                    remaining-=len(item[1])
             if len(passages)>=75:
                 break
         per_source=active

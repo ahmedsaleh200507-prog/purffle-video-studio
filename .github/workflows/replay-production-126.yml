@@ -8,6 +8,8 @@ on:
       - '.github/workflows/replay-production-126.yml'
       - 'scripts/theme_montage.py'
       - 'scripts/research_fallback.py'
+      - 'scripts/science_sources.py'
+      - 'tests/test_126_general_regressions.py'
       - 'scripts/cloud_model_router.py'
       - 'tests/test_cloud_model_router.py'
 concurrency:
