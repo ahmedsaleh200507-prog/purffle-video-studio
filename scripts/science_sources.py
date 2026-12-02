@@ -790,7 +790,7 @@ def _negative_review_reason(reason):
     return bool(re.search(r'\b(?:not (?:explicitly |directly |fully )?(?:supported|stated|mentioned|established|verified|found)|unsupported claim|not in (?:the |any )?(?:source|excerpt|reference)|contradicts the source|nicht (?:belegt|gestützt|erwähnt)|unbelegt)\b', str(reason or ""), re.I))
 
 
-def literal_source_passages(bundle):
+def literal_source_passages(bundle, *, include_pairs=True):
     """Bounded literal source catalog shared by both science review paths."""
     passages = {}
     per_source = []
@@ -806,7 +806,7 @@ def literal_source_passages(bundle):
         for i, line in enumerate(sentences):
             if 20 <= len(line) <= 300:
                 candidates.append(line)
-            if i + 1 < len(sentences):
+            if include_pairs and i + 1 < len(sentences):
                 pair = line + " " + sentences[i + 1]
                 if 20 <= len(pair) <= 300:
                     candidates.append(pair)
@@ -821,7 +821,7 @@ def literal_source_passages(bundle):
                     if len(" ".join(chunk)) >= 20:
                         candidates.append(" ".join(chunk))
         candidates=list(dict.fromkeys(candidates))
-        if timing_question:
+        if timing_question and include_pairs:
             # Put timing observations early even in verbose abstracts.
             # Keep their literal neighboring context and retain other facts.
             candidates.sort(key=lambda quote: not mentions_daily_timing(quote))
@@ -1518,6 +1518,12 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                 if not str(exc).startswith("science_sources_unavailable:"):
                     raise
                 exclude_urls=tuple(dict.fromkeys((*exclude_urls,*(s["url"] for s in official))))
+    if not screen and curated and str(language).startswith("de") and english==topic and not queries:
+        # Official lookup failed: only now spend a translation call for the
+        # general English retrieval fallback.
+        plan=plan_research_search(llm,topic,language)
+        english,queries=plan
+        target=english or topic
     live_kwargs={"live_only":True} if curated else {}
     bundle=None
     try:

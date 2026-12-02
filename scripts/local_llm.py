@@ -132,7 +132,7 @@ class LocalQwen:
                     cpus=min(cpus,max(1,int(quota)//int(period)))
             except (OSError,ValueError):
                 pass
-            reserve=2 if os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1" else 0
+            reserve=1 if os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1" else 0
             threads=max(1,min(4,cpus-reserve))
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",

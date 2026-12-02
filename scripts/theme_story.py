@@ -89,6 +89,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_revision = None
     best_rank = None
     best_candidate = None
+    best_targets = None
     duration_candidate = None
     pre_editorial_candidate = None
     refreshed = False
@@ -105,11 +106,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:') and not (duration_candidate is not None and draft_writer is not None):
                     from editorial_quality import revise_scenes
                     try:
-                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision)
+                        kwargs={"target_scenes":best_targets} if audience_first and repair_candidate is best_candidate and best_targets else {}
+                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                         candidate = None
                 if candidate is None:
                     writer_feedback=feedback
+                    if audience_first and repair_candidate is not None and not feedback.startswith("NEW REFERENCES:"):
+                        writer_feedback += "\nPrevious narration: " + " ".join(str(s.narration) for s in repair_candidate[0].scenes)
                     if word_budget is not None:
                         writer_feedback=(f"TARGET TOTAL WORDS: {word_budget} words across all narration blocks (approximate, actual audio decides). "
                             "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+feedback)
@@ -255,6 +259,11 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
+            if audience_first and "All configured text models unavailable" in str(exc) and any(
+                    "All configured text models unavailable" in str(a.get("reason","")) for a in quality_attempts[:-1]):
+                # The router already tried all healthy alternatives and one
+                # bounded CPU recovery. Do not spend two more empty attempts.
+                raise
             if str(exc).startswith("unverified_quantitative_claim:") and screenplay is not None:
                 pre_editorial_candidate=(screenplay,pick,writer)
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
@@ -263,8 +272,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 # Keep the best science-screened draft, not just the most recent one.
                 # A regression must never erase a stronger earlier candidate.
                 values = list(quality["scores"].values())
-                rank = (sum(quality.get(k) is True for k in ("exact_question_answered", "has_concrete_supported_surprise", "no_unsupported_or_misleading_claims")),
-                        min(values, default=0), sum(values))
+                rank = ((int(quality.get("exact_question_answered") is True),
+                         int(quality.get("no_unsupported_or_misleading_claims") is True),
+                         int(quality.get("has_concrete_supported_surprise") is True),
+                         min(values,default=0),sum(values)) if audience_first else
+                        (sum(quality.get(k) is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")),
+                         min(values,default=0),sum(values)))
                 if best_rank is None or rank > best_rank:
                     best_rank = rank
                     best_candidate = (screenplay, pick, writer)
@@ -272,12 +285,25 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # the reviewer's suggested script. Real drafts regressed
                     # when the editor invented a numerical hook. For style
                     # alone, reuse scores and the actual retrieved evidence.
+                    best_targets=None
                     correction=str(exc)[:550]
-                    if audience_first and all(quality.get(k) is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")):
-                        correction=weak+". Improve only those dimensions, using a directly observed source detail relevant to the question; do not introduce a new measurement or causal claim."
-                    best_revision = ("EDITORIAL REVISION: Previous narration (preserve its supported meaning): " + previous[:1000] +
-                                     "\nWeak dimensions: " + correction +
-                                     "\nPreserve the strongest supported facts and their original scope. Use an unexpected concrete opening, a clear explanation and a specific payoff.")
+                    if audience_first:
+                        if quality.get("exact_question_answered") is True and quality.get("no_unsupported_or_misleading_claims") is True:
+                            # A missing surprise is an editorial issue, not
+                            # permission to copy a reviewer-written new story.
+                            correction=(weak or "Concrete surprise missing")+". Improve only the weak parts using the actual sources; no new unsupported measurements or causal claims."
+                            if quality.get("has_concrete_supported_surprise") is False:
+                                correction+=" Bring the strongest observed detail into the opening."
+                        elif quality.get("exact_question_answered") is True and min(values,default=0)>=minimum:
+                            rejected=quality.get("independent_claim_review",{}).get("scene_checks",[]) or quality.get("material_scene_checks",[])
+                            best_targets=sorted({row["scene"] for row in rejected if row.get("material_claims_supported") is False
+                                                 and type(row.get("scene")) is int and 1<=row["scene"]<=len(screenplay.scenes)}) or None
+                            if best_targets:
+                                correction="Correct only the unsupported wording: "+str(quality.get("revision",""))[:500]
+                        best_revision="EDITORIAL REVISION: "+correction+" Preserve supported facts, wording and natural speech."
+                    else:
+                        best_revision=("EDITORIAL REVISION: Previous narration (preserve its supported meaning): "+previous[:1000]+
+                                       "\nWeak dimensions: "+correction+"\nPreserve the strongest supported facts and their original scope.")
                 feedback = best_revision
             else:
                 previous = " ".join(str(s.narration) for s in screenplay.scenes) if screenplay is not None else ""
@@ -347,7 +373,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if fresh:
                         from science_sources import Evidence
                         evidence = Evidence(str(topic), tuple(fresh + list(evidence.sources)), evidence.method)
-                        best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = None
+                        best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = best_targets = None
                         from science_sources import _report
                         _report(Path(report),evidence,"answer_sources_selected_pending_narration")
                         feedback = ("NEW REFERENCES: Answer the exact question using the retrieved explanation. "

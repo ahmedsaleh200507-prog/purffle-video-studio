@@ -362,7 +362,7 @@ class QualityValidator:
         self.min_fps = min_fps
         self.max_duration = max_duration
 
-    def validate(self, path: Path, need=0, *, allow_calm_crop=False) -> dict:
+    def validate(self, path: Path, need=0, *, allow_calm_crop=False, allow_shorter=False) -> dict:
         from PIL import ImageChops, ImageFilter, ImageStat
         data = json.loads(_run(["ffprobe", "-v", "error", *_INPUT_GUARDS, "-show_streams", "-show_format", "-of", "json", str(path)]))
         streams = [s for s in data.get("streams", []) if s.get("codec_type") == "video"
@@ -393,7 +393,11 @@ class QualityValidator:
             raise ValidationError(f"Source is {width}x{height}; requires short side >= {self.min_short_side}")
         if fps < self.min_fps or fps > 240:
             raise ValidationError(f"Unusable source frame rate: {fps}")
-        if duration < max(float(need), 0.6) or duration > self.max_duration:
+        if allow_shorter and duration>=3.25 and need:
+            need=min(float(need),duration-.25)
+        if duration > self.max_duration:
+            raise ValidationError(f"Source duration {duration:.3f}s exceeds maximum supported duration {self.max_duration}s")
+        if duration < max(float(need), 0.6):
             raise ValidationError(f"Source duration {duration:.3f}s cannot cover {need}s without looping")
         # Sample across the portion that will actually be used, including adjacent
         # frames to distinguish motion from simple scene changes in a slideshow.
@@ -819,7 +823,7 @@ class SceneMatcher:
 
 
 def download_hd_variant(item, downloader, validator, *, need=0, check=None,
-                        segment_seconds=0, segment_check=None):
+                        segment_seconds=0, segment_check=None, allow_shorter=False):
     """Normal licensed download, official HD variants, and bounded partial
     extraction when the remote server supports verified byte ranges."""
     extra = getattr(item, "extra", {}) or {}
@@ -838,7 +842,10 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
     prefer_range = (segment_seconds >= 1 and known_duration > max(120, 4*segment_seconds)
                     and getattr(item, "source", "") != "coverr-video")
     def accept(path, evidence):
-        quality = validator.validate(path, need=need) if need else validator.validate(path)
+        if allow_shorter and need and evidence["mode"]=="full_download":
+            quality=validator.validate(path,need=need,allow_shorter=True)
+        else:
+            quality = validator.validate(path, need=need) if need else validator.validate(path)
         if evidence["mode"] == "http_range":
             requested = evidence["requested_seconds"]
             if float(quality["duration"]) < max(float(need or 0),requested-.6):

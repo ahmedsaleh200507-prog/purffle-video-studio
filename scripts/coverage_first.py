@@ -56,7 +56,12 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     if evidence is None:
         # English needs no translation; retrieve directly with existing
         # search vocabulary. Spend a planning call only if retrieval fails.
-        plan=(topic,()) if str(settings.language).startswith("en") else plan_research_search(studio.llm,topic,settings.language)
+        from science_sources import _official_kind
+        from topic_footage import deterministic_stock_shots
+        if str(settings.language).startswith("en") or (_official_kind(topic) and deterministic_stock_shots(topic)):
+            plan=(topic,())
+        else:
+            plan=plan_research_search(studio.llm,topic,settings.language)
     resume_total=None
     if approved:
         from production_checkpoint import load_voice

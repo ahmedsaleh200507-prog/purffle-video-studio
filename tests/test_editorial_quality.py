@@ -329,7 +329,7 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     evidence=Evidence("Why do flamingos stand on one leg?",({"id":"s","excerpt":quote},),"model_screened_reference")
     draft=story(line,"That is the surprising part.")
     result=good()
-    result["anchors"]=[{"scene":1,"claim":"use passive support to stand on one leg","source_id":"s","quote":quote,"role":"mechanism"}]
+    result["anchors"]=[{"scene":1,"claim":"use passive support to stand on one leg","passage_id":"p1","role":"mechanism"}]
     result["scene_checks"]=[{"scene":1,"material_claims_supported":True,"reason":"Supported posture mechanism"},
                             {"scene":2,"material_claims_supported":True,"reason":"Rhetorical closing"}]
     llm=Mock()
@@ -339,6 +339,8 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     assert review["combined_claim_review"]["mode"]=="combined_editorial_and_material_fact_review"
     llm.complete_json.assert_called_once()
     assert "scene_checks" in llm.complete_json.call_args.args[2]["required"]
+    assert review["claim_anchors"][0]["quote"]==quote
+    assert llm.complete_json.call_args.args[2]["properties"]["anchors"]["items"]["properties"]["passage_id"]["enum"]==["p1"]
     result["scene_checks"][1]["material_claims_supported"]=False
     review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
     assert review["state"]=="revision_required"
@@ -353,3 +355,16 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     assert review["state"]=="revision_required"
     assert review["no_unsupported_or_misleading_claims"] is False
     assert "combined_claim_review" not in review
+
+
+def test_factual_repair_keeps_other_narration_exactly_unchanged():
+    from editorial_quality import revise_scenes
+    original=story("A strong original opening.", "It is all about coordination.")
+    llm=Mock()
+    llm.complete_json.return_value={"edits":[{"scene":2,"narration":"Much of it is about coordination."}]}
+    revised,_,_=revise_scenes(llm,"test","en",Evidence("test",(),"model_screened_reference"),(original,None,None),"Fix exclusive claim only.",target_scenes=[2])
+    assert revised.scenes[0].narration==original.scenes[0].narration
+    assert revised.scenes[1].narration=="Much of it is about coordination."
+    llm.complete_json.return_value={"edits":[{"scene":1,"narration":"An unwanted rewrite."}]}
+    with pytest.raises(ValueError):
+        revise_scenes(llm,"test","en",Evidence("test",(),"model_screened_reference"),(original,None,None),"Fix exclusive claim only.",target_scenes=[2])
