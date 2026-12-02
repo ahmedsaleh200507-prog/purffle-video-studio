@@ -142,7 +142,7 @@ def test_story_callback_runs_before_picture_completion(monkeypatch):
         assert story_started.wait(3)
         return SimpleNamespace(items=[1,2],capacities=[12.,12.])
     monkeypatch.setattr(theme_montage,"prepare_theme_pool",pictures)
-    def story(evidence,plan,get_palette):
+    def story(evidence,plan,get_palette,checkpoint_context):
         assert entered.wait(3)
         assert evidence=="evidence" and plan=="plan"
         story_started.set()

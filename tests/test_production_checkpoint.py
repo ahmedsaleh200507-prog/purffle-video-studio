@@ -133,7 +133,7 @@ def test_resume_original_wav_without_synthesizing_or_reencoding(tmp_path,monkeyp
     result,prepared=measure_candidate(studio,settings,screenplay,tmp_path/"trial",5.,stage_cache=second)
     assert result["state"]=="fits" and prepared.speech.words==speech.words
     studio._speak.assert_not_called()
-    with patch("output_qa.export_narration_mp3",side_effect=AssertionError("MP3 must not be encoded again")):
+    with patch("subprocess.run",side_effect=AssertionError("Original WAV must not be transcoded")):
         preserve_approved_voice(prepared.speech,screenplay,settings,tmp_path/"artifacts2",stage_cache=second)
     assert (tmp_path/"artifacts2"/"approved-narration"/"narration.wav").read_bytes()==original
     assert not (tmp_path/"artifacts2"/"approved-narration"/"narration.mp3").exists()

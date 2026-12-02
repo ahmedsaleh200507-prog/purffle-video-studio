@@ -63,6 +63,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         else:
             plan=plan_research_search(studio.llm,topic,settings.language)
     resume_total=None
+    saved_voice=None
     if approved:
         from production_checkpoint import load_voice
         saved_voice=load_voice(stage_cache,approved[0],settings)
@@ -129,7 +130,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 _report(Path(os.environ["SCIENCE_REPORT"]),evidence,"retrieved_sources_pending_narration_review")
             print("[STAGE TIMING] research_and_source_review_seconds=",round(time.monotonic()-research_started,2),flush=True)
             if story_callback is not None:
-                return story_callback(evidence,actual_plan,get_palette)
+                return story_callback(evidence,actual_plan,get_palette,(stage_cache,approved,saved_voice))
             return evidence,actual_plan,get_palette()
         finally:
             stop.set()
@@ -142,13 +143,13 @@ class PreparedVoice:
     total: float
     directory: Path
 
-def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None,stage_cache=None):
+def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None,stage_cache=None,cached_speech=None):
     from purffle_shorts.pipeline import END_PAD
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
     started=time.monotonic()
     from production_checkpoint import load_voice,save_voice
-    speech=load_voice(stage_cache,screenplay,settings)
+    speech=cached_speech if cached_speech is not None else load_voice(stage_cache,screenplay,settings)
     if speech is None:
         speech=studio._speak(screenplay,directory,settings)
         save_voice(stage_cache,speech,screenplay,settings)
@@ -209,12 +210,20 @@ def preserve_approved_voice(speech,screenplay,settings,report_dir,*,stage_cache=
     return proof
 
 
-def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir):
+def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir,*,checkpoint_context=None):
     from theme_story import draft_theme_story
     from simple_story import draft_story
     from visual_language_review import release_engines
     from production_checkpoint import production_store,load_approved_story
-    stage_cache=production_store(topic,settings)
+    # The parallel preflight already validated the exact story and WAV.
+    # Reuse those objects rather than repeating normalization, hash and timing checks.
+    if checkpoint_context is None:
+        stage_cache=production_store(topic,settings)
+        resumed=load_approved_story(stage_cache,topic,settings)
+        saved_voice=None
+    else:
+        stage_cache,resumed,saved_voice=checkpoint_context
+    saved_narration=str(resumed[0].narration) if resumed else None
     # Initial draft is independent of the picture budget. Only the actual
     # approved Piper audio may trigger extension and then a targeted edit.
     resolve_palette=palette if callable(palette) else lambda total=None,palette=palette:palette
@@ -267,7 +276,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         # visual future. A picture exception cannot erase the approved audio.
         wait_before = picture_wait_seconds
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
-            extend=resolve_and_extend,on_speech=checkpoint,stage_cache=stage_cache)
+            extend=resolve_and_extend,on_speech=checkpoint,stage_cache=stage_cache,
+            cached_speech=saved_voice if str(screenplay.narration)==saved_narration else None)
         # The callback also waits for the initial parallel picture search.
         # Report that wait separately from genuine extension time.
         result["picture_extension_seconds"] = round(max(0., result["picture_extension_seconds"]
@@ -281,7 +291,6 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result
     try:
-        resumed=load_approved_story(stage_cache,topic,settings)
         if resumed:
             screenplay,pick,writer,evidence,data=resumed
             from short_recovery import save_reviewed_script

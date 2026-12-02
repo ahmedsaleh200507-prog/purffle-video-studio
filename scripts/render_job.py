@@ -181,8 +181,8 @@ def main(*, script_only=False):
                 return 0
             stage='coverage_first_story'
             palette,screenplay,pick,writer,evidence,prepared_voice=prepare_inputs(
-                studio,s,topic,story_callback=lambda evidence,plan,get_palette:draft_for_coverage(
-                    studio,s,topic,evidence,plan,get_palette,target.parent))
+                studio,s,topic,story_callback=lambda evidence,plan,get_palette,checkpoint_context:draft_for_coverage(
+                    studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context))
         except RuntimeError as source_error:
             if isinstance(source_error,CoverageInputError):
                 stage='verified_picture_preflight'

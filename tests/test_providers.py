@@ -443,3 +443,9 @@ def test_usgs_distinguishes_event_families_even_with_shared_words():
     landslides = registry().search("usgs-video", "landslide")
     assert len(landslides) == 2
     assert all("landslide" in item.text.casefold() for item in landslides)
+
+
+def test_nasa_rejects_conference_without_requesting_asset_manifest():
+    reg=registry({"collection":{"items":[{"data":[{"nasa_id":"webb-conference",
+        "media_type":"video","title":"News Conference on the Engineering of the James Webb Space Telescope"}]}]}})
+    assert reg.search("nasa-video","James Webb Space Telescope")==[]
