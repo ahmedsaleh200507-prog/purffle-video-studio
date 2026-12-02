@@ -508,6 +508,9 @@ class StrictVisuals:
             try:
                 remaining_media_time(1)
             except ValidationError:
+                # The caller records and cleans up the failed finalist using
+                # this verdict. A timeout is not a semantic rejection.
+                match["shortlist_review"]={"state":"rejected","reason":"visual_stage_budget_exhausted"}
                 scene["rejections"].append({"source":item.source,"id":item.id,
                     "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
                 return False

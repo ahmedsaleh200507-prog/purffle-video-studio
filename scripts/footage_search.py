@@ -226,10 +226,18 @@ class TopicCandidateCatalog:
         # query, cached candidates can still compete without extra requests.
         primary_fresh=any((src,query.casefold()) not in self.searched
             and src not in getattr(self.registry,"_circuit",()) for query in queries for src in sources)
-        cached_ready=sum(1 for (obj,src,key),item in self.entries.items()
+        # A cache count alone is not a usable picture pool. Unknown-length
+        # records must not crowd out a fresh subject alias. Reuse a substantial
+        # eligible, known-duration pool immediately only when this query set
+        # has no previously exhausted alias. Otherwise discover the fresh alias
+        # first and merge it with the cache before the existing ranker.
+        prior_alias=any((src,query.casefold()) in self.searched
+                        for query in queries for src in sources)
+        cached_ready=len({key for (obj,src,key),item in self.entries.items()
                          if subject_terms(obj)==subject_words and src in sources
-                         and key not in self.excluded and eligible(item))
-        if not primary_fresh or cached_ready>=4:
+                         and key not in self.excluded and eligible(item)
+                         and float(getattr(item,"duration",0) or 0)>=3.25})
+        if not primary_fresh or (not prior_alias and cached_ready>=4):
             yield from emit(sources,max_rounds=1)
         for query in queries:
             if time.monotonic()>=deadline:

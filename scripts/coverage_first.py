@@ -296,7 +296,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         if result["state"]!="fits" and result["duration"]<60:
             # First exhaust verified pictures. Only a substantial existing
             # pool can justify one shorter, independently reviewed answer.
-            if not shortening_requested and coverage>=16. and result["next_word_budget"]>=24:
+            if not shortening_requested and coverage>=MIN_COVERAGE and result["next_word_budget"]>=20:
                 shortening_requested=True
                 print("[COVERAGE RECOVERY] One targeted shorter answer; original WAV retained until fit",flush=True)
             else:

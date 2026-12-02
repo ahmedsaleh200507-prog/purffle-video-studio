@@ -116,3 +116,18 @@ def test_archive_description_mentions_are_not_title_corroboration():
     assert evidence["score"]==1.
     assert evidence["source_title_subject_match"] is False
     assert metadata_evidence(plan,"Landslide from heavy rain",source_title="Landslide footage")["source_title_subject_match"] is True
+
+
+
+def test_fresh_alias_not_starved_by_known_duration_cache():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"Why do ships float?")
+    for i in range(8):
+        key=f"old:{i}"
+        c.entries[("ship","pixabay",key)]=SimpleNamespace(key=key,width=1080,height=1920,rank=i,text="ship",duration=8)
+    c.searched.add(("pixabay","ship"))
+    new=SimpleNamespace(key="new",width=1080,height=1920,rank=100,text="ship",duration=8)
+    with patch("footage_search.discover",return_value=iter([("pixabay",[new])])) as search:
+        first=next(c.batches("ship",["ship","ship at sea"],["pixabay"],time.monotonic()+10))
+        assert search.call_args.args[2]==["ship at sea"]
+        assert first[1][0].key=="new"
+        assert len(first[1])==9
