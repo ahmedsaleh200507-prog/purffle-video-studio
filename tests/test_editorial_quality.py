@@ -274,17 +274,17 @@ def test_missing_editor_quote_repaired_by_fact_review_without_rewriting(monkeypa
     evidence=Evidence("How do birds fly?",({"id":"s","excerpt":quote},),"model_screened_reference")
     draft=story(line)
     edit=good()
-    edit["anchors"]=[{"scene":1,"claim":line,"source_id":"s","quote":"incorrectly paraphrased quotation","role":"mechanism"}]
+    edit["anchors"]=[{"scene":1,"passage_id":"p999","role":"mechanism"}]
     llm=Mock()
     llm.complete_json.return_value=edit
     review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
     assert review["state"]=="passed" and review["anchor_state"]=="needs_fact_review_repair"
     audit={"exact_answer_supported":True,"all_material_claims_supported":True,"reason":"Supported",
         "scene_checks":[{"scene":1,"material_claims_supported":True,"reason":"The excerpt identifies the mechanism."}],
-        "anchors":[{"scene":1,"claim":line,"source_id":"s","quote":quote,"role":"mechanism"}]}
+        "anchors":[{"scene":1,"passage_id":"p1","role":"mechanism"}]}
     llm.complete_json.return_value=audit
     assert audit_claim_support(llm,evidence.topic,draft,evidence,[])["state"]=="passed"
-    audit["anchors"][0]["quote"]="invented source claim"
+    audit["anchors"][0]["passage_id"]="p999"
     assert audit_claim_support(llm,evidence.topic,draft,evidence,[])["state"]=="unavailable"
     audit["all_material_claims_supported"]=False
     assert audit_claim_support(llm,evidence.topic,draft,evidence,[])["state"]=="rejected"

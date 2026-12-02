@@ -76,7 +76,8 @@ def _grounded_candidates(topic, llm=None):
         or is_steel_ship_floating_topic(topic)
         or is_glowing_ocean_topic(topic)
         or is_black_sand_topic(topic)
-        or bool(words(topic) & {"shark", "whale", "volcano", "meteor", "iceberg"})
+        or bool(words(topic) & {"shark", "whale", "volcano", "meteor", "iceberg","landslide","erdrutsch","erdrutsche","weltraumteleskop"})
+        or {"space","telescope"}<=words(topic)
         else curated + seeds
     )
     curated = [plan for plan in prioritized

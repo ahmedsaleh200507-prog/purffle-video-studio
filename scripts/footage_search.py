@@ -106,7 +106,7 @@ def topic_source_order(topic, sources):
         preferred=("wikimedia-video","archive-video","nps-video","usgs-video","pixabay","nasa-video")
     elif terms & {"moon","planet","space","rocket","mars","venus","mercury","jupiter","saturn","uranus","neptune","sun","astronaut","eclipse","galaxy","telescope"}:
         preferred=("nasa-video","wikimedia-video","pixabay","coverr-video")
-    elif terms & {"volcano","lava","earthquake","geyser","glacier","geology","hurricane"}:
+    elif terms & {"volcano","lava","earthquake","geyser","glacier","geology","hurricane","landslide"}:
         preferred=("usgs-video","nps-video","wikimedia-video","pixabay","coverr-video")
     elif terms & {"forest","leaf","leaves","foliage","autumn","river","mountain","waterfall","flower"} or "herbst" in text:
         preferred=("pixabay","freenaturestock-video","wikimedia-video","nps-video","coverr-video")

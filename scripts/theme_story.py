@@ -110,7 +110,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         targets=(pre_editorial_target if repair_candidate is pre_editorial_candidate else best_targets if repair_candidate is best_candidate else None)
                         kwargs={"target_scenes":targets} if audience_first and targets else {}
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
-                    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+                    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+                        if audience_first and "All configured text models unavailable" in str(exc):
+                            raise
                         candidate = None
                 if candidate is None:
                     writer_feedback=feedback

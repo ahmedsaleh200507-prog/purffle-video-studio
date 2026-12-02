@@ -556,6 +556,18 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
 
 def plan_research_search(llm, topic, language):
     """Translate the question and suggest lookup terms, never facts or URLs."""
+    if str(language).startswith("de"):
+        from topic_footage import GERMAN_FILMABLE
+        match=re.fullmatch(r"\s*wie\s+(entstehen|entsteht|funktioniert|funktionieren)\s+(?:(?:ein|eine|der|die|das)\s+)?([a-zäöüß]+)\s*[?!.]?\s*",str(topic),re.I)
+        if match:
+            operation,noun=match.groups()
+            subject=GERMAN_FILMABLE.get(noun.casefold())
+            if noun.casefold()=="weltraumteleskop":
+                subject="space telescope"
+            if subject:
+                verb="form" if operation.casefold().startswith("entsteh") else "work"
+                phrase=subject+(" formation" if verb=="form" else " operation")
+                return "How does a "+subject+" "+verb+"?",(phrase,subject)
     schema = {"type":"object","properties":{
         "english_question":{"type":"string"},
         "queries":{"type":"array","items":{"type":"string"}}},
@@ -1546,7 +1558,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
     live_kwargs={"live_only":True} if curated else {}
     bundle=None
     try:
-        bundle=discover_evidence(target,"en",exclude_urls=exclude_urls,extra_queries=queries,**live_kwargs)
+        lookup_language="de" if not screen and str(language).startswith("de") and target==topic and not queries else "en"
+        bundle=discover_evidence(target,lookup_language,exclude_urls=exclude_urls,extra_queries=queries,**live_kwargs)
         if not screen:
             # Retrieval already checks real source relevance. The writer and
             # combined editor will establish material claim support. Keep the

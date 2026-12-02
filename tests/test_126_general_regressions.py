@@ -456,3 +456,14 @@ def test_aurora_fallback_uses_physical_subject_instead_of_generic_northern_light
     assert retrieve.call_args.args[0]=="How do auroras form?"
     assert retrieve.call_args.kwargs["extra_queries"][0]=="aurora borealis"
     planner.assert_not_called()
+
+
+def test_known_german_physical_questions_reuse_existing_subject_vocabulary():
+    from science_sources import plan_research_search
+    from topic_footage import deterministic_stock_shots
+    llm=Mock()
+    for topic,subject in (("Wie entstehen Geysire?","geyser"),("Wie entstehen Erdrutsche?","landslide"),("Wie funktioniert ein Weltraumteleskop?","space telescope")):
+        question,queries=plan_research_search(llm,topic,"de")
+        assert subject in question and subject in queries
+        assert deterministic_stock_shots(topic)
+    llm.complete_json.assert_not_called()

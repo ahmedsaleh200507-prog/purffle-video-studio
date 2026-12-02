@@ -67,7 +67,7 @@ ANIMAL_SUBJECTS = frozenset("jellyfish penguin shark whale dolphin octopus turtl
 FILMABLE_SUBJECTS = frozenset("""
     cat dog bee ant butterfly bird crow raven horse elephant lion tiger penguin turtle shrimp flamingo gecko giraffe zebra dolphin hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino hippo kangaroo koala sloth squirrel raccoon monkey gorilla leopard cheetah jaguar hyena bison buffalo sheep deer duck swan parrot pelican beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster snail squid cuttlefish seahorse eel
     shark whale octopus frog fish jellyfish coral snail flower sunflower mushroom
-    tornado tsunami earthquake geyser rainbow sunset sunrise iceberg meteor
+    tornado tsunami earthquake geyser landslide rainbow sunset sunrise iceberg meteor
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
     bicycle motorcycle car factory robot computer laptop smartphone
     telescope microscope bridge building dam castle pyramid monument
@@ -82,6 +82,8 @@ GERMAN_FILMABLE = {
     "bus": "bus", "busse": "bus",
     "polarlichter": "aurora", "polarlicht": "aurora", "nordlichter": "aurora", "nordlicht": "aurora",
     "geysire": "geyser", "geysir": "geyser", "geyser": "geyser",
+    "erdrutsch": "landslide", "erdrutsche": "landslide",
+    "weltraumteleskop": "telescope", "weltraumteleskope": "telescope",
     "oktopus": "octopus", "oktopusse": "octopus", "krake": "octopus", "kraken": "octopus",
     "schiff": "ship", "schiffe": "ship",
     "badezimmerspiegel": "mirror", "spiegel": "mirror",
@@ -548,6 +550,11 @@ def deterministic_stock_shots(topic: str):
         choices = [('mantis shrimp',q) for q in ('mantis shrimp underwater','peacock mantis shrimp','mantis shrimp close up','stomatopod underwater')]
     elif t & {'ant'} and any(x in topic.casefold() for x in ('fungus','fungal','zombie','ophiocordyceps')):
         choices = [('ant',q) for q in ('carpenter ant macro','ant crawling leaf','ant close up','ants climbing plant')]
+    elif ("space" in t and "telescope" in t) or t & {"weltraumteleskop","weltraumteleskope"}:
+        choices = [("space telescope",q) for q in ("space telescope","Hubble Space Telescope real footage",
+                   "James Webb Space Telescope assembly","space telescope mirror","space telescope hardware")]
+    elif t & {"landslide","erdrutsch","erdrutsche"}:
+        choices = [("landslide",q) for q in ("landslide","landslide slope","landslide aftermath","rockslide landslide")]
     elif t & {"geyser", "geysir", "geysire"}:
         choices = [("geyser", q) for q in ("geyser erupting", "geyser steam water",
                    "geothermal geyser", "geyser eruption close up")]
