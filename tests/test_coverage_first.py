@@ -224,3 +224,13 @@ def test_combined_editor_owns_style_not_arbitrary_block_word_counts():
     assert result["scene_count"]==2
     with pytest.raises(RuntimeError,match="retention_storyboard_invalid"):
         audit_storyboard("What is a black hole?",script)
+
+
+def test_measured_frame_reserve_uses_only_the_verified_source_interval():
+    from theme_montage import verified_capacity,usable_picture_pool
+    capacity=verified_capacity(59.192467,20.5,29.97)
+    assert 20.418<=capacity<20.5
+    assert usable_picture_pool([capacity],20.418)
+    assert verified_capacity(20.3,20.5,29.97)<20.3
+    assert verified_capacity(59.192467,20.5,24.)<20.418
+    assert verified_capacity(20.5,20.5)==pytest.approx(20.38)

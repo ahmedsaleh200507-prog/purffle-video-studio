@@ -101,6 +101,16 @@ def usable_picture_pool(capacities, minimum=12.):
     return bool(capacities) and all(math.isfinite(c) and c>0 for c in capacities) and sum(capacities)+1e-6>=minimum
 
 
+def verified_capacity(duration, interval, fps=None):
+    """Actual screened interval minus two source/output frames of reserve."""
+    try:
+        rate=float(fps or 0)
+    except (TypeError,ValueError):
+        rate=0.
+    reserve=max(.07,2./rate) if math.isfinite(rate) and rate>0 else .12
+    return min(float(duration),float(interval))-reserve
+
+
 def candidate_interval(requested, reported_duration):
     """Short known clips can compete immediately; the real probe still decides."""
     try:
@@ -294,6 +304,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             except StopIteration:
                 break
             query = plan["visual_search_query"]
+            if coverage_first and not measured and variety_until is None and need>4.5:
+                actual=measured_target()
+                if actual is not None and 0<actual<60 and sum(capacities)<actual:
+                    # Request a useful interval based on the already measured
+                    # voice rather than arbitrarily approving seven seconds.
+                    # Short-file and short-interval fallback still compete.
+                    need=max(need,min(12.,actual-sum(capacities)+.25))
             if variety_until is not None:
                 if query in {p["visual_search_query"] for p in plans}:
                     continue
@@ -324,10 +341,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
             if len(selected) != 1:
                 raise RuntimeError("theme_montage_inconsistent_selection")
-            cap = min(float(item.duration), float(selected[0].get("required_seconds",need))) - .12
+            row = selected[0]
+            cap = verified_capacity(item.duration,row.get("required_seconds",need),
+                                    row.get("quality",{}).get("fps"))
             if not math.isfinite(cap) or cap <= 0:
                 raise RuntimeError("theme_montage_invalid_verified_interval")
-            row = selected[0]
             if idx == 0:
                 row["opening_policy"] = "recognizable_theme_subject"
             row.update(verified_seconds=round(cap,3), visual_mode="theme_montage",

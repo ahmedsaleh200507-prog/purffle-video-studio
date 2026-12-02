@@ -720,7 +720,7 @@ class StrictVisuals:
                 return 2 if scale <= 1.20 else 3
 
             ranked.sort(key=lambda row: (row[1].extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check",
-                                          -float(row[1].extra.get("relevance_evidence",{}).get("score",0)),
+                                          -float(row[1].extra.get("relevance_evidence",{}).get("score",0)) if catalog is not None else 0.,
                                           catalog.validation_attempts.get(row[1].key,0) if catalog is not None else 0,
                                           crop_rank(row[1]), -row[0], row[1].rank,
                                           -int(row[1].height > row[1].width),

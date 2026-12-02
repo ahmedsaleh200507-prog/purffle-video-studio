@@ -309,10 +309,12 @@ def restored_clips(store,topic,visuals):
             require_geography(scene_requirement(plan,topic),row["metadata_text"])
             cap=float(m["capacity"])
             need=float(row["required_seconds"])
-            if not math.isfinite(cap) or cap<=0 or cap>need-.11:
+            if not math.isfinite(cap) or cap<=0:
                 continue
             quality=visuals.quality.validate(path,need=need)
-            if float(quality["duration"])<need or min(int(quality["width"]),int(quality["height"]))<720:
+            from theme_montage import verified_capacity
+            if (cap>verified_capacity(quality["duration"],need,quality.get("fps"))+1e-6 or
+                    float(quality["duration"])<need or min(int(quality["width"]),int(quality["height"]))<720):
                 continue
             item=visuals.registry.MediaItem(row["source"],str(row["id"]),"video",lic["source_page"],
                 int(quality["width"]),int(quality["height"]),duration=float(quality["duration"]),

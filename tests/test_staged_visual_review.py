@@ -130,3 +130,19 @@ def test_one_zero_frame_model_requires_independent_support_not_automatic_rejecti
     assert stable_visual_evidence(TOPIC,"cat",match,good)["state"]=="passed"
     assert stable_visual_evidence(TOPIC,"cat",match,bad)["state"]=="rejected"
     assert stable_visual_evidence(TOPIC,"cat",match,{})["state"]=="rejected"
+
+
+def test_unlabeled_source_cannot_pass_on_embedding_consensus_alone(monkeypatch):
+    monkeypatch.setenv("PURFFLE_STABLE_QUALITY","1")
+    positive={"state":"observed","agrees":True,"matching_frames":3,"sampled_frames":3}
+    match={"hybrid_subject_guard":{"state":"corroborated"},
+           "crop_subject_proof":{"siglip_shadow_review":positive},
+           "suitability":{"reasons":{"metadata":{"score":0.,"missing_terms":["geyser"]}}}}
+    spec=SimpleNamespace(object="geyser",visual_search_query="geyser erupting")
+    review={"models":{"florence":{"state":"observed","caption":"Steam over the ocean."},
+                      "qwen":{"state":"observed","caption":"Lava enters the sea."}}}
+    with patch("object_framing.review_visibility",return_value={"state":"visible"}),patch("event_theme_review.observe_theme",return_value=positive),patch("visual_language_review.observe",return_value=review) as captions:
+        result=review_shortlisted("How do geysers form?",spec,"clip",6,match,frames=[1,2,3])
+    captions.assert_called_once()
+    assert result["state"]=="rejected"
+    assert result["reason"]=="missing_subject_corroboration_for_unlabeled_source"
