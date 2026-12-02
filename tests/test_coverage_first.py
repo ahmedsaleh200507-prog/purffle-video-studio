@@ -287,3 +287,15 @@ def test_catalog_prefers_cached_eligible_candidates_before_new_api_round(monkeyp
         assert len(items)==4
         discover.assert_not_called()
         batches.close()
+
+
+
+def test_coverage_reliability_budget_allows_real_verification():
+    from coverage_first import VISUAL_BUDGET, RESUME_VISUAL_BUDGET
+    from theme_montage import COVERAGE_SHOT_BUDGET, coverage_extension_budget
+    assert VISUAL_BUDGET >= 3 * COVERAGE_SHOT_BUDGET
+    assert RESUME_VISUAL_BUDGET >= COVERAGE_SHOT_BUDGET
+    assert coverage_extension_budget(20,True) >= COVERAGE_SHOT_BUDGET
+    assert coverage_extension_budget(20) >= COVERAGE_SHOT_BUDGET
+    assert 60 <= coverage_extension_budget(.4) < coverage_extension_budget(20)
+    assert RESUME_VISUAL_BUDGET + coverage_extension_budget(20,True) < 600

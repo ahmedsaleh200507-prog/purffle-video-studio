@@ -14,6 +14,15 @@ import os
 import re
 import time
 
+COVERAGE_SHOT_BUDGET = 150
+
+def coverage_extension_budget(gap, resume_only=False):
+    # Spend more time only while required coverage is missing. A small gap
+    # still needs a genuine verified clip, not just another API response.
+    if 0 < gap <= 1.5:
+        return 90
+    return 180 if resume_only else 210
+
 _OPENING_FALLBACK = ContextVar("thematic_opening_fallback", default=False)
 
 def opening_fallback():
@@ -324,7 +333,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 # subsequent asset. Short real footage adds useful coverage.
                 need = min(7.,max(need,target-sum(capacities)+.25))
             idx = len(items)
-            visuals._shot_deadline = min(deadline, time.monotonic() + (75 if defer_until_voice or coverage_first else 45),
+            visuals._shot_deadline = min(deadline, time.monotonic() + (COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45),
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
                                          variety_until if variety_until is not None else float("inf"))
             start = len(visuals.report["scenes"])
@@ -417,10 +426,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         if coverage_first:
             # One bounded extension of the same pool, using the remaining
             # interval queue and cached candidates, never a new search pipeline.
-            # A tiny measured gap should not trigger another two-minute
-            # search, but skipping recovery forced a needless model rewrite.
-            deadline = now + (25 if 0 < total-sum(capacities) <= 1.5 else
-                              60 if os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1" else 90)
+            # A tiny gap still needs a fully screened real clip. Earlier
+            # 25/60/90-second limits interrupted actual verification.
+            deadline = now + coverage_extension_budget(
+                total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1")
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
             used_queries={query for query,_ in attempted}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]

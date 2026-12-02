@@ -12,7 +12,8 @@ import time
 from batch import write_json
 
 MIN_COVERAGE=12.0
-VISUAL_BUDGET=300
+VISUAL_BUDGET=480
+RESUME_VISUAL_BUDGET=210
 
 class CoverageInputError(RuntimeError):
     pass
@@ -93,7 +94,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     def collect_picture():
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
-                coverage_first=True,budget_seconds=120 if resume_only else VISUAL_BUDGET,candidate_plans=plans,
+                coverage_first=True,budget_seconds=RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
     # Research and narration use the text router on the calling thread.

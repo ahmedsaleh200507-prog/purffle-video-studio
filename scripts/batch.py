@@ -513,7 +513,10 @@ def should_retry_approved_stages(result,target):
     if (not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok" or
             result.get("producer_commit")!=_producer_revision()):
         return False
-    if float(result.get("seconds") or 0)>=900:
+    # The first worker is bounded at 25 minutes and the workflow at 65.
+    # A slow first attempt is not a reason to discard a reviewed story.
+    # Leave room for setup, a single 10-minute rescue and artifact upload.
+    if float(result.get("seconds") or 0)>=1800:
         return False
     # This report is emitted only after the independent scientific and
     # editorial review. The child will additionally verify the exact scoped
@@ -546,7 +549,7 @@ def retry_approved_stages(index,raw,out,result):
     os.environ["PURFFLE_CHECKPOINT_ONLY_RETRY"]="1"
     print(f"[STAGE RECOVERY] video={index} one bounded checkpoint-only retry",flush=True)
     try:
-        retry=run_job(index,raw,out,timeout=300)
+        retry=run_job(index,raw,out,timeout=600)
     finally:
         if old is None:
             os.environ.pop("PURFFLE_CHECKPOINT_ONLY_RETRY",None)

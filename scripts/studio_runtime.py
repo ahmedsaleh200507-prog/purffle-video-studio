@@ -373,7 +373,12 @@ class StrictVisuals:
         # Each scene has a bounded shared budget across all search strategies.
         # Without this, exact scene + five fallbacks can exhaust the entire
         # 25-minute worker timeout before subsequent scenes are attempted.
-        attempt_deadline = min(scene_start + (150 if os.environ.get("PURFFLE_SHORTS_PORTRAIT_FIRST")=="1" else 75),
+        if staged and getattr(self,"_topic_catalog",None) is not None:
+            from theme_montage import COVERAGE_SHOT_BUDGET
+            scene_budget=COVERAGE_SHOT_BUDGET
+        else:
+            scene_budget=150 if os.environ.get("PURFFLE_SHORTS_PORTRAIT_FIRST")=="1" else 75
+        attempt_deadline = min(scene_start + scene_budget,
                                getattr(self, "_shot_deadline", float("inf")))
         max_candidates = max(1, min(12, int(os.getenv("CANDIDATES_PER_SOURCE", "4"))))
         # #93: the precise "lava entering ocean" shot was filled by a

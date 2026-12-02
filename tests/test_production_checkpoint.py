@@ -74,12 +74,14 @@ def test_automatic_recovery_is_bounded_and_only_for_reviewed_matching_story(tmp_
     write(target/"reviewed-script.json",{"reviewed":True,"topic":"question","language":"en"})
     assert should_retry_approved_stages(result,target)
     assert not should_retry_approved_stages({**result,"producer_commit":"old"},target)
-    assert not should_retry_approved_stages({**result,"seconds":901},target)
+    assert should_retry_approved_stages({**result,"seconds":901},target)
+    assert should_retry_approved_stages({**result,"seconds":1501},target)
+    assert not should_retry_approved_stages({**result,"seconds":1800},target)
     assert not should_retry_approved_stages({**result,"stage":"coverage_first_story","error":"science_review_unavailable"},target)
     import os
     def retry(*args,**kwargs):
         assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"
-        assert kwargs["timeout"]==300
+        assert kwargs["timeout"]==600
         return {"status":"ok","seconds":80}
     with patch("batch.run_job",side_effect=retry) as run:
         recovered=retry_approved_stages(1,"en|question",tmp_path,result)
