@@ -38,7 +38,9 @@ jobs:
       - name: Verify fallback routing
         run: python -m unittest discover -s tests -p test_cloud_model_router.py
       - name: Live test existing account access
-        if: github.event_name != 'pull_request'
+        # Production validation already uses the live endpoints. Do not spend
+        # shared free API quota on a parallel smoke test of the same account.
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[validate-production]'))
         run: python scripts/cloud_model_audit.py
       - name: Live distinct model roles on a small bilingual text fixture
         if: github.event_name == 'pull_request'

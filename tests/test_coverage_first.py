@@ -207,3 +207,20 @@ def test_media_deadline_nested_budget_and_expiry(monkeypatch):
         with pytest.raises(media.ValidationError,match="visual_stage_budget_exhausted"):
             media.remaining_media_time(30)
     assert media.remaining_media_time(30)==30
+
+
+def test_independent_montage_preflight_accepts_one_verified_take():
+    from media_first import validate_narration_timing
+    palette=SimpleNamespace(independent_visual_timeline=True,items=[object()],capacities=[28.])
+    validate_narration_timing(palette,SimpleNamespace(scenes=[object(),object()]),"en")
+    with pytest.raises(RuntimeError,match="theme_montage_invalid_palette"):
+        validate_narration_timing(SimpleNamespace(independent_visual_timeline=True,items=[],capacities=[]),None)
+
+
+def test_combined_editor_owns_style_not_arbitrary_block_word_counts():
+    from retention_storyboard import audit_storyboard
+    script=SimpleNamespace(scenes=[SimpleNamespace(narration="Light cannot escape."),SimpleNamespace(narration="Not even a single photon.")])
+    result=audit_storyboard("What is a black hole?",script,editorial_reviewed_path=True)
+    assert result["scene_count"]==2
+    with pytest.raises(RuntimeError,match="retention_storyboard_invalid"):
+        audit_storyboard("What is a black hole?",script)

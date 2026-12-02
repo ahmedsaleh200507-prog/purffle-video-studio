@@ -561,7 +561,7 @@ def main(*, script_only=False):
             studio.clock.scale = max(.25, planned_seconds / 40)
             storyboard_audit = audit_storyboard(
                 os.environ['VIDEO_TOPIC'], screenplay, s.language,
-                planned_seconds=planned_seconds)
+                planned_seconds=planned_seconds, editorial_reviewed_path=coverage_first or theme_enabled())
             save_storyboard_report(
                 os.environ.get('RETENTION_REPORT',
                                str(target.with_name('retention-report.json'))),

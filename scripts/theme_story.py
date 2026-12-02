@@ -121,7 +121,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 validate_unsourced_quantities(screenplay,topic,evidence=evidence)
             else:
                 validate_unsourced_quantities(screenplay,topic)
-            audit_storyboard(topic, screenplay, settings.language)
+            # The existing audience-first editor judges hook, rhythm and payoff.
+            # Do not impose a second word-count or phrase-list style verdict.
+            audit_storyboard(topic, screenplay, settings.language, editorial_reviewed_path=audience_first)
             if word_budget is not None:
                 count=len(re.findall(r"\b[\w'-]+\b"," ".join(str(s.narration) for s in screenplay.scenes)))
                 if duration_check is None and count>word_budget:

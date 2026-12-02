@@ -211,7 +211,7 @@ def storyboard_writer_brief(scene_count: int, planned_seconds: int | None = None
     )
 
 
-def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, planned_seconds=None) -> dict:
+def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, planned_seconds=None, editorial_reviewed_path=False) -> dict:
     """Reject obviously weak templated intros and spam *before* narrator TTS.
 
     This simple deterministic editorial check complements, but never replaces,
@@ -223,24 +223,25 @@ def audit_storyboard(topic: str, screenplay, language="en", *, scenes=None, plan
         str(scene["narration"] if isinstance(scene, dict) else getattr(scene, "narration", "")).strip()
         for scene in source
     ]
-    if not 2 <= len(texts) <= 6 or any(len(_words(t)) < 5 for t in texts):
+    if not 2 <= len(texts) <= 6 or any(not _words(t) for t in texts) or (
+            not editorial_reviewed_path and any(len(_words(t)) < 5 for t in texts)):
         raise RuntimeError("retention_storyboard_invalid: scenes missing or too short")
     opening = texts[0].casefold()
     first_phrase = " ".join(_words(opening)[:8])
     intros = _DE_INTROS if str(language).startswith("de") else _EN_INTROS
-    if any(opening.startswith(intro) for intro in intros):
+    if not editorial_reviewed_path and any(opening.startswith(intro) for intro in intros):
         raise RuntimeError("retention_storyboard_invalid: generic intro before useful hook")
     if any(term in " ".join(texts).casefold() for term in _BAD_ENDINGS):
         raise RuntimeError("retention_storyboard_invalid: generic engagement CTA")
     # The opening must not simply read the video's existing question aloud.
     topic_tokens, hook_tokens = _words(topic), _words(texts[0])
-    if (topic_tokens and len(hook_tokens) > 5
+    if (not editorial_reviewed_path and topic_tokens and len(hook_tokens) > 5
             and topic_tokens == hook_tokens[:len(topic_tokens)]):
         raise RuntimeError("retention_storyboard_invalid: full title repeated as intro")
     for one, two in zip(texts, texts[1:]):
         if SequenceMatcher(None, _words(one), _words(two)).ratio() >= .88:
             raise RuntimeError("retention_storyboard_invalid: repeated scene narration")
-    if len(_words(texts[-1])) < 7:
+    if not editorial_reviewed_path and len(_words(texts[-1])) < 7:
         raise RuntimeError("retention_storyboard_invalid: no substantive final answer")
     return {
         "state": "editorial_screen_passed",

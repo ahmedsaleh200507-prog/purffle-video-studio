@@ -188,7 +188,7 @@ def load_approved_story(store,topic,settings):
                 not all(c["material_claims_supported"] is True for c in checks)):
             return None
         validate_unsourced_quantities(screenplay,topic,evidence=evidence)
-        audit_storyboard(topic,screenplay,settings.language)
+        audit_storyboard(topic,screenplay,settings.language,editorial_reviewed_path=True)
         return screenplay,Topic(topic,"manual"),"resumed_source_reviewed_story",evidence,data
     except (RuntimeError,ValueError,TypeError,KeyError,AttributeError,ImportError):
         return None

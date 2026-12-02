@@ -85,7 +85,7 @@ permissions:
   contents: read
 # No workflow-wide concurrency lock. With a constant group GitHub allows only
 # ONE pending run and silently cancels older pending runs (#63/#64 when #65
-# was triggered). The ten video matrix jobs are already throttled below to
+# was triggered). The requested video matrix jobs are already throttled below to
 # max-parallel: 1 per run to prevent multiple jobs jointly exhausting the
 # same Groq free-tier tokens-per-minute budget. Do not add a global lock.
 jobs:
@@ -97,27 +97,8 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include:
-          - slot: 1
-            input: video_1
-          - slot: 2
-            input: video_2
-          - slot: 3
-            input: video_3
-          - slot: 4
-            input: video_4
-          - slot: 5
-            input: video_5
-          - slot: 6
-            input: video_6
-          - slot: 7
-            input: video_7
-          - slot: 8
-            input: video_8
-          - slot: 9
-            input: video_9
-          - slot: 10
-            input: video_10
+        # video_1 is required. Schedule only requested optional slots.
+        slot: ${{ fromJSON(format('[1{0}{1}{2}{3}{4}{5}{6}{7}{8}]', inputs.video_2 && ',2' || '', inputs.video_3 && ',3' || '', inputs.video_4 && ',4' || '', inputs.video_5 && ',5' || '', inputs.video_6 && ',6' || '', inputs.video_7 && ',7' || '', inputs.video_8 && ',8' || '', inputs.video_9 && ',9' || '', inputs.video_10 && ',10' || '')) }}
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -218,7 +199,7 @@ jobs:
       - name: Check requested video slot
         id: selected
         env:
-          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
         run: |
           if [[ -n "${SLOT_TOPIC//[[:space:]]/}" ]]; then
             echo "render=true" >> "$GITHUB_OUTPUT"
@@ -230,7 +211,7 @@ jobs:
       - name: Reject combined topics before costly setup
         if: steps.selected.outputs.render == 'true'
         env:
-          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
         run: |
           python - <<'PY'
           import os
@@ -241,7 +222,7 @@ jobs:
       - name: Verify fixed Piper voice policy before installing video tools
         if: steps.selected.outputs.render == 'true'
         env:
-          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
         run: python scripts/english_reference_policy.py --topic "$SLOT_TOPIC"
       - uses: actions/setup-python@v5
         if: steps.selected.outputs.render == 'true'
@@ -325,7 +306,7 @@ jobs:
         if: steps.selected.outputs.render == 'true'
         id: stage-key
         env:
-          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
         run: |
           python - <<'PY'
           import hashlib,os
@@ -368,7 +349,7 @@ jobs:
       - name: Legacy recovery (disabled in single-pipeline Shorts mode)
         if: always() && steps.selected.outputs.render == 'true' && env.PURFFLE_SINGLE_SHORTS_PIPELINE != '1'
         env:
-          SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
           SLOT_INDEX: ${{ matrix.slot }}
           PURFFLE_LAST_RESORT_GRAPHICS: '0'
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts

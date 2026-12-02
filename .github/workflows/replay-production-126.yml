@@ -12,12 +12,19 @@ on:
       - 'scripts/editorial_quality.py'
       - 'scripts/simple_story.py'
       - 'scripts/theme_story.py'
+      - 'scripts/retention_storyboard.py'
+      - 'scripts/media_first.py'
+      - 'scripts/render_job.py'
+      - 'scripts/production_checkpoint.py'
+      - '.github/workflows/videos.yml'
       - 'tests/test_126_general_regressions.py'
       - 'scripts/cloud_model_router.py'
       - 'tests/test_cloud_model_router.py'
 concurrency:
-  group: targeted-production-regression-${{ github.run_id }}
-  cancel-in-progress: false
+  # Superseded automatic smoke tests are expendable; manually requested
+  # production and manually launched replays retain independent run IDs.
+  group: targeted-production-regression-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 permissions:
   contents: read
 jobs:

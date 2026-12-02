@@ -626,7 +626,7 @@ def validate_narration_timing(palette, script, language="en"):
         # adapter validates it before rendering every independent shot.
         if callable(getattr(palette,"start",None)) and not palette.items and not palette.capacities:
             return  # Measured speech triggers the one shared pool before rendering.
-        if len(palette.items) != len(palette.capacities) or len(palette.items) < 2:
+        if not palette.items or len(palette.items) != len(palette.capacities):
             raise RuntimeError("theme_montage_invalid_palette")
         return
     if len(script.scenes) != len(palette.items):
