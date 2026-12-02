@@ -236,7 +236,7 @@ def test_source_repair_can_select_actual_passage_without_copying_quote():
     llm=Mock()
     llm.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"s","quote":"not a literal passage"}]},
                                    {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
-    assert screen_answer_sources(llm,topic,bundle).sources==bundle.sources
+    assert screen_answer_sources(llm,topic,bundle).sources==({**bundle.sources[0],"answer_passages":[passage]},)
     assert llm.complete_json.call_count==2
 
 
