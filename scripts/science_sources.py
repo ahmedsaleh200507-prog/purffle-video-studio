@@ -792,6 +792,8 @@ def literal_source_passages(bundle):
     """Bounded literal source catalog shared by both science review paths."""
     passages = {}
     per_source = []
+    from research_fallback import asks_daily_timing, mentions_daily_timing
+    timing_question=asks_daily_timing(bundle.topic)
     for source in bundle.sources:
         excerpt = re.sub(r"\s+", " ", str(source.get("excerpt", ""))).strip()
         # Split omitted-context markers before indexing; never join quotes
@@ -816,7 +818,12 @@ def literal_source_passages(bundle):
                         chunk.append(token)
                     if len(" ".join(chunk)) >= 20:
                         candidates.append(" ".join(chunk))
-        per_source.append(iter([(source["id"], quote) for quote in dict.fromkeys(candidates)
+        candidates=list(dict.fromkeys(candidates))
+        if timing_question:
+            # Put timing observations early even in verbose abstracts.
+            # Keep their literal neighboring context and retain other facts.
+            candidates.sort(key=lambda quote: not mentions_daily_timing(quote))
+        per_source.append(iter([(source["id"], quote) for quote in candidates
                                 if "[...]" not in quote and _normalize_quote(quote) in normalized_excerpt]))
     # A verbose first source must not crowd every later source out of the
     # bounded catalog, especially when complementary studies are needed.
