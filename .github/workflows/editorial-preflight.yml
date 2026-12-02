@@ -10,6 +10,9 @@ permissions:
   contents: read
 jobs:
   editorial-preflight:
+    # A targeted end-to-end replay uses the same topics and free API quotas.
+    # Keep the independent text-only diagnostic available on manual runs.
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[validate-production]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:

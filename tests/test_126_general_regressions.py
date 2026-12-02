@@ -284,3 +284,55 @@ def test_time_of_day_question_rejects_a_general_behavior_quote():
     reviewer.complete_json.return_value = {"answer_scope":"direct","selected":[{"source_id":"s","quote":quote}]}
     with pytest.raises(RuntimeError, match="omits the time of day"):
         screen_answer_sources(reviewer, topic, evidence)
+
+
+def test_source_selection_compacts_large_bundle_and_keeps_original_evidence():
+    import json
+    topic="Why do wolves howl at night?"
+    timing="Observers recorded most wolf howls at night during the monitoring period."
+    filler=" ".join(f"Wolves live in groups and were observed in region {i}." for i in range(100))
+    evidence=Evidence(topic,tuple({"id":f"s{i}","title":"Wolf observations","tier":"research_abstract",
+                                  "excerpt":filler+" "+timing} for i in range(9)),"model_screened_reference")
+    reviewer=Mock()
+    reviewer.complete_json.return_value={"answer_scope":"observed_pattern","selected":[{"source_id":"s8","quote":timing}]}
+    selected=screen_answer_sources(reviewer,topic,evidence)
+    payload=json.loads(reviewer.complete_json.call_args.args[1])
+    assert len(payload["sources"])==9
+    assert sum(len(row["excerpt"]) for row in payload["sources"])<=9000
+    assert all(timing in row["excerpt"] for row in payload["sources"])
+    assert timing in selected.sources[0]["excerpt"]
+
+
+def test_source_retry_catalog_does_not_duplicate_full_excerpts():
+    import json
+    passage="The observed animals retreat when they hear the sounds of disturbed bees."
+    evidence=Evidence("Why do elephants fear bees?",({"id":"a","excerpt":passage},),"model_screened_reference")
+    reviewer=Mock()
+    reviewer.complete_json.side_effect=[{"answer_scope":"direct","selected":[{"source_id":"a","quote":"invalid quote"}]},
+                                       {"answer_scope":"direct","selected":[{"passage_id":"p1"}]}]
+    selected=screen_answer_sources(reviewer,evidence.topic,evidence)
+    payload=json.loads(reviewer.complete_json.call_args.args[1])
+    assert "excerpt" not in payload["sources"][0]
+    assert payload["literal_passages"][0]["quote"]==passage
+    assert selected.sources[0]["answer_passages"]==[passage]
+
+
+def test_catalog_keeps_complementary_sources_when_first_is_verbose():
+    from science_sources import literal_source_passages
+    verbose=" ".join(f"Researchers observed animal behavior during monitoring session {i}." for i in range(100))
+    timing="The animals called most frequently after sunset during the study."
+    evidence=Evidence("When do animals call?",({"id":"long","excerpt":verbose},{"id":"timing","excerpt":timing}),"model_screened_reference")
+    catalog=literal_source_passages(evidence)
+    assert len(catalog)<=75
+    assert ("timing",timing) in catalog.values()
+
+
+def test_source_refresh_reuses_existing_search_plan():
+    topic="Why do wolves howl at night?"
+    plan=(topic,("wolf howling daily timing",))
+    evidence=Evidence(topic,({"id":"a","url":"https://example.test/a","excerpt":"New source."},),"model_screened_reference")
+    with patch("science_sources.plan_research_search") as planner,patch("science_sources.discover_evidence",return_value=evidence) as search,patch("science_sources.screen_answer_sources",return_value=evidence):
+        result,actual=discover_answer_evidence(topic,"en",Mock(),exclude_urls=("https://example.test/old",),search_plan=plan)
+    planner.assert_not_called()
+    assert search.call_args.kwargs["extra_queries"]==plan[1]
+    assert result==evidence and actual==plan

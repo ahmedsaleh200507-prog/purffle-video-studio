@@ -108,7 +108,9 @@ def candidate_interval(requested, reported_duration):
     except (ValueError,TypeError):
         reported=0.
     # A long preferred first take must not exclude unknown-duration stock.
-    if math.isfinite(reported) and reported>=3.75:
+    # Known 3.25–3.75s clips can supply a real three-second cut with padding;
+    # rejecting them as nine-second clips wastes valid short footage.
+    if math.isfinite(reported) and reported>=3.25:
         return min(float(requested),reported-.25)
     return min(float(requested),9.)
 

@@ -17,11 +17,11 @@ def reference_context(evidence):
 
 SYSTEM = (
     "Write for a curious adult, in native spoken English or German. Tell a short science discovery, not an encyclopedia entry. "
-    "Start with a specific unexpected observation directly supported by the references. Make the listener want to know why. "
+    "Make the first six to eight spoken words concrete and surprising: lead with the strongest relevant verified observation, not a greeting, generic question or a definition. Create a knowledge gap that the next sentence resolves. "
     "Explain the cause in ordinary words; answer the precise time, place, condition or comparison in the question, not just the subject. "
     "Let the most memorable verified detail or consequence finish the story; do not append a moral, metaphor or generic conclusion. "
     "Use short natural sentences and concrete verbs. State a striking number once. Develop its meaning instead of repeating it at the end. Explain an essential technical term only if it helps. "
-    "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep study scope and uncertainty. Use an exact number only when it is a meaningful, directly supported measurement. "
+    "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep study scope and uncertainty. Use an exact number only if its number and unit occur together in the retrieved excerpt and it measures the same phenomenon; do not infer, round or convert measurements. Otherwise choose a vivid supported nonnumeric detail. "
     "If the supplied research does not establish a cause, say what is known and what is not, without inventing a mechanism. "
     "For an observed_pattern source, distinguish the measured timing from any proposed function. Name the study setting in ordinary language and leave untested causes open. "
     "The footage is chosen independently. Return JSON with simple English subject hints separately from the spoken text."

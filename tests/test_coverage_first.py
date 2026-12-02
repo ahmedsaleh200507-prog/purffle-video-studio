@@ -163,6 +163,7 @@ def test_shot_count_is_not_a_failure_when_one_long_real_take_covers_story():
     assert candidate_interval(20.5,0)==9.
     assert candidate_interval(20.5,25.)==20.5
     assert candidate_interval(20.5,8.5)==8.25
+    assert candidate_interval(9.,3.546)==pytest.approx(3.296)
 
 
 def test_measured_recovery_accepts_shorter_single_take_without_loop(monkeypatch,tmp_path):
