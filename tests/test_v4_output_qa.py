@@ -64,12 +64,16 @@ def test_approved_dry_audio_checkpoint_is_preserved_without_video(tmp_path):
     from coverage_first import preserve_approved_voice
     from types import SimpleNamespace
     video,captions=render(tmp_path)
-    speech=SimpleNamespace(audio=video,duration=3)
+    import subprocess
+    wav=tmp_path/"original.wav"
+    subprocess.run(["ffmpeg","-v","error","-i",str(video),"-map","0:a:0","-c:a","pcm_s16le",str(wav)],check=True)
+    speech=SimpleNamespace(audio=wav,duration=3)
     proof=preserve_approved_voice(speech,SimpleNamespace(narration="Test fixture."),
                                  SimpleNamespace(language="en"),tmp_path)
     folder=tmp_path/"approved-narration"
     assert proof["source"]=="approved dry Piper narration"
-    assert (folder/"narration.mp3").stat().st_size>1024
+    assert (folder/"narration.wav").read_bytes()==wav.read_bytes()
+    assert not (folder/"narration.mp3").exists()
     assert (folder/"narration.txt").read_text()=="Test fixture.\n"
     import json
     report=json.loads((folder/"report.json").read_text())

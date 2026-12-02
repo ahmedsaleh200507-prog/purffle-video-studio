@@ -95,4 +95,14 @@ def test_collector_requires_complete_production_package(tmp_path,monkeypatch):
     _worker_file(tmp_path,1,"en|Ocean",ok=True)
     result=aggregate(tmp_path)[0]
     assert result["status"]=="failed" and result["failure_category"]=="output_package_incomplete"
-    assert "mp3" in result["error"]
+    assert "transcript" in result["error"] and "mp3" not in result["error"]
+    target=tmp_path/"finished"/"video_01"
+    folder=target/"render"/"video"
+    for name in ("narration.txt","script.json","captions.srt"):
+        (folder/name).write_text("validated fixture")
+    for name in ("science-report.json","footage-report.json","voice-report.json","output-qa.json"):
+        (target/name).write_text("validated fixture")
+    # Use the original worker report rather than the previous aggregate error.
+    _worker_file(tmp_path,1,"en|Ocean",ok=True)
+    result=aggregate(tmp_path)[0]
+    assert result["status"]=="ok" and not (folder/"narration.mp3").exists()

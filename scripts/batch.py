@@ -240,7 +240,7 @@ def resume_completed_job(index: int, raw: str, out: Path):
         if not video.is_file() or video.stat().st_size < 1024:
             return None
         if os.environ.get('PURFFLE_REQUIRE_COMPLETE_PACKAGE')=='1':
-            required=(video.parent/'narration.mp3',video.parent/'narration.txt',video.parent/'script.json',
+            required=(video.parent/'narration.txt',video.parent/'script.json',
                       video.parent/'captions.srt',target/'science-report.json',target/'footage-report.json',
                       target/'voice-report.json',target/'output-qa.json')
             if any(not p.is_file() or p.stat().st_size==0 for p in required):
@@ -440,10 +440,10 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         if result['status'] != 'ok':
             checkpoint=target/'approved-narration'
             if all((checkpoint/name).is_file() and (checkpoint/name).stat().st_size>0
-                   for name in ('narration.mp3','narration.txt','report.json')):
+                   for name in ('narration.wav','narration.txt','report.json')):
                 result['partial_narration']={
                     'state':'approved_narration_only','publication_ready':False,
-                    'mp3':'approved-narration/narration.mp3',
+                    'wav':'approved-narration/narration.wav',
                     'transcript':'approved-narration/narration.txt',
                     'report':'approved-narration/report.json'}
         result['seconds'] = round(time.monotonic() - started, 1)

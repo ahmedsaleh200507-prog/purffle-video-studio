@@ -631,20 +631,15 @@ def main(*, script_only=False):
         write_json(target.with_name('soundtrack-report.json'), soundtrack)
         write_json(target.with_name('output-qa.json'), full_qa)
         stage = 'output_package'
-        from output_qa import export_narration_mp3
-        mp3=folder/'narration.mp3'
-        audio_proof=export_narration_mp3(video,mp3,info['duration'])
         transcript=folder/'narration.txt'
         transcript.write_text(expected_text+'\n',encoding='utf-8')
-        required_files=[video,mp3,transcript,folder/'script.json',folder/'captions.srt',
+        required_files=[video,transcript,folder/'script.json',folder/'captions.srt',
                         Path(os.environ['FOOTAGE_REPORT']),Path(os.environ['SCIENCE_REPORT']),
                         voice_report,target.with_name('output-qa.json')]
         if any(not p.is_file() or p.stat().st_size==0 for p in required_files):
             raise RuntimeError('output_package_missing_required_file')
-        full_qa['narration_mp3']=audio_proof
-        write_json(target.with_name('output-qa.json'),full_qa)
         result.update(status='ok', stage='complete', mp4=str(video), output_probe=info,
-                      mp3=str(mp3), transcript=str(transcript), script=str(folder/'script.json'),
+                      transcript=str(transcript), script=str(folder/'script.json'),
                       footage_report=os.environ['FOOTAGE_REPORT'],
                       metadata=str(folder / 'metadata.json'), captions=str(folder / 'captions.srt'),
                       voice=metadata['voice'], caption_timing=metadata['timing'],

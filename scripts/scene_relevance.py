@@ -44,7 +44,11 @@ def search_queries(plan, contract=None):
     action = english(plan.get('action', ''))
     location = english(plan.get('location', ''))
     queries += [english(q) for q in list(queries)]
-    queries += [f'{subject} {action}', f'{subject} {location}', subject]
+    if action and action not in {"ambient","none","any"}:
+        queries.append(f'{subject} {action}')
+    if location:
+        queries.append(f'{subject} {location}')
+    queries += [subject, f'{subject} close up']
     if 'droplet' in subject or 'water drop' in subject:
         queries[1:1] = ['water droplets sunlight', 'water drops in sunlight', 'sunlight reflecting on water', 'water drops close up']
     return list(dict.fromkeys(re.sub(r'\s+', ' ', q).strip()[:120]

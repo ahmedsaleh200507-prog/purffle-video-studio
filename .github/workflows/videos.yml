@@ -501,7 +501,7 @@ jobs:
           mp4 = Path(report.get("mp4") or "")
           if report.get("status") != "ok" or not mp4.is_file() or mp4.stat().st_size <= 1000:
               raise SystemExit("Requested video did not produce a validated MP4; diagnostic artifact retained")
-          required=("mp3","transcript","script","captions","science_report","footage_report","voice_report")
+          required=("transcript","script","captions","science_report","footage_report","voice_report")
           if any(not Path(report.get(k) or "").is_file() or Path(report[k]).stat().st_size==0 for k in required):
               raise SystemExit("Requested video did not produce the complete validated output package")
           PY

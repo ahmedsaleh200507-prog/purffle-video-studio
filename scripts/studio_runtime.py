@@ -494,7 +494,7 @@ class StrictVisuals:
             return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
                     item.key, round(interval, 3), idx == 0)
 
-        def verify_ranked_finalist(payload):
+        def verify_ranked_finalist(payload, *, frames=None):
             # Finish the existing slow gate while this candidate is still
             # within its budget. An approved clip must not be discarded
             # because a later comparison or provider lookup consumed time.
@@ -507,7 +507,7 @@ class StrictVisuals:
                 scene["rejections"].append({"source":item.source,"id":item.id,
                     "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
                 return False
-            result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0)
+            result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0, frames=frames)
             match["shortlist_review"] = result
             if result["state"] == "rejected":
                 from media_validation import transient_media_failure
@@ -719,7 +719,10 @@ class StrictVisuals:
                     return 0 if item.height >= item.width else 1
                 return 2 if scale <= 1.20 else 3
 
-            ranked.sort(key=lambda row: (row[1].extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check", crop_rank(row[1]), -row[0], row[1].rank,
+            ranked.sort(key=lambda row: (row[1].extra.get("relevance_evidence",{}).get("action_metadata") == "subject_only_visual_check",
+                                          -float(row[1].extra.get("relevance_evidence",{}).get("score",0)),
+                                          catalog.validation_attempts.get(row[1].key,0) if catalog is not None else 0,
+                                          crop_rank(row[1]), -row[0], row[1].rank,
                                           -int(row[1].height > row[1].width),
                                           -min(row[1].width, row[1].height)))
             # Keep a bounded shortlist even if tags are sparse; all selected
@@ -872,6 +875,7 @@ class StrictVisuals:
                     # Sample the actual portrait crop before accepting it.
                     # Ordinary dark storm footage with detail on both sides
                     # is not penalized as a pillarbox.
+                    crop_frames=None
                     if isinstance(self.matcher, SceneMatcher):
                         from opening_impact import _first_frames
                         from visual_crop_integrity import assess_portrait_pillarbox
@@ -1113,7 +1117,7 @@ class StrictVisuals:
                             raise ValueError("Missing license provenance/attribution")
                         payload = (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                         if staged and isinstance(self.matcher, SceneMatcher):
-                            if not verify_ranked_finalist(payload):
+                            if not verify_ranked_finalist(payload,frames=frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames):
                                 # Unavailable evidence is not an approval.
                                 # Continue only with another candidate while
                                 # the existing shared deadline permits.

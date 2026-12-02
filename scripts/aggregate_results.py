@@ -62,7 +62,7 @@ def aggregate(root: Path = ROOT) -> list[dict]:
                 result["mp4"] = str(candidates[0].resolve())
                 if result.get("status")=="ok" and os.getenv("PURFFLE_REQUIRE_COMPLETE_PACKAGE")=="1":
                     folder=candidates[0].parent
-                    required={"mp3":folder/"narration.mp3","transcript":folder/"narration.txt",
+                    required={"transcript":folder/"narration.txt",
                               "script":folder/"script.json","captions":folder/"captions.srt",
                               "science_report":target/"science-report.json","footage_report":target/"footage-report.json",
                               "voice_report":target/"voice-report.json","output_qa":target/"output-qa.json"}

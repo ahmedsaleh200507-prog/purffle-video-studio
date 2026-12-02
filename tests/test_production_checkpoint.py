@@ -88,7 +88,7 @@ def test_automatic_recovery_is_bounded_and_only_for_reviewed_matching_story(tmp_
     assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY") is None
 
 
-def test_resume_real_wav_and_mp3_without_synthesizing_or_reencoding(tmp_path,monkeypatch):
+def test_resume_original_wav_without_synthesizing_or_reencoding(tmp_path,monkeypatch):
     """Technical audio fixture, not a published video or real Piper quality test."""
     import math,struct,wave,shutil,sys
     from dataclasses import dataclass
@@ -124,8 +124,8 @@ def test_resume_real_wav_and_mp3_without_synthesizing_or_reencoding(tmp_path,mon
     first=Checkpoint(tmp_path/"run1","topic","en","revision")
     save_voice(first,speech,screenplay,settings)
     preserve_approved_voice(speech,screenplay,settings,tmp_path/"artifacts1",stage_cache=first)
-    mp3=(tmp_path/"artifacts1"/"approved-narration"/"narration.mp3").read_bytes()
-    assert len(mp3)>1024
+    original=(tmp_path/"artifacts1"/"approved-narration"/"narration.wav").read_bytes()
+    assert original==source.read_bytes() and len(original)>1024
     shutil.copytree(tmp_path/"run1",tmp_path/"run2")
     source.unlink()
     second=Checkpoint(tmp_path/"run2","topic","en","revision")
@@ -135,5 +135,6 @@ def test_resume_real_wav_and_mp3_without_synthesizing_or_reencoding(tmp_path,mon
     studio._speak.assert_not_called()
     with patch("output_qa.export_narration_mp3",side_effect=AssertionError("MP3 must not be encoded again")):
         preserve_approved_voice(prepared.speech,screenplay,settings,tmp_path/"artifacts2",stage_cache=second)
-    assert (tmp_path/"artifacts2"/"approved-narration"/"narration.mp3").read_bytes()==mp3
+    assert (tmp_path/"artifacts2"/"approved-narration"/"narration.wav").read_bytes()==original
+    assert not (tmp_path/"artifacts2"/"approved-narration"/"narration.mp3").exists()
     assert load_voice(second,SimpleNamespace(narration="Different narration."),settings) is None

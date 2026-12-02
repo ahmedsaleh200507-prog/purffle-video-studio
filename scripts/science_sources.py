@@ -429,8 +429,10 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
             primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
         if primary:
             return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
+    canonical=[query for query in extra_queries if 1<=len(query.split())<=2
+               and words(query) and words(query)<=words(topic)]
     queries = tuple(dict.fromkeys((
-        *extra_queries, search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
+        *canonical, *extra_queries, search, *_fallback_search_queries(topic, lang), *research_queries(topic, lang)
     )))[:5]
     # Exact lexical overlap with the actual query prevents collecting a
     # loosely related encyclopedia article and pretending it proves the user
@@ -516,7 +518,9 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
             if _blue_sky_question(topic) and not _blue_sky_scientific_article(title, extract):
                 continue
             from question_grounding import answer_signal
-            collected.append((len(overlap) + 3 * answer_signal(topic, extract), title, extract[:6000 if extra_queries else 3100]))
+            general_subject=any(words(title)==words(query) for query in canonical)
+            collected.append((len(overlap) + 3 * answer_signal(topic, extract) + 6*general_subject,
+                              title, extract[:6000 if extra_queries else 3100]))
         # One directly relevant source is enough to get a screenable draft.
         # No broad search fan-out once a real independent reference is present.
         if collected and (len({p[1].casefold() for p in collected})>=4 if extra_queries else (not has_answer_intent(topic) or len({p[1].casefold() for p in collected}) >= 2)):

@@ -184,19 +184,21 @@ def preserve_approved_voice(speech,screenplay,settings,report_dir,*,stage_cache=
     The audio is the real locked Piper output, not a new synthesis. A
     separate partial artifact never implies a validated final video.
     """
-    from output_qa import export_narration_mp3
+    # The validated Piper WAV is already saved with native word timing by
+    # save_voice. Retain the original bytes for failure diagnostics, without
+    # a second lossy export, probe, decode or separate MP3 requirement.
     folder=Path(report_dir)/"approved-narration"
     folder.mkdir(parents=True,exist_ok=True)
-    from production_checkpoint import voice_identity
-    cached=stage_cache.get_file("mp3",voice_identity(screenplay,settings),".mp3") if stage_cache else None
-    if cached:
-        shutil.copy2(cached[0],folder/"narration.mp3")
-        proof=cached[1]
-    else:
-        proof=export_narration_mp3(speech.audio,folder/"narration.mp3",speech.duration,
-                                   source="approved dry Piper narration")
-        if stage_cache:
-            stage_cache.store_file("mp3",voice_identity(screenplay,settings),folder/"narration.mp3",proof)
+    import wave
+    with wave.open(str(speech.audio),"rb") as wav:
+        duration=wav.getnframes()/wav.getframerate()
+        if abs(duration-float(speech.duration))>.05:
+            raise ValueError("Approved PCM duration mismatch")
+    temp_audio=folder/"narration.tmp.wav"
+    shutil.copyfile(speech.audio,temp_audio)
+    temp_audio.replace(folder/"narration.wav")
+    proof={"state":"preserved_original","source":"approved dry Piper narration",
+           "format":"wav","duration":duration,"bytes":(folder/"narration.wav").stat().st_size}
     text=str(screenplay.narration)
     temp=folder/"narration.tmp.txt"
     temp.write_text(text+"\n",encoding="utf-8")
@@ -237,8 +239,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         try:
             preserve_approved_voice(speech,screenplay,settings,report_dir,stage_cache=stage_cache)
         except Exception as exc:
-            # Final MP3 validation still runs for a successful video. A
-            # checkpoint export error must not trigger another TTS call.
+            # Failure diagnostics are not a production gate. The original
+            # prepared audio and final MP4 validation remain independent.
             print("[APPROVED VOICE CHECKPOINT] failed:",type(exc).__name__,flush=True)
     def resolve_and_extend(total):
         nonlocal palette,coverage,picture_wait_seconds
@@ -250,8 +252,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             finally:
                 picture_wait_seconds+=round(time.monotonic()-started,3)
         try:
-            # Preserve approved speech: even a tiny shortfall deserves one
-            # short attempt to add verified footage before rewriting.
+            # Preserve approved speech and use the existing picture recovery.
             return try_extend(total) if total>coverage else coverage
         finally:
             release_engines()
@@ -271,9 +272,10 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             - (picture_wait_seconds - wait_before)), 3)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
-        if result["state"]!="fits" and coverage<MIN_COVERAGE and result["duration"]<60:
-            # Do not rewrite an independently approved answer down to a tiny
-            # preview merely because the same picture recovery ran out of stock.
+        if result["state"]!="fits" and result["duration"]<60:
+            # A picture shortage is not a text defect. Keep the approved
+            # answer and original speech; the existing checkpoint-only retry
+            # may recover footage without reopening the text-model chain.
             raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result
     try:

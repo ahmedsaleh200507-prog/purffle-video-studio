@@ -142,14 +142,15 @@ def reject_secondary(topic, match):
     return (len(animal_subjects(topic))==1 and second.get("state")=="observed"
             and second.get("matching_frames")==0 and second.get("sampled_frames",0)>=3)
 
-def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
+def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None):
     from opening_impact import _first_frames
     from hybrid_subject_guard import profile_for, caption_state, apply_caption_votes
     from question_grounding import animal_subjects
     from object_framing import review_visibility
     from visual_language_review import observe
     times=(.15,max(.2,seconds*.45),max(.3,seconds*.85))
-    frames=_first_frames(Path(path),focus=float(match.get("crop_focus_x",.5)),seconds=times)
+    if frames is None:
+        frames=_first_frames(Path(path),focus=float(match.get("crop_focus_x",.5)),seconds=times)
     if len(frames)!=3:
         return {"state":"rejected","reason":"finalist_frame_decode_failed"}
     visibility=review_visibility(frames,spec.object)
@@ -177,7 +178,12 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
     # lookalike case, even when the cheaper classifiers agree.
     specific_seal_check=animal_subjects(topic)=={"seal"}
     consensus=strong and theme.get("state")=="observed" and theme.get("agrees") is True
-    if consensus and not animal_subjects(topic) and os.getenv("PURFFLE_STABLE_QUALITY")=="1":
+    metadata=(match.get("suitability") or {}).get("reasons",{}).get("metadata",{})
+    # The same two image embeddings can agree on a misleading lookalike.
+    # Require direct textual corroboration of an unlabeled subject before
+    # accepting it. Metadata is never enough on its own.
+    unlabeled=bool(metadata.get("missing_terms"))
+    if consensus and not animal_subjects(topic) and not unlabeled and os.getenv("PURFFLE_STABLE_QUALITY")=="1":
         # The existing stable verdict already requires positive independent
         # actual-frame checks. On non-animal consensus there is no conflict
         # for a slow caption model to resolve.
@@ -213,6 +219,14 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False):
             if detailed.get("state")!="observed" or "seal" not in words(detailed.get("caption","")):
                 return {"state":"rejected","reason":"seal_identity_not_independently_confirmed","visibility":visibility}
         evidence=stable_visual_evidence(topic,spec.object,match,review)
+        if evidence["state"]=="passed" and unlabeled:
+            from scene_relevance import metadata_evidence
+            captions=[str(row.get("caption","")) for row in review.get("models",{}).values()
+                      if row.get("state")=="observed"]
+            if not any((profile and caption_state(profile,caption)=="corroborated") or
+                       metadata_evidence({"object":spec.object},caption)["score"]==1.
+                       for caption in captions):
+                evidence.update(state="rejected",reason="missing_subject_corroboration_for_unlabeled_source" if captions else "visual_review_unavailable")
         match["stable_visual_evidence"]=evidence
         if evidence["state"]!="passed":
             return {"state":"rejected","reason":evidence["reason"],"evidence":evidence,"visibility":visibility}
