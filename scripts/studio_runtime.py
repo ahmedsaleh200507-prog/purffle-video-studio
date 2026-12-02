@@ -466,6 +466,7 @@ class StrictVisuals:
                           "source_url": item.url, "downloaded_file": str(path),
                           "sha256": actual_digest, "original_sha256": digest, "quality": quality, "match": match,
                           "metadata_text": str(item.text)[:4000],
+                          "source_title": str(item.extra.get("source_title") or "")[:500],
                           "portrait_layout": layout,
                           "recorded_date": item.extra.get("recorded_date",""),
                           "geography_evidence": item.extra.get("geography_evidence",{}),
@@ -487,13 +488,14 @@ class StrictVisuals:
 
         # Failed interval/first-shot checks are not permanent asset failures.
         # A shorter verified window or a non-opening shot can be valid.
+        contract_key=json.dumps(director_contract,sort_keys=True)
         def rejection_scope(item):
             interval=requested_need
             if catalog is not None:
                 from theme_montage import candidate_interval
                 reported=float(item.duration or 0)
                 interval=candidate_interval(requested_need,reported) if 3.25<=reported<float("inf") else requested_need
-            return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
+            return (spec.object, spec.action, contract_key,
                     item.key, round(interval, 3), idx == 0)
 
         def verify_ranked_finalist(payload, *, frames=None):
@@ -516,7 +518,7 @@ class StrictVisuals:
                 if not transient_media_failure(result["reason"]):
                     self._rejected_candidates.add(rejection_scope(item))
                 if catalog is not None:
-                    if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike"}:
+                    if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike","non_subject_editorial_caption"}:
                         catalog.excluded.add(item.key)
                     elif result["reason"] in {"two_caption_models_explicit_conflict","caption_and_siglip_subject_conflict",
                             "independent_frames_and_caption_subject_disagreement","contradicted_independent_visual_evidence",
@@ -608,6 +610,9 @@ class StrictVisuals:
                             raise ValueError(reason)
                     if not footage_allowed(source, era, item.text, item.extra.get("recorded_date","")):
                         raise ValueError("historical_era_mismatch: archival footage cannot illustrate this scene")
+                    from scene_relevance import non_scene_metadata
+                    if non_scene_metadata(topic, item.extra.get("source_title") or item.text):
+                        raise ValueError("non_subject_editorial_material: conference, slate or presentation")
                     if not LicenseValidator.validate(item.extra.get("license")):
                         raise ValueError("Unverified or incompatible candidate license")
                     license_info = item.extra.get("license") or {}
@@ -707,7 +712,7 @@ class StrictVisuals:
                     reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
                     if catalog is not None and any(marker in reason for marker in (
                             "offtopic_bioluminescence:", "offtopic_lava_ocean:",
-                            "official_catalog_subject_mismatch:",
+                            "official_catalog_subject_mismatch:","non_subject_editorial_material:",
                             "explicit_wrong_animal_metadata:", "explicit_synthetic_footage_metadata",
                             "graphic_or_predation_footage_not_for_general_education")):
                         catalog.excluded.add(item.key)

@@ -195,7 +195,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
             positive_caption=positive if strong and not theme_conflict else None,
             shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
+    from scene_relevance import non_scene_metadata
     for model,row in review.get("models",{}).items():
+        if row.get("state")=="observed" and non_scene_metadata(topic,row.get("caption","")):
+            return {"state":"rejected","reason":"non_subject_editorial_caption","model":model,"visibility":visibility}
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
             return {"state":"rejected","reason":"graphic_or_predation_caption",
                     "model":model,"visibility":visibility}
@@ -275,13 +278,18 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             else:
                 captions=[f"A real video frame of {subject}.",
                           "An unrelated empty scene without the requested subject.",
-                          "A cartoon or artificial illustration."]
+                          "A cartoon or artificial illustration.",
+                          "A title card, slide, logo or press conference with a speaker at a podium."]
                 scores=matcher._similarities(frames,captions)
                 negative=sum(max(s[1:])-s[0]>=.015 for s in scores)
                 positive=sum(s[0]-max(s[1:])>=.004 for s in scores)
                 primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
             prior=scene.get("match") or {}
-            prior_conflict=explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {})
+            from scene_relevance import non_scene_metadata
+            prior_captions=(prior.get("visual_language_review") or {}).get("models",{})
+            editorial_conflict=non_scene_metadata(topic,scene.get("source_title") or scene.get("metadata_text","")) or any(
+                v.get("state")=="observed" and non_scene_metadata(topic,v.get("caption","")) for v in prior_captions.values())
+            prior_conflict=editorial_conflict or explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {})
             conflict=prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
             if stable:

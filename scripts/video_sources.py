@@ -859,6 +859,10 @@ class ProviderRegistry:
             identifier = meta.get("nasa_id")
             if not identifier or meta.get("media_type") != "video":
                 continue
+            from scene_relevance import non_scene_metadata
+            # Reject the actual conference/title before a manifest API request.
+            if non_scene_metadata(query,clean(meta.get("title"))):
+                continue
             rights_text = clean([meta.get("description"), meta.get("secondary_creator"), meta.get("photographer"), meta.get("copyright")])
             # NASA's collection includes partner material. Reject explicit outside credits rather
             # than applying the agency policy to third-party copyrighted footage.
@@ -868,7 +872,20 @@ class ProviderRegistry:
             if any(not re.search(r"\bNASA\b|\bJPL\b|Goddard|Johnson Space Center|Kennedy Space Center", c, re.I)
                    for c in credit_fields):
                 continue
-            manifest = self.client.get("https://images-api.nasa.gov/asset/" + quote(str(identifier), safe=""))
+            # Preserve successful earlier results if a later request would
+            # consume the provider discovery deadline.
+            deadline=getattr(JsonClient._context,"deadline",float("inf"))
+            if result and deadline-time.monotonic()<3.5:
+                break
+            try:
+                manifest = self.client.get("https://images-api.nasa.gov/asset/" + quote(str(identifier), safe=""))
+            except ProviderError as exc:
+                if not result:
+                    raise
+                if exc.status in {"http_401","http_403","http_429"}:
+                    self._circuit.add("nasa-video")
+                self.event("nasa-video",exc.status,query,detail=exc.detail)
+                break
             links = [x.get("href", "") for x in manifest.get("collection", {}).get("items", [])]
             # Official manifests still emit HTTP assets. The same NASA CDN path is
             # available over TLS; upgrade only the NASA-owned asset hostname.

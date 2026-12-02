@@ -57,7 +57,7 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
     # Detect across the WHOLE output with downscaled video and mono audio;
     # no HD frame buffers or PCM recording need to be retained in Python.
     p = subprocess.run(['ffmpeg','-hide_banner','-nostdin','-v','info','-threads','2',
-        '-filter_threads','1','-i',str(path),'-vf','scale=160:-2,blackdetect=d=0.45:pix_th=0.05:pic_th=0.98',
+        '-filter_threads','1','-xerror','-i',str(path),'-vf','scale=160:-2,blackdetect=d=0.45:pix_th=0.05:pic_th=0.90',
         '-af','silencedetect=noise=-45dB:d=2.5','-f','null','-'],
         capture_output=True,text=True,timeout=max(60,min(480,duration*1.5)),check=True)
     blacks = re.findall(r'black_start:([\d.]+) black_end:([\d.]+)',p.stderr)

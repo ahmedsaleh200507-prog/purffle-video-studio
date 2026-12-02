@@ -146,3 +146,13 @@ def test_unlabeled_source_cannot_pass_on_embedding_consensus_alone(monkeypatch):
     captions.assert_called_once()
     assert result["state"]=="rejected"
     assert result["reason"]=="missing_subject_corroboration_for_unlabeled_source"
+
+
+def test_explicit_non_subject_presentation_rejected():
+    from scene_relevance import non_scene_metadata
+    assert non_scene_metadata("Why are space telescopes in space?",
+        "News Conference on the Engineering of the James Webb Space Telescope")
+    assert non_scene_metadata("Why do octopuses have three hearts?","A woman standing behind a podium")
+    assert non_scene_metadata("Why do geysers erupt?","A title card with a picture of a geyser")
+    assert not non_scene_metadata("Why do geysers erupt?","Steamboat geyser Yellowstone National Park")
+    assert not non_scene_metadata("How do press conferences work?","NASA press conference")

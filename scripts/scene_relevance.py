@@ -84,3 +84,15 @@ def suitability(evidence, match, quality):
                         'motion': quality.get('motion_score')},
             'reliability': 'uncalibrated heuristic; sampled frames may miss brief actions; cannot prove causality',
             'accepted_by': 'independent metadata, license, FFprobe, motion and CLIP gates'}
+
+
+# Explicit descriptions of non-subject editorial material, not generic
+# "text", "news" or a subject's ordinary spoken description.
+NON_SCENE = re.compile(r"\b(?:news conferences?|press conferences?|press briefings?|media briefings?|panel discussions?|webinars?|title cards?|opening credits|closing credits|end credits|presentation slides?|slideshows?|pressekonferenz|pressebriefing|titelkarte)\b",re.I)
+PODIUM = re.compile(r"\b(?:person|woman|man|speaker|presenter)\b.{0,65}\b(?:at|behind|standing at|standing behind) (?:a |the )?(?:podium|lectern)\b",re.I)
+
+def non_scene_metadata(topic, description):
+    """Reject explicit off-topic event/slate descriptions before expensive work."""
+    if NON_SCENE.search(str(topic)) or re.search(r"\b(?:podium|lectern|public speaking|rednerpult)\b",str(topic),re.I):
+        return False
+    return bool(NON_SCENE.search(str(description)) or PODIUM.search(str(description)))

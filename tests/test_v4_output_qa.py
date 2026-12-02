@@ -81,3 +81,9 @@ def test_approved_dry_audio_checkpoint_is_preserved_without_video(tmp_path):
     import json
     report=json.loads((folder/"report.json").read_text())
     assert report["state"]=="approved_narration_only" and not report["publication_ready"]
+
+
+def test_caption_overlay_cannot_hide_black_video(tmp_path):
+    video,captions=render(tmp_path,vf="color=black:size=160x284:rate=30,drawbox=x=10:y=130:w=140:h=20:color=white:t=fill")
+    with pytest.raises(RuntimeError,match="output_qa_black_or_empty_scene"):
+        validate_timeline(video,captions,expected_size=(160,284))
