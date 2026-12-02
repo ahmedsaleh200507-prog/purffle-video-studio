@@ -185,6 +185,8 @@ def test_measured_recovery_accepts_shorter_single_take_without_loop(monkeypatch,
         palette=theme_montage.prepare_theme_pool("Why do horses sleep standing up?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,budget_seconds=30,allow_incomplete=True)
         assert [x.id for x in palette.items]==["0"]
         palette.extend(18.)
+        requested = palette.attempts[-1]["requested_seconds"]
+        assert requested == 18. - palette.capacities[0] + .25
         assert [x.id for x in palette.items]==["0","1"]
         assert sum(palette.capacities)>=18.
         palette.finalize(18.)

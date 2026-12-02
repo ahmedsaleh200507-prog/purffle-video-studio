@@ -1282,6 +1282,8 @@ def screen_answer_sources(llm,topic,bundle):
         if scope in ("partial","none") or isinstance(rows,list) and not rows:
             checks.append({"state":"no_direct_answer","answer_scope":scope,"models":role["accepted"]})
             fail("science_sources_unavailable: no retrieved passage answers the exact question")
+        valid_rows = 0
+        selected = []
         for row in rows if scope=="direct" and isinstance(rows,list) else ():
             if not isinstance(row,dict):
                 continue
@@ -1302,14 +1304,18 @@ def screen_answer_sources(llm,topic,bundle):
             if (source.get("tier")=="research_abstract" and requested and studied
                     and not requested & studied and not requested & animal_subjects(str(raw_quote))):
                 continue
+            valid_rows += 1
             prior=next((x for x in selected if x["id"]==source["id"]),None)
             if prior is None:
                 prior={**source,"answer_passages":[]}
                 selected.append(prior)
             if str(raw_quote) not in prior["answer_passages"]:
                 prior["answer_passages"].append(str(raw_quote))
-        if selected:
+        # The scope verdict applies to the whole set. Losing a citation can
+        # remove the only evidence for a condition in the question.
+        if selected and valid_rows == len(rows):
             break
+        selected = []
         checks.append({"state":"invalid_source_quote","models":role["accepted"],
                        "selected_source_ids":[str(row.get("source_id",""))[:80] for row in rows if isinstance(row,dict)] if isinstance(rows,list) else []})
     if not selected:

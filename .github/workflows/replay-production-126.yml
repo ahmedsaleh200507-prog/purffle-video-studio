@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/replay-production-126.yml'
+      - 'scripts/theme_montage.py'
 concurrency:
   group: targeted-production-regression-${{ github.run_id }}
   cancel-in-progress: false
@@ -33,7 +34,7 @@ jobs:
       video_1: 'en|Why Do Elephants Fear Bees?'
 
   checkpoint_test:
-    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget'))
+    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget') || contains(github.event.head_commit.message, '[validate-production]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -55,9 +56,9 @@ jobs:
 
   checkpoint_smoke:
     needs: checkpoint_test
-    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget')) && needs.checkpoint_test.result == 'success'
+    if: needs.checkpoint_test.result == 'success'
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
       artifact_group: checkpoint
-      video_1: ${{ (github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget')) && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}
+      video_1: ${{ (github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget') || contains(github.event.head_commit.message, '[validate-production]')) && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}

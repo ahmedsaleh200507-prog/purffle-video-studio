@@ -57,14 +57,17 @@ def story_payload(llm, topic, language, evidence, feedback=""):
     seeds = deterministic_stock_shots(topic)
     rows = []
     for i, row in enumerate(scenes):
-        if not isinstance(row,dict) or set(row) != {"narration","object","query"} or any(
-                not isinstance(v,str) or not v.strip() for v in row.values()):
-            raise ValueError("simple writer: incomplete narration or visual hint")
-        obj, query = row["object"].strip(), row["query"].strip()
+        if not isinstance(row, dict) or not isinstance(row.get("narration"), str) or not row["narration"].strip():
+            raise ValueError("simple writer: missing spoken narration")
         if seeds:
             # Known subject vocabulary is more reliable than speculative image prompts.
             seed = seeds[i % len(seeds)]
             obj, query = seed["object"], seed["visual_search_query"]
+        else:
+            # These are search hints. The picture pipeline verifies the
+            # subject independently before any footage reaches the renderer.
+            obj = str(row.get("object") or topic).strip() or topic
+            query = str(row.get("query") or obj).strip() or obj
         rows.append({"speaker":"A","narration":normalize_spoken_punctuation(row["narration"]),
                      "object":obj,"action":"ambient","main_character":"","location":"","time":"",
                      "visual_search_query":query,"search_query":query,"image_prompt":"",

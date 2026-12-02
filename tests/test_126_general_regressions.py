@@ -260,3 +260,17 @@ def test_media_timeout_is_not_a_measured_semantic_rejection():
             _run(["ffmpeg"],timeout=1)
     assert transient_media_failure(str(error.value))
     assert not transient_media_failure("Actual output crop lacks the requested subject in two of three frames")
+
+
+def test_full_answer_cannot_survive_a_missing_citation():
+    quote = "The observers recorded calls between separated members of the group."
+    evidence = Evidence("When do the calls occur?", ({"id":"s","excerpt":quote},), "model_screened_reference")
+    reviewer = Mock()
+    reviewer.complete_json.side_effect = [
+        {"answer_scope":"direct","selected":[{"source_id":"s","quote":quote},
+                                              {"source_id":"missing","quote":"At night."}]},
+        {"answer_scope":"partial","selected":[{"passage_id":"p1"}]},
+    ]
+    with pytest.raises(RuntimeError, match="science_sources_unavailable"):
+        screen_answer_sources(reviewer, evidence.topic, evidence)
+    assert reviewer.complete_json.call_count == 2

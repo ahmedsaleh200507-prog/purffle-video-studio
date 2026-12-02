@@ -213,7 +213,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     # The first request can retain a longer independently checked interval
     # when the actual source supports it. Short/unknown footage can still
     # compete via candidate_interval; other shots prefer ordinary cuts.
-    pending = iter(interval_requests(candidates,20.5 if coverage_first else normal_need))
+    first_need = normal_need
+    if coverage_first:
+        first_need = desired + .25 if resume_total is not None else 20.5
+    pending = iter(interval_requests(candidates, first_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
     if coverage_first and stage_cache is not None:
@@ -365,7 +368,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
             used_queries={query for query,_ in attempted}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]
-            remaining=tuple((row,need) for row in fresh for need in (9.,4.5))
+            # Ask for the missing measured interval before spending a search
+            # window on another short cut. Each source is still probed and
+            # screened for exactly the interval it can actually supply.
+            gap = max(3.5, total - sum(capacities) + .25)
+            used = [row for row in candidates if row["visual_search_query"] in used_queries]
+            remaining = ((row, gap) for row in (*fresh, *used))
             # Never spend this bounded recovery on the exact same query and
             # requested interval. The catalog also retains candidate failures.
             def untried(requests):
