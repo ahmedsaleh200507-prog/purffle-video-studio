@@ -270,3 +270,20 @@ def test_known_voice_gap_does_not_stop_at_five_short_clips(monkeypatch,tmp_path)
             SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,
             budget_seconds=120,allow_incomplete=True,measured_target=lambda:30.)
     assert len(palette.items)>=7 and sum(palette.capacities)>=30.
+
+
+def test_catalog_prefers_cached_eligible_candidates_before_new_api_round(monkeypatch):
+    from footage_search import TopicCandidateCatalog
+    from types import SimpleNamespace
+    from unittest.mock import Mock,patch
+    registry=SimpleNamespace(enabled=["pixabay"],search=Mock(return_value=[]))
+    catalog=TopicCandidateCatalog(registry,"Why do ships float?")
+    for n in range(4):
+        item=SimpleNamespace(key=f"pixabay:{n}",source="pixabay",width=1080,height=1920,rank=n,text="ship",duration=8)
+        catalog.entries[("ship","pixabay",item.key)]=item
+    with patch("footage_search.discover") as discover:
+        batches=catalog.batches("ship",["ship at sea"],["pixabay"],deadline=10**12)
+        _,items,_,_=next(batches)
+        assert len(items)==4
+        discover.assert_not_called()
+        batches.close()

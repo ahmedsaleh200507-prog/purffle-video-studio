@@ -170,7 +170,11 @@ class Router:
             if status==429:
                 try:
                     body=str(response.json().get("error",{})).lower()
-                    if any(x in body for x in ("per day","daily","(tpd)","(rpd)","perday","per_day")):
+                    # Only explicit account/project/organization-wide
+                    # limits justify cooling all sibling model endpoints.
+                    if any(x in body for x in ("organization-wide","organisation-wide","project-wide","account-wide","shared quota","project quota","organization quota")):
+                        detail="shared_quota"
+                    elif any(x in body for x in ("per day","daily","(tpd)","(rpd)","perday","per_day")):
                         detail="daily"
                 except Exception:
                     body=""
@@ -314,6 +318,10 @@ class Router:
                     self.blocked.add(model)
                 elif status==429:
                     self.cooldown[model]=self.clock()+(exc.retry_after or 65)
+                    if exc.detail=="shared_quota":
+                        for sibling_provider,sibling_model in self.models:
+                            if sibling_provider==provider:
+                                self.cooldown[sibling_model]=self.cooldown[model]
                     if self.reliable and exc.retry_after is not None:
                         self.explicit_rate_limits.add(model)
                         if (provider,model) not in rate_limited:

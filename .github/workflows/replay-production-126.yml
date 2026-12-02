@@ -53,7 +53,7 @@ jobs:
   # checkpoint requests. Real production has its own setup and final QA;
   # do not block it on an additional runner's FFmpeg installation.
   checkpoint_test:
-    if: github.event_name == 'push' && ((contains(github.event.head_commit.message, '[validate-production]') && contains(github.event.head_commit.message, '[validate-six]')) || github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget'))
+    if: github.event_name == 'push' && ((contains(github.event.head_commit.message, '[validate-production]') && (contains(github.event.head_commit.message, '[validate-six]') || contains(github.event.head_commit.message, '[validate-pair]'))) || github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -75,13 +75,13 @@ jobs:
 
   checkpoint_smoke:
     needs: checkpoint_test
-    if: ${{ !cancelled() && (needs.checkpoint_test.result == 'success' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') && !contains(github.event.head_commit.message, '[validate-six]'))) }}
+    if: ${{ !cancelled() && (needs.checkpoint_test.result == 'success' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') && !contains(github.event.head_commit.message, '[validate-six]') && !contains(github.event.head_commit.message, '[validate-pair]'))) }}
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
       artifact_group: checkpoint
-      video_1: ${{ contains(github.event.head_commit.message, '[validate-six]') && 'en|Why do octopuses have three hearts?' || contains(github.event.head_commit.message, '[validate-timing]') && 'en|Why Do Wolves Howl at Night?' || (github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget') || contains(github.event.head_commit.message, '[validate-production]')) && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}
-      video_2: ${{ contains(github.event.head_commit.message, '[validate-six]') && 'de|Wie entstehen Geysire?' || contains(github.event.head_commit.message, '[validate-bilingual]') && 'de|Wie entstehen Nordlichter?' || '' }}
+      video_1: ${{ (contains(github.event.head_commit.message, '[validate-six]') || contains(github.event.head_commit.message, '[validate-pair]')) && 'en|Why do octopuses have three hearts?' || contains(github.event.head_commit.message, '[validate-timing]') && 'en|Why Do Wolves Howl at Night?' || (github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget') || contains(github.event.head_commit.message, '[validate-production]')) && 'de|Wie entstehen Nordlichter?' || 'en|Why Do Some Beaches Have Black Sand?' }}
+      video_2: ${{ (contains(github.event.head_commit.message, '[validate-six]') || contains(github.event.head_commit.message, '[validate-pair]')) && 'de|Wie entstehen Geysire?' || contains(github.event.head_commit.message, '[validate-bilingual]') && 'de|Wie entstehen Nordlichter?' || '' }}
       video_3: ${{ contains(github.event.head_commit.message, '[validate-six]') && 'en|Why do ships float?' || '' }}
       video_4: ${{ contains(github.event.head_commit.message, '[validate-six]') && 'de|Wie entstehen Erdrutsche?' || '' }}
       video_5: ${{ contains(github.event.head_commit.message, '[validate-six]') && 'en|How do solar panels produce electricity?' || '' }}

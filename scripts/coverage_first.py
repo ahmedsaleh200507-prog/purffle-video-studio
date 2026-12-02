@@ -12,7 +12,7 @@ import time
 from batch import write_json
 
 MIN_COVERAGE=12.0
-VISUAL_BUDGET=420
+VISUAL_BUDGET=300
 
 class CoverageInputError(RuntimeError):
     pass
@@ -236,6 +236,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     prepared=None
     measured=[]
     extension_attempted=False
+    shortening_requested=False
     story_started=time.monotonic()
     first_approved_seconds=None
     picture_wait_seconds=0.
@@ -268,16 +269,24 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         finally:
             release_engines()
     def check(screenplay):
-        nonlocal prepared,first_approved_seconds
+        nonlocal prepared,first_approved_seconds,shortening_requested
         if first_approved_seconds is None:
             first_approved_seconds=round(time.monotonic()-story_started,3)
         trial=directory/str(len(measured)+1)
         # Piper and checkpoint export happen before waiting for a long
         # visual future. A picture exception cannot erase the approved audio.
         wait_before = picture_wait_seconds
+        # A speculative shorter revision must not overwrite the original
+        # approved story/WAV or its native timing unless it actually fits.
+        revising=shortening_requested
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
-            extend=resolve_and_extend,on_speech=checkpoint,stage_cache=stage_cache,
+            extend=resolve_and_extend,on_speech=None if revising else checkpoint,
+            stage_cache=None if revising else stage_cache,
             cached_speech=saved_voice if str(screenplay.narration)==saved_narration else None)
+        if revising and prepared is not None:
+            from production_checkpoint import save_voice
+            save_voice(stage_cache,prepared.speech,screenplay,settings)
+            checkpoint(prepared.speech,screenplay,settings)
         # The callback also waits for the initial parallel picture search.
         # Report that wait separately from genuine extension time.
         result["picture_extension_seconds"] = round(max(0., result["picture_extension_seconds"]
@@ -285,10 +294,13 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and result["duration"]<60:
-            # A picture shortage is not a text defect. Keep the approved
-            # answer and original speech; the existing checkpoint-only retry
-            # may recover footage without reopening the text-model chain.
-            raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
+            # First exhaust verified pictures. Only a substantial existing
+            # pool can justify one shorter, independently reviewed answer.
+            if not shortening_requested and coverage>=16. and result["next_word_budget"]>=24:
+                shortening_requested=True
+                print("[COVERAGE RECOVERY] One targeted shorter answer; original WAV retained until fit",flush=True)
+            else:
+                raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result
     try:
         if resumed:
@@ -305,16 +317,20 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             print("[CHECKPOINT RESUMED] approved story without text-model calls",flush=True)
             result=check(screenplay)
             if result["state"]!="fits":
-                if result["duration"]<60 or os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1":
-                    raise CoverageInputError("coverage_insufficient: resumed approved narration needs more verified footage or exceeds format duration")
-                # The actual measured voice exceeds the format limit, so only
-                # this invalid story stage must be rewritten by existing logic.
+                if not shortening_requested and os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1":
+                    raise CoverageInputError("coverage_insufficient: resumed approved narration exceeds format duration")
+                budget=max(12,result["next_word_budget"])
+                initial_duration_candidate=(screenplay,pick,writer)
                 resumed=None
+            else:
+                initial_duration_candidate=None
+        else:
+            initial_duration_candidate=None
         if not resumed:
             _,screenplay,pick,writer,evidence=draft_theme_story(
                 studio,settings,topic,evidence,script_only=True,draft_writer=draft_story,
                 audience_first=True,search_plan=search_plan,word_budget=budget,duration_check=check,
-                stage_cache=stage_cache)
+                stage_cache=stage_cache,initial_duration_candidate=initial_duration_candidate)
         if prepared is None or prepared.narration!=str(screenplay.narration):
             raise RuntimeError("coverage_story_unfit: no measured accepted narration")
         palette.extend=None

@@ -173,16 +173,20 @@ class TopicCandidateCatalog:
         def emit(sources, *, max_rounds=None, fresh_keys=()):
             queues={}
             for source in sources:
-                rows=[item for (obj,src,key),item in self.entries.items()
-                      if obj==subject and src==source and key not in offered
-                      and key not in self.excluded and eligible(item)]
+                # The same provider asset may appear under several aliases.
+                # Reuse only results for the same normalized visible subject;
+                # the consumer still checks the current semantic contract.
+                rows={key:item for (obj,src,key),item in self.entries.items()
+                      if subject_terms(obj)==subject_words and src==source and key not in offered
+                      and key not in self.excluded and eligible(item)}
+                rows=list(rows.values())
                 # Explicit subject tags are a ranking cue, never a proof or
                 # eligibility gate. Relevant landscape precedes unrelated HD.
-                rows.sort(key=lambda i:(self.validation_attempts.get(i.key, 0), i.key not in fresh_keys,
-                                        not bool(subject_words & words(getattr(i,"text",""))),
+                rows.sort(key=lambda i:(not bool(subject_words & words(getattr(i,"text",""))),
+                                        self.validation_attempts.get(i.key,0),
                                         not (i.height>i.width>0),
-                                        -min(float(getattr(i, "duration", 0) or 0), seconds),
-                                        i.rank, -min(i.width or 0,i.height or 0)))
+                                        -min(float(getattr(i,"duration",0) or 0),seconds),
+                                        i.key not in fresh_keys,i.rank,-min(i.width or 0,i.height or 0)))
                 queues[source]=rows
             # Fresh candidate lists from all available indexes are collected
             # before expensive inference. Prefer a directly named subject
@@ -211,14 +215,22 @@ class TopicCandidateCatalog:
                         yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
 
         queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
+        # Populate every alias already fetched before spending another API
+        # request. Previous successful metadata is reusable across cuts.
+        for query in queries:
+            for source in sources:
+                for item in self.query_results.get((source,query.casefold()),()):
+                    self.entries.setdefault((subject,source,item.key),item)
         # A new explicit subject variant must actually reach providers before
         # cached generic results consume its entire shot deadline. On a repeat
         # query, cached candidates can still compete without extra requests.
         primary_fresh=any((src,query.casefold()) not in self.searched
             and src not in getattr(self.registry,"_circuit",()) for query in queries for src in sources)
-        if not primary_fresh:
-            for batch in emit(sources,max_rounds=1):
-                yield batch
+        cached_ready=sum(1 for (obj,src,key),item in self.entries.items()
+                         if subject_terms(obj)==subject_words and src in sources
+                         and key not in self.excluded and eligible(item))
+        if not primary_fresh or cached_ready>=4:
+            yield from emit(sources,max_rounds=1)
         for query in queries:
             if time.monotonic()>=deadline:
                 return

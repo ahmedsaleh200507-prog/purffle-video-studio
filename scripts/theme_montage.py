@@ -420,7 +420,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # A tiny measured gap should not trigger another two-minute
             # search, but skipping recovery forced a needless model rewrite.
             deadline = now + (25 if 0 < total-sum(capacities) <= 1.5 else
-                              60 if os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1" else 120)
+                              60 if os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1" else 90)
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
             used_queries={query for query,_ in attempted}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]

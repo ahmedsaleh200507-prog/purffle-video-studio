@@ -319,3 +319,18 @@ def test_production_cpu_fallback_has_budget_even_when_cloud_deadline_is_consumed
         assert local.call_args.kwargs["budget_seconds"]==130
         assert local.call_args.kwargs["max_tiers"]==1
     assert role["accepted"]==["local-qwen"]
+
+
+def test_explicit_shared_quota_skips_sibling_endpoints():
+    from cloud_model_router import Router
+    from types import SimpleNamespace
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        if model=="openai/gpt-oss-120b":
+            return SimpleNamespace(status_code=429,headers={},json=lambda:{"error":{"message":"organization-wide shared quota"}})
+        return response()
+    router=Router({"GROQ_API_KEY":"test","GEMINI_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
+    router.complete(MESSAGES,schema=SCHEMA)
+    assert calls==["openai/gpt-oss-120b","gemini-3.1-flash-lite"]

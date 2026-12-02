@@ -207,7 +207,9 @@ def load_approved_story(store,topic,settings):
                 not all(quality.get(k) is True for k in ("exact_question_answered",
                     "has_concrete_supported_surprise","no_unsupported_or_misleading_claims")) or
                 set(quality["scores"])!=set(DIMENSIONS) or
-                min(quality["scores"].values())<AUDIENCE_MIN_SCORE):
+                (min(quality["scores"].values())<AUDIENCE_MIN_SCORE and not (
+                    verdict.get("mode")=="combined_editorial_and_material_fact_review" and
+                    set(quality.get("style_advisory",[]))=={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}))):
             return None
         evidence=evidence_from(data["evidence"])
         payload=data["payload"]

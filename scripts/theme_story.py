@@ -63,7 +63,7 @@ def estimate_story_seconds(screenplay, language):
     from media_first import scene_footage_seconds
     return sum(scene_footage_seconds(s.narration, language) for s in screenplay.scenes)
 
-def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None, word_budget=None, duration_check=None, stage_cache=None):
+def draft_theme_story(studio, settings, topic, original_evidence, *, script_only=False, draft_writer=None, audience_first=False, search_plan=None, word_budget=None, duration_check=None, stage_cache=None, initial_duration_candidate=None):
     from hybrid_studio import editorial_evidence
     from science_sources import use_evidence, use_review_feedback, screen_narration, rejected_claim_feedback, discover_evidence
     from science_fact_guard import validate_unsourced_quantities
@@ -90,7 +90,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_rank = None
     best_candidate = None
     best_targets = None
-    duration_candidate = None
+    duration_candidate = initial_duration_candidate
     pre_editorial_candidate = None
     pre_editorial_target = None
     refreshed = False
@@ -98,7 +98,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     for attempt in range(max_attempts):
         screenplay = None
         try:
-            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first and settings.language=="en" else None) as writer_role:
+            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first else None) as writer_role:
                 candidate = None
                 if draft_writer is None:
                     from editorial_seed import seed_draft
@@ -123,7 +123,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+writer_feedback)
                     if duration_candidate is not None:
                         writer_feedback=("Shorten the approved narration as a whole; delete nonessential details rather than paraphrasing them. "
-                                         "Keep the most interesting fact and its explanation. "+writer_feedback)
+                                         "Keep the strongest existing opening and exact answer. Remove whole nonessential analogies, extra explanations and repeated endings. "+writer_feedback)
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
@@ -156,6 +156,37 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         with model_role("creative_reviewer",exclude=set(editor_role["accepted"]),allow_reuse=True) as alternate_editor:
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                         editor_role["accepted"].extend(alternate_editor["accepted"])
+                    if quality.get("style_advisory") and quality.get("combined_claim_review") and duration_candidate is None:
+                        # One targeted style improvement, never a factual
+                        # rewrite loop. Keep the supported original unless
+                        # the revision is independently supported and ranks higher.
+                        from editorial_quality import revise_scenes
+                        weak=quality["style_advisory"]
+                        target=set()
+                        if set(weak)&{"hook","curiosity","surprising_true_fact"}:
+                            target.add(1)
+                        if "memorable_payoff" in weak:
+                            target.add(len(screenplay.scenes))
+                        if set(weak)&{"natural_spoken_language","coherent_story","complete_exact_answer"}:
+                            target.update(range(1,len(screenplay.scenes)+1))
+                        try:
+                            with model_role("writer",prefer="gemini-3.1-flash-lite") as polish_role:
+                                revised=revise_scenes(studio.llm,topic,settings.language,evidence,
+                                    (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer.",target_scenes=sorted(target) or None)
+                            validate_unsourced_quantities(revised[0],topic,evidence=evidence)
+                            audit_storyboard(topic,revised[0],settings.language,editorial_reviewed_path=True)
+                            with model_role("creative_reviewer",exclude=set(polish_role["accepted"]),allow_reuse=True) as polish_editor:
+                                polished=assess(studio.llm,topic,settings.language,revised[0],evidence,audience_first=True)
+                            def rank(q):
+                                scores=q["scores"]
+                                return (scores["hook"]+scores["curiosity"],sum(scores.values()))
+                            if polished["state"]=="passed" and polished.get("combined_claim_review") and rank(polished)>rank(quality):
+                                screenplay,pick,writer=revised
+                                quality=polished
+                                writer_role["accepted"]=polish_role["accepted"]
+                                editor_role["accepted"]=polish_editor["accepted"]
+                        except (RuntimeError,ValueError,TypeError,KeyError,AttributeError):
+                            pass
                     if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
                         verdict=quality.pop("combined_claim_review",None)
@@ -209,13 +240,19 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             if quality["state"] == "passed" and duration_check is not None:
                 # Preserve the already approved independent story if footage
                 # fails. It is not a successful output until audio and video fit.
-                save_reviewed_script(screenplay, settings.language, topic)
-                if stage_cache is not None:
-                    from production_checkpoint import save_approved_story
-                    save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
+                if duration_candidate is None:
+                    save_reviewed_script(screenplay, settings.language, topic)
+                    if stage_cache is not None:
+                        from production_checkpoint import save_approved_story
+                        save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
                 write_json(quality_path,{"state":"script_approved_pending_footage","attempts":quality_attempts+[dict(quality)],"selected_attempt":None})
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured
+                if measured.get("state")=="fits" and duration_candidate is not None:
+                    save_reviewed_script(screenplay,settings.language,topic)
+                    if stage_cache is not None:
+                        from production_checkpoint import save_approved_story
+                        save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
                 if measured.get("state") != "fits":
                     # A reduction of one word repeatedly failed on real Piper
                     # audio. Leave modest room for spoken-language variation.

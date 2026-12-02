@@ -209,8 +209,12 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                               "exact_answer_supported":True,"all_material_claims_supported":True,
                               "scene_checks":checks,"claim_anchors":anchors,
                               "reason":"Material claims and exact answer supported by retrieved excerpts"}
-        passed=all(result[k] for k in flags) and min(scores.values())>=minimum
+        # Combined, source-anchored factual approval is a hard gate. A
+        # model's subjective style number is a ranking/improvement signal.
+        advisory=[k for k,v in scores.items() if v<minimum] if combined and claim_review else []
+        passed=all(result[k] for k in flags) and (min(scores.values())>=minimum or bool(combined and claim_review))
         return {"state":"passed" if passed else "revision_required","scores":scores,
+                **({"style_advisory":advisory} if advisory else {}),
                 **({"combined_claim_review":claim_review} if claim_review else {}),
                 **({"material_scene_checks":checks} if combined and isinstance(checks,list) else {}),
                 **({"claim_anchors":anchors,"anchor_state":"needs_fact_review_repair" if anchor_recovery else "verified" if anchors else "missing",

@@ -1151,10 +1151,17 @@ class StrictVisuals:
                         payload = (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                         if staged and isinstance(self.matcher, SceneMatcher):
                             if not verify_ranked_finalist(payload,frames=frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames):
-                                # Unavailable evidence is not an approval.
-                                # Continue only with another candidate while
-                                # the existing shared deadline permits.
-                                continue
+                                # Run the existing failure cleanup rather than
+                                # leaving rejected multi-GB sources on disk.
+                                raise ValueError(match["shortlist_review"]["reason"])
+                        if staged:
+                            # Every fully approved candidate contributes real
+                            # coverage. Do not spend scarce VLM/CPU seconds
+                            # approving a runner-up only to discard it.
+                            # Final montage still ranks verified shots for
+                            # the opening and may remove surplus footage.
+                            scene["editorial_selection"]={"policy":"first_fully_verified_then_montage_rank"}
+                            return commit_candidate(*payload)
                         pool.add(match["editorial_rank"]["score"], payload, time.monotonic())
                         protected_hashes.update((digest, actual_digest))
                         protected_paths.add(Path(path).resolve())
