@@ -273,7 +273,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     elif available>=12. and 0<target-available<=1.5:
                         break
             if measured and usable_picture_pool(capacities,target):
-                break
+                if not coverage_first or len(items)>=4 or max(allocate_durations(target,capacities))<=target/2:
+                    break
+                variety_until=variety_until or min(deadline,time.monotonic()+25)
+                if time.monotonic()>=variety_until:
+                    break
             if coverage_first and not measured and variety_until is None and len(items)>=2 and sum(capacities)>=14.0:
                 coverage_at=coverage_at or time.monotonic()
                 if sum(capacities)>=target or time.monotonic()-coverage_at>=90:
@@ -294,7 +298,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 if query in {p["visual_search_query"] for p in plans}:
                     continue
                 need=min(need,5.5)
-            if (coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
+            if (variety_until is None and coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
                     and attempts[-1]["status"] == "selected"):
                 # After the first successful take, prefer ordinary cuts.
                 # A 20-second remaining gap is not a requirement for each

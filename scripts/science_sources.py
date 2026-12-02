@@ -1493,7 +1493,9 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         from question_grounding import animal_subjects
         from research_fallback import asks_daily_timing, mentions_daily_timing
         from question_grounding import reference_relevant
-        sources=[src for src in bundle.sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
+        sources=list(bundle.sources)
+        if kind in {"northern_lights_glow","northern_lights_dance"}:
+            sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if len(sources)>4:
             terms=words(target)-STOP
             subjects=animal_subjects(target)
@@ -1526,7 +1528,10 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         if official:
             try:
                 bundle=Evidence(str(topic),tuple(official),"model_screened_reference")
-                return (screen_answer_sources(llm,topic,bundle) if screen else production_evidence(bundle)),plan
+                selected=screen_answer_sources(llm,topic,bundle) if screen else production_evidence(bundle)
+                if selected.sources:
+                    return selected,plan
+                raise RuntimeError("science_sources_unavailable: no relevant official passages")
             except RuntimeError as exc:
                 if not str(exc).startswith("science_sources_unavailable:"):
                     raise

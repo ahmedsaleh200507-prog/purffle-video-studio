@@ -93,10 +93,10 @@ def reference_relevant(topic, title, excerpt):
             return False
     # A generic pair of words such as northern/light is not evidence
     # about the aurora. Require the physical phenomenon in the actual text.
-    if re.search(r"\b(?:auroras?|northern lights|southern lights|nordlichter?|polarlichter?)\b",topic,re.I):
-        if not re.search(r"\b(?:auroras?|northern lights|southern lights|nordlichter?|polarlichter?)\b",title+" "+excerpt,re.I):
+    if re.search(r"\b(?:auroras?|northern lights|southern lights|nordlicht(?:er)?|polarlicht(?:er)?)\b",topic,re.I):
+        if not re.search(r"\b(?:auroras?|northern lights|southern lights|nordlicht(?:er)?|polarlicht(?:er)?)\b",title+" "+excerpt,re.I):
             return False
-        if not re.search(r"\b(?:atmospher\w*|magnet\w*|solar wind|electrons?|sonnenwind|elektronen?|polarlichter?)\b",excerpt,re.I):
+        if not re.search(r"\b(?:atmospher\w*|magnet\w*|solar wind|electrons?|sonnenwind|elektronen?|polarlicht(?:er)?)\b",excerpt,re.I):
             return False
     if research_family(topic) == "lunar_red" and re.search(r"prophec|astrolog|apocalyp|prophezei|horoskop", title, re.I):
         return False
