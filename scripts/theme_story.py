@@ -144,27 +144,33 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                         editor_role["accepted"].extend(alternate_editor["accepted"])
                     if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
-                        from editorial_quality import audit_claim_support
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
-                        preference="qwen/qwen3.8-27b" if settings.language=="en" else None
-                        with model_role("fact_reviewer",prefer=preference,exclude=previous_models,allow_reuse=True) as fact_role:
-                            verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
-                        if verdict["state"]=="unavailable" and fact_role["accepted"]:
-                            # An accepted JSON response can still omit valid source
-                            # proof. Retry this review once, not the writer. Never
-                            # shop for a positive verdict after a substantive rejection.
-                            failed_reviewers=set(fact_role["accepted"])
-                            first_verdict=dict(verdict)
-                            # Prefer a different reviewer, but do not exclude the
-                            # only reachable endpoint from a single corrective
-                            # attempt on the *same* narration.
-                            with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers,allow_reuse=True) as retry_role:
-                                verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),
-                                    retry_reason=first_verdict.get("reason","Incomplete review"))
-                            verdict["prior_technical_verdict"]=first_verdict
-                            fact_role["accepted"].extend(retry_role["accepted"])
+                        verdict=quality.pop("combined_claim_review",None)
+                        if verdict is not None:
+                            # The independent-of-writer editor already checked every
+                            # spoken block and valid source anchors in this call.
+                            fact_role={"accepted":list(editor_role["accepted"])}
+                        else:
+                            from editorial_quality import audit_claim_support
+                            preference="qwen/qwen3.8-27b" if settings.language=="en" else None
+                            with model_role("fact_reviewer",prefer=preference,exclude=previous_models,allow_reuse=True) as fact_role:
+                                verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                            if verdict["state"]=="unavailable" and fact_role["accepted"]:
+                                # An accepted JSON response can still omit valid source
+                                # proof. Retry this review once, not the writer. Never
+                                # shop for a positive verdict after a substantive rejection.
+                                failed_reviewers=set(fact_role["accepted"])
+                                first_verdict=dict(verdict)
+                                # Prefer a different reviewer, but do not exclude the
+                                # only reachable endpoint from a single corrective
+                                # attempt on the *same* narration.
+                                with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers,allow_reuse=True) as retry_role:
+                                    verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),
+                                        retry_reason=first_verdict.get("reason","Incomplete review"))
+                                verdict["prior_technical_verdict"]=first_verdict
+                                fact_role["accepted"].extend(retry_role["accepted"])
                         quality["independent_claim_review"]=verdict
-                        quality["reviewer_model_reused"]=bool(previous_models & set(fact_role["accepted"]))
+                        quality["reviewer_model_reused"]=bool((set(writer_role["accepted"]) if verdict.get("mode")=="combined_editorial_and_material_fact_review" else previous_models) & set(fact_role["accepted"]))
                         if verdict["state"]=="unavailable":
                             quality.update(state="science_review_unavailable",reason=verdict["reason"])
                         if verdict["state"]=="passed" and verdict.get("claim_anchors"):

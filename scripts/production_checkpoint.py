@@ -131,8 +131,8 @@ def evidence_from(value):
 def save_approved_story(store,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts):
     if store is None or quality.get("state")!="passed":
         return
-    # A cached positive editorial score is insufficient without the full
-    # independent all-block factual verdict. Never cache an unapproved draft.
+    # A positive score alone is insufficient: require an all-block material
+    # factual verdict, either combined with editing or from a separate review.
     if quality.get("independent_claim_review",{}).get("state")!="passed":
         return
     from dataclasses import asdict

@@ -319,3 +319,31 @@ def test_blanket_outcome_claim_cannot_expand_specific_study_even_with_yes_verdic
     verdict=audit_claim_support(llm,evidence.topic,draft,evidence,anchors)
     assert verdict["state"]=="rejected"
     assert verdict["all_material_claims_supported"] is False
+
+
+def test_production_editor_combines_complete_material_check_in_one_call(monkeypatch):
+    monkeypatch.setenv("PURFFLE_EVIDENCE_ANCHORS","1")
+    monkeypatch.setenv("PURFFLE_ANSWER_FIRST_RESEARCH","1")
+    quote="Passive support can maintain the one-legged posture without active muscular force."
+    line="Flamingos can use passive support to stand on one leg."
+    evidence=Evidence("Why do flamingos stand on one leg?",({"id":"s","excerpt":quote},),"model_screened_reference")
+    draft=story(line,"That is the surprising part.")
+    result=good()
+    result["anchors"]=[{"scene":1,"claim":"use passive support to stand on one leg","source_id":"s","quote":quote,"role":"mechanism"}]
+    result["scene_checks"]=[{"scene":1,"material_claims_supported":True,"reason":"Supported posture mechanism"},
+                            {"scene":2,"material_claims_supported":True,"reason":"Rhetorical closing"}]
+    llm=Mock()
+    llm.complete_json.return_value=result
+    review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
+    assert review["state"]=="passed"
+    assert review["combined_claim_review"]["mode"]=="combined_editorial_and_material_fact_review"
+    llm.complete_json.assert_called_once()
+    assert "scene_checks" in llm.complete_json.call_args.args[2]["required"]
+    result["scene_checks"][1]["material_claims_supported"]=False
+    review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
+    assert review["state"]=="revision_required"
+    assert "combined_claim_review" not in review
+    result["no_unsupported_or_misleading_claims"]=True
+    result["scene_checks"]=result["scene_checks"][:1]
+    review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
+    assert "combined_claim_review" not in review
