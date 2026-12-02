@@ -245,9 +245,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             finally:
                 picture_wait_seconds+=round(time.monotonic()-started,3)
         try:
-            # A tiny shortfall does not warrant two more minutes of stock
-            # searches. Fit the existing approved story instead.
-            return try_extend(total) if total>coverage and (coverage<MIN_COVERAGE or total-coverage>1.5) else coverage
+            # Preserve approved speech: even a tiny shortfall deserves one
+            # short attempt to add verified footage before rewriting.
+            return try_extend(total) if total>coverage else coverage
         finally:
             release_engines()
     def check(screenplay):
