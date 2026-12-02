@@ -48,16 +48,19 @@ def test_complete_caption_timing_cannot_hide_missing_sentence(tmp_path):
         validate_timeline(video,captions,expected_size=(160,284),expected_duration=8)
 
 
-def test_narration_mp3_is_real_decodable_audio(tmp_path):
-    from output_qa import export_narration_mp3
+def test_existing_probe_reused_without_weakening_full_decode(tmp_path):
+    from unittest.mock import patch
     video,captions=render(tmp_path)
-    output=tmp_path/"narration.mp3"
-    result=export_narration_mp3(video,output,3)
-    assert result["codec"]=="mp3" and result["full_decode"]
-    assert output.stat().st_size>1024
-    with pytest.raises(RuntimeError,match="invalid_narration_mp3"):
-        export_narration_mp3(video,tmp_path/"bad.mp3",15)
-    assert not (tmp_path/"bad.mp3").exists()
+    info={"width":160,"height":284,"fps":30.0,"format_duration":3.0,
+          "has_audio":True,"codec":"h264","audio_codec":"aac"}
+    with patch("output_qa.subprocess.run",wraps=subprocess.run) as run:
+        result=validate_timeline(video,captions,expected_size=(160,284),
+             verified_probe=info,expected_codecs=("h264","aac"))
+    assert result["probe_reused"] and result["full_decode"]
+    assert run.call_count==1 and run.call_args.args[0][0]=="ffmpeg"
+    with pytest.raises(RuntimeError,match="invalid_video_or_audio_codec"):
+        validate_timeline(video,captions,expected_size=(160,284),
+            verified_probe={**info,"audio_codec":"mp3"},expected_codecs=("h264","aac"))
 
 
 def test_approved_dry_audio_checkpoint_is_preserved_without_video(tmp_path):

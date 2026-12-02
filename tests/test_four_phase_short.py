@@ -144,10 +144,11 @@ def test_pipeline_enforces_editorial_audit_before_narrator_and_saves_zip_report(
     batch = (root / "scripts" / "batch.py").read_text()
     palette = (root / "scripts" / "media_first.py").read_text()
     assert "target_seconds=24" in renderer
-    assert "choose_duration_seconds(" in renderer
+    assert "prepared_voice.total" in renderer
     assert "studio.s = s" in renderer
     assert renderer.index("audit_storyboard(") < renderer.index("studio.produce(")
-    assert renderer.index("screen_narration(") < renderer.index("studio.produce(")
+    assert renderer.index("prepare_inputs(") < renderer.index("studio.produce(")
+    assert "studio.make(" not in renderer
     assert "RETENTION_REPORT=" in batch
     assert "retention_report=" in renderer
     assert "storyboard_writer_brief(" in palette

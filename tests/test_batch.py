@@ -159,16 +159,20 @@ def test_failed_video_releases_incomplete_footage_reservations(tmp_path, monkeyp
     assert ledger.read_bytes() == original
 
 
-def test_native_720_retry_only_when_real_crop_rejection(monkeypatch):
-    monkeypatch.setenv("RESOLUTION", "1080x1920")
-    failed = {"status": "failed", "failure_category": "insufficient_verified_clips",
-              "failure_details": {
-        "rejection_categories": {"insufficient_native_resolution": 2}}}
-    assert batch.should_retry_at_720p(failed)
-    assert not batch.should_retry_at_720p({"status": "failed",
-        "failure_details": {"rejection_categories": {"metadata_rejected": 4}}})
-    monkeypatch.setenv("PURFFLE_AUTO_720_FALLBACK", "0")
-    assert not batch.should_retry_at_720p(failed)
-    monkeypatch.setenv("PURFFLE_AUTO_720_FALLBACK", "1")
-    monkeypatch.setenv("RESOLUTION", "720x1280")
-    assert not batch.should_retry_at_720p(failed)
+def test_failed_job_cannot_switch_to_720p_or_offline_renderer(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(batch,"ROOT",tmp_path)
+    monkeypatch.setenv("RESOLUTION","720x1280")
+    monkeypatch.setenv("PURFFLE_SINGLE_SHORTS_PIPELINE","0")
+    monkeypatch.setenv("PURFFLE_MEDIA_FIRST","0")
+    def worker(*args,**kwargs):
+        env=kwargs["env"]
+        assert env["RESOLUTION"]=="1080x1920"
+        assert env["PURFFLE_SINGLE_SHORTS_PIPELINE"]=="1"
+        assert env["PURFFLE_MEDIA_FIRST"]=="1"
+        assert env["TTS_ENGINE"]=="piper"
+        return SimpleNamespace(returncode=1,stdout=[],wait=lambda timeout=None:1)
+    monkeypatch.setattr(batch.subprocess,"Popen",worker)
+    result=batch.run_job(1,"en|Why is ice slippery?",tmp_path)
+    assert result["status"]=="failed" and result["mp4"] is None
+    assert result["recovery_skipped"]=="single_pipeline_quality_policy"

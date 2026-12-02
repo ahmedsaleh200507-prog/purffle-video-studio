@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from batch import failure_details, should_retry_at_720p
+from batch import failure_details
 from media_first import footage_failure_feedback, prepare_verified_palette
 from visual_director import footage_feedback, use_footage_feedback
 
@@ -59,12 +59,6 @@ def test_batch_uses_unavailable_scene_not_an_earlier_failed_alias(tmp_path, monk
     assert details["scene"] == 2
     assert details["query"] == "lightning storm"
     assert details["rejection_categories"] == {"insufficient_native_resolution": 1}
-    failed_result = {"status": "failed", "failure_category": "insufficient_verified_clips",
-                     "failure_details": details}
-    monkeypatch.setenv("RESOLUTION", "1080x1920")
-    assert should_retry_at_720p(failed_result) is True
-    monkeypatch.setenv("RESOLUTION", "720x1280")
-    assert should_retry_at_720p(failed_result) is False
 
 
 def test_failed_palette_keeps_every_rejection_for_real_diagnosis(tmp_path, monkeypatch):

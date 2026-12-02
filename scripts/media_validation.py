@@ -436,7 +436,16 @@ class QualityValidator:
         # meet source-HD policy while still requiring enlargement after 9:16 crop.
         target_width, target_height = (int(v) for v in os.environ.get("RESOLUTION", "720x1280").lower().split("x"))
         portrait_crop_width = min(width, height * target_width / target_height)
-        return {"width": width, "height": height, "coded_width": coded_width, "coded_height": coded_height,
+        audio=next((s for s in data.get("streams",[]) if s.get("codec_type")=="audio"),{})
+        try:
+            format_duration = float(data.get("format",{}).get("duration") or duration)
+            if not 0 < format_duration < float("inf"):
+                format_duration = duration
+        except (ValueError, TypeError):
+            format_duration = duration
+        return {"has_audio":bool(audio),"audio_codec":audio.get("codec_name"),
+                "format_duration":format_duration,
+                "width": width, "height": height, "coded_width": coded_width, "coded_height": coded_height,
                 "rotation": rotation, "container": data.get("format", {}).get("format_name", ""), "fps": round(fps, 4), "duration": duration,
                 "codec": codec, "source_full_hd": min(width, height) >= 1080,
                 "source_4k": min(width, height) >= 2160,

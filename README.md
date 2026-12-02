@@ -57,3 +57,7 @@ Wikimedia, NASA, Internet Archive, USGS ve Free Nature Stock anahtarsız adaptö
 Python 3.12, FFmpeg/FFprobe, `pip install -r requirements-dev.txt`, ayrıca `torch==2.6.0+cpu` (resmi PyTorch CPU index). `python -m pytest -q` ve `python -m compileall -q scripts sitecustomize.py` çalıştırılır. Ağsız mock testler canlı API/üretim kanıtı değildir; sentetik FFmpeg dosyaları yalnız test fixture'ıdır.
 
 Upstream commit `514fd2547227b98d951dfc1489fc8c7ce72f1b68` ve runtime SHA denetimi korunur. OpenMontage AGPL-3.0 kaynakları mimari inceleme içindir; kod veya bağımlılık kopyalanmadı. Eski `docs/` raporları tarihlerindeki durumu anlatır; V4 için bu README ve V4 raporu esas alınır.
+
+### Shorts production contract
+
+The active Shorts renderer has one coverage-first pipeline. Legacy offline/720p and literal sentence-to-clip rendering are not production alternatives. Offline unit regressions are centralized in the existing Action Window audit; live provider and CPU model audits remain explicitly runnable without consuming quota on unrelated commits. Production installs runtime dependencies rather than pytest. Output still requires the source/voice/caption evidence, actual rendered opening, independently reviewed footage and complete timeline decode. Separate experimental long-video features remain separate.

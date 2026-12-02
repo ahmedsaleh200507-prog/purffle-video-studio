@@ -18,7 +18,7 @@ def write_json(path: Path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.tmp')
     content = json.dumps(value, ensure_ascii=False, indent=2)
-    for name in ('GROQ_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY', 'COVERR_API_KEY', 'COVER2', 'NPS_API_KEY', 'VECTEEZY_API_KEY', 'EUROPEANA_API_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'HF_TOKEN'):
+    for name in ('GROQ_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY', 'COVERR_API_KEY', 'COVER2', 'NPS_API_KEY', 'VECTEEZY_API_KEY', 'EUROPEANA_API_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'HF_TOKEN'):
         secret = os.environ.get(name, '')
         if secret:
             content = content.replace(secret, '[REDACTED]')
@@ -278,30 +278,9 @@ def _restore_footage_ledger(path: Path, previous: bytes | None):
         temp.replace(path)
 
 
-def should_retry_at_720p(result):
-    """Retry only a verified native-crop rejection, never random source gaps."""
-    if (result.get('status') == 'ok'
-            or os.environ.get('PURFFLE_AUTO_720_FALLBACK', '1') != '1'
-            or os.environ.get('RESOLUTION', '720x1280').lower() != '1080x1920'):
-        return False
-    # V5 #105: failed SCIENCE checks accidentally triggered a native-720
-    # VIDEO retry because an old/partial footage report also contained crop
-    # rejections. Changing resolution cannot repair an unsourced claim, and
-    # burned the last free daily Groq tokens on a second full story.
-    if result.get('failure_category') not in (
-            'insufficient_verified_clips', 'insufficient_native_resolution'):
-        return False
-    rejections = (result.get('failure_details') or {}).get('rejection_categories') or {}
-    return int(rejections.get('insufficient_native_resolution', 0)) > 0
-
-
-def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
-            resolution_override: str | None = None):
+def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
     target = out / f'video_{index:02d}'
     target.mkdir(parents=True, exist_ok=True)
-    # When a failed 1080p attempt retries at 720p, never leave an old
-    # INCOMPLETE preview in the same artifact if the retry succeeds.
-    (target / 'PREVIEW_INCOMPLETE.mp4').unlink(missing_ok=True)
     result = {'index': index, 'topic': raw, 'original_input': raw, 'status': 'failed',
               'mp4': None, 'producer_commit': _producer_revision()}
     started = time.monotonic()
@@ -312,11 +291,14 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         lang, topic = parse_topic(raw)
         result.update(language=lang, topic=topic)
         env = os.environ.copy()
-        if resolution_override is not None:
-            if resolution_override != '720x1280':
-                raise ValueError('Automatic resolution fallback is limited to native 720p')
-            env['RESOLUTION'] = resolution_override
-        result['resolution'] = env.get('RESOLUTION', '720x1280')
+        # A single production contract irrespective of obsolete flags.
+        env.update(RESOLUTION='1080x1920',FPS='30',TTS_ENGINE='piper',
+                   PURFFLE_SINGLE_SHORTS_PIPELINE='1',PURFFLE_MEDIA_FIRST='1',
+                   PURFFLE_THEME_SCRIPT_FIRST='1',PURFFLE_COVERAGE_FIRST='1',
+                   PURFFLE_STAGED_VISUAL_REVIEW='1',PURFFLE_STABLE_QUALITY='1',
+                   PURFFLE_ANSWER_FIRST_RESEARCH='1',PURFFLE_EVIDENCE_ANCHORS='1',
+                   PURFFLE_NO_ATTRIBUTION='1')
+        result['resolution'] = env['RESOLUTION']
         reviewed_script=target/'reviewed-script.json'
         reviewed_script.unlink(missing_ok=True)
         env.update(PURFFLE_STRICT='1', LANGUAGE=lang, VIDEO_TOPIC=topic,
@@ -324,7 +306,6 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
                    FOOTAGE_REPORT=str((target / 'footage-report.json').resolve()),
                    MEDIA_FIRST_REPORT=str((target / 'media-first-plan.json').resolve()),
                    MEDIA_FIRST_WORK_DIR=str((target / 'media-first-work').resolve()),
-                   PURFFLE_MEDIA_FIRST=os.environ.get('PURFFLE_MEDIA_FIRST', '1'),
                    VOICE_REPORT=str((target / 'voice-report.json').resolve()),
                    SCIENCE_REPORT=str((target / 'science-report.json').resolve()),
                    RETENTION_REPORT=str((target / 'retention-report.json').resolve()),
@@ -341,7 +322,7 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
                                     cwd=ROOT, start_new_session=True)
             def relay():
                 for line in proc.stdout:
-                    for name in ('GROQ_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY', 'COVERR_API_KEY', 'COVER2', 'NPS_API_KEY', 'VECTEEZY_API_KEY', 'EUROPEANA_API_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'HF_TOKEN'):
+                    for name in ('GROQ_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY', 'COVERR_API_KEY', 'COVER2', 'NPS_API_KEY', 'VECTEEZY_API_KEY', 'EUROPEANA_API_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'HF_TOKEN'):
                         secret = env.get(name, '')
                         if secret:
                             line = line.replace(secret, '[REDACTED]')
@@ -365,9 +346,8 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
         if job.get('status') != 'ok' or not job.get('mp4') or not Path(job['mp4']).is_file():
             raise RuntimeError('Worker did not provide a validated successful MP4')
         result.update(job)
-        if os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1":
-            result["editorial_review"]="pending_human_review"
-            result["publication_ready"]=False
+        result["editorial_review"]="pending_human_review"
+        result["publication_ready"]=False
         # A missing Shorts title must never undo a successfully validated MP4.
         try:
             from youtube_metadata import attach_title_to_video
@@ -386,38 +366,9 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
             '[BILLING_URL_REDACTED]', safe_error)
         result.update(status='failed', error=safe_error[:1400],
                       exception_type=type(exc).__name__, mp4=None)
-        if os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1":
-            # One production path: never spend a second full budget or
-            # turn an unverified alternate render into a success.
-            result.update(recovery_skipped="single_pipeline_quality_policy",
-                          editorial_review="not_available",publication_ready=False)
-        else:
-            # No more 0/5 MP4 batches simply because Gemini/Groq return 503/429.
-            # Build a REAL fully decodable Shorts MP4 with self-contained 2D
-            # educational scenes and local speech. This is NOT an 8s diagnostic
-            # card or a misleading stock/video verification result.
-            from offline_video import make_video as make_offline_video
-            try:
-                lang, offline_topic = parse_topic(raw)
-                if os.environ.get('PURFFLE_REAL_ONLY_RECOVERY')=='1':
-                    from short_recovery import recover_short
-                    offline=recover_short(offline_topic,lang,target)
-                else:
-                    offline = make_offline_video(
-                        topic=offline_topic, language=lang, mode='short',
-                        output=target/'fallback-video.mp4', root=target)
-                result.update(offline)
-                result.update(language=lang, topic=offline_topic,
-                              source_error=safe_error[:500],
-                              stage='mixed_media_review' if offline.get('status')=='review' else 'offline_complete',
-                              fallback_reason='normal_pipeline_unavailable')
-                print(f"[FALLBACK SHORT] video={index} "
-                      f"path={result['mp4']} mode={result.get('quality_mode')}",
-                      flush=True)
-            except Exception as fallback_exc:
-                # Technical failures (no FFmpeg, disk full) remain true errors.
-                result['offline_error'] = (
-                    type(fallback_exc).__name__ + ': ' + str(fallback_exc))[:500]
+        # Real footage only: never substitute an offline slideshow or second renderer.
+        result.update(recovery_skipped="single_pipeline_quality_policy",
+                      editorial_review="not_available",publication_ready=False)
     finally:
         if result['status'] != 'ok':
             # Do not replace a real film with a diagnostic PREVIEW clip.
@@ -430,13 +381,9 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
                 partial.unlink(missing_ok=True)
             for stale_title in (target / 'render').rglob('YouTube_Title.txt'):
                 stale_title.unlink(missing_ok=True)
-        # Download paths in the report are provenance; raw sources are transient.
-        # Do this only after the worker/process group has stopped and rendered.
-        # A second emergency recovery can reuse verified source files and
-        # their hashes instead of downloading them all again.
-        if (result.get('mp4') and result['status'] in ('ok','review')
-                or os.environ.get("PURFFLE_SINGLE_SHORTS_PIPELINE")=="1"):
-            shutil.rmtree(ROOT / 'media_cache' / 'downloads', ignore_errors=True)
+        # Accepted bytes are retained by the existing checkpoint. Delete
+        # transient downloads only after the worker/process group has stopped.
+        shutil.rmtree(ROOT / 'media_cache' / 'downloads', ignore_errors=True)
         if result['status'] != 'ok':
             checkpoint=target/'approved-narration'
             if all((checkpoint/name).is_file() and (checkpoint/name).stat().st_size>0
@@ -462,10 +409,8 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500, *,
                     chr(10).join(str(x.get('error', '')) for x in details.get('voice_attempts', [])),
                     details)
                 write_json(target / 'report.json', result)
-            selected = [x for x in lines if any(s in x for s in ('[SOURCE', '[SELECTED', '[REJECT', '[SCENE'))]
-            print('\n'.join(selected), flush=True)
-            if result['status'] != 'ok':
-                print('\n'.join(lines[-50:]), flush=True)
+            # Every worker line was already relayed and persisted. Do not
+            # print source/rejection logs and the final traceback twice.
         print(f"[VIDEO END] index={index} status={result['status']}", flush=True)
     return result
 
@@ -518,7 +463,7 @@ def write_consolidated_diagnostics(out: Path, results: list):
     # Reuse the existing atomic writer's secret-redaction policy.
     destination = ROOT / 'PURFFLE_DIAGNOSTICS.txt'
     content = "\n".join(lines) + "\n"
-    for key in ('GROQ_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY',
+    for key in ('GROQ_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'PIXABAY_API_KEY', 'PEXELS_API_KEY',
                 'COVERR_API_KEY', 'COVER2', 'NPS_API_KEY', 'VECTEEZY_API_KEY', 'EUROPEANA_API_KEY', 'GITHUB_TOKEN',
                 'GH_TOKEN', 'HF_TOKEN'):
         secret = os.environ.get(key, '')
@@ -553,8 +498,7 @@ def write_consolidated_diagnostics(out: Path, results: list):
 
 def should_retry_approved_stages(result,target):
     """One bounded stage-only retry; never launch another full production."""
-    if (os.getenv("PURFFLE_SINGLE_SHORTS_PIPELINE")!="1" or
-            not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok" or
+    if (not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok" or
             result.get("producer_commit")!=_producer_revision()):
         return False
     if float(result.get("seconds") or 0)>=900:
@@ -615,21 +559,6 @@ def main():
             continue
         result = resume_completed_job(index, raw, out) or run_job(index, raw, out)
         result = retry_approved_stages(index,raw,out,result)
-        if should_retry_at_720p(result):
-            original_error = {
-                'failure_category': result.get('failure_category'),
-                'error': result.get('error', '')[:300],
-            }
-            print(f'[NATIVE-720 RETRY] video={index} 1080x1920 portrait crop unavailable; '
-                  'retrying once at 720x1280 with the same strict scene gates', flush=True)
-            retry = run_job(index, raw, out, resolution_override='720x1280')
-            retry['resolution_fallback'] = {
-                'from': '1080x1920', 'to': '720x1280',
-                'reason': 'source_native_portrait_crop_unavailable',
-                'first_attempt': original_error,
-            }
-            result = retry
-            write_json(out / f'video_{index:02d}' / 'report.json', result)
         # Existing successfully rendered MP4s may predate this new upload file.
         if result.get('status') == 'ok' and not result.get('youtube_title'):
             try:

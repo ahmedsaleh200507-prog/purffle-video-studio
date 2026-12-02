@@ -6,7 +6,6 @@ on:
     paths:
       - 'scripts/local_llm.py'
       - 'scripts/long_llm.py'
-      - 'scripts/science_sources.py'
       - 'tests/test_local_llm.py'
       - '.github/workflows/local-llm-test.yml'
 permissions:

@@ -1,14 +1,6 @@
 name: '14 - Test Event and Theme Review'
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/event_theme_review.py'
-      - 'scripts/visual_director.py'
-      - 'scripts/studio_runtime.py'
-      - 'tests/test_event_theme_review.py'
-      - '.github/workflows/event-theme-audit.yml'
 permissions:
   contents: read
 jobs:
