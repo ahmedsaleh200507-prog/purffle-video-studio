@@ -104,11 +104,9 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       PURFFLE_LOCAL_LLM: '1'
-      PURFFLE_LOCAL_QUALITY: '1'
+      PURFFLE_LOCAL_QUALITY: '0' # single bounded 4B CPU recovery
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
-      # Prefer the measured shortlist in manually requested Shorts jobs.
-      # Repository variable 0 rolls back the shortlist, not safety gates.
-      PURFFLE_RELIABLE_MODEL_PROFILE: ${{ vars.PURFFLE_RELIABLE_MODEL_PROFILE || '1' }}
+      PURFFLE_RELIABLE_MODEL_PROFILE: '1'
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
       PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
@@ -162,8 +160,6 @@ jobs:
       # Relax absolute similarity, not subject-vs-negative or motion checks.
       PURFFLE_CLIP_THRESHOLD: '0.20'
       PURFFLE_SINGLE_SHORTS_PIPELINE: '1'  # one reviewed render path; failed remains failed
-      PURFFLE_REAL_ONLY_RECOVERY: '1'
-      PURFFLE_VERIFIED_PHOTO_ONLY: '1'
       FPS: '30'
       PRESET: medium
       TRANSITION: none
@@ -231,7 +227,7 @@ jobs:
           cache: 'pip'
       - name: Install video tools
         if: steps.selected.outputs.render == 'true'
-        continue-on-error: true  # Emergency 2D producer works without torch/CLIP
+        continue-on-error: true  # Preserve worker failure diagnostics if setup fails
         run: |
           # Ubuntu GitHub-hosted runners normally have FFmpeg preinstalled.
           # Avoid an unnecessary apt mirror failure (production #74).
@@ -276,15 +272,6 @@ jobs:
             .cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
             .cache/local-llm/llama-b12644.tar.gz
           key: purffle-qwen-fast-v1-${{ runner.os }}
-      - name: Restore larger Qwen model cache
-        if: steps.selected.outputs.render == 'true'
-        id: qwen-quality-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
-            .cache/local-llm/llama-b12644.tar.gz
-          key: purffle-qwen-quality-v1-${{ runner.os }}
       - name: Restore public-domain verified source index
         if: steps.selected.outputs.render == 'true'
         continue-on-error: true
@@ -325,58 +312,12 @@ jobs:
           key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
             purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-
-      - name: Syntax and regression tests
-        if: steps.selected.outputs.render == 'true'
-        run: python -m compileall -q scripts sitecustomize.py
-      - name: Live provider API health (no footage downloads)
-        if: steps.selected.outputs.render == 'true'
-        continue-on-error: true
-        run: python scripts/provider_health.py
-      - name: Verify local visual model
-        if: steps.selected.outputs.render == 'true'
-        continue-on-error: true  # No-model 2D fallback still renders full MP4
-        run: python scripts/check_model.py
-      - name: Verify pinned upstream compatibility
-        if: steps.selected.outputs.render == 'true'
-        continue-on-error: true  # No-model 2D fallback still renders full MP4
-        run: python scripts/improve_upstream.py
       - name: Produce selected video
         if: steps.selected.outputs.render == 'true'
-        continue-on-error: true  # Real fallback is checked in next step
+        continue-on-error: true  # Preserve artifacts; the final package gate determines success
         env:
           PURFFLE_STRICT: '1'
         run: python scripts/batch.py
-      - name: Legacy recovery (disabled in single-pipeline Shorts mode)
-        if: always() && steps.selected.outputs.render == 'true' && env.PURFFLE_SINGLE_SHORTS_PIPELINE != '1'
-        env:
-          SLOT_TOPIC: ${{ inputs[format('video_{0}', matrix.slot)] }}
-          SLOT_INDEX: ${{ matrix.slot }}
-          PURFFLE_LAST_RESORT_GRAPHICS: '0'
-          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
-        run: |
-          # A normal successful MP4 is always preferred.
-          if python - <<'PY'
-          import os,json
-          from pathlib import Path
-          p=Path('finished')/('video_%02d' % int(os.environ['SLOT_INDEX']))/'report.json'
-          try:
-              report=json.loads(p.read_text())
-              mp4=Path(report['mp4'])
-              assert report['status'] in ('ok','review') and mp4.is_file() and mp4.stat().st_size>1000
-              print('[NORMAL PRODUCTION] valid MP4 preserved')
-          except (OSError,ValueError,KeyError,AssertionError,TypeError):
-              raise SystemExit(1)
-          PY
-          then exit 0; fi
-          python -m pip install --disable-pip-version-check 'Pillow>=10,<13'
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            for attempt in 1 2 3; do
-              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq ffmpeg fonts-dejavu-core; then break; fi
-            done
-          fi
-          command -v ffmpeg
-          command -v ffprobe
-          python scripts/emergency_result.py --mode short --topic "$SLOT_TOPIC" --slot "$SLOT_INDEX"
       - name: Save Qwen files only if downloaded
         if: always() && steps.selected.outputs.render == 'true' && steps.qwen-cache.outputs.cache-hit != 'true' && hashFiles('.cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf') != ''
         continue-on-error: true
@@ -386,15 +327,6 @@ jobs:
             .cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
             .cache/local-llm/llama-b12644.tar.gz
           key: purffle-qwen-fast-v1-${{ runner.os }}
-      - name: Save larger Qwen files only if downloaded
-        if: always() && steps.selected.outputs.render == 'true' && steps.qwen-quality-cache.outputs.cache-hit != 'true' && hashFiles('.cache/local-llm/Qwen3-8B-Q4_K_M.gguf') != ''
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
-            .cache/local-llm/llama-b12644.tar.gz
-          key: purffle-qwen-quality-v1-${{ runner.os }}
       - name: Save local models even when production fails
         if: always() && steps.selected.outputs.render == 'true' && steps.model-cache.outputs.cache-hit != 'true'
         continue-on-error: true

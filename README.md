@@ -11,10 +11,7 @@ Mevcut Purffle ve sabitlenmiş `purffle-shorts` motoru üzerinde: konu → denet
 
 ## Video üretimi ve uzun belgesel kalite şartı
 
-**Shorts (9:16):** Normal stok görüntülü üretim başarısız olursa ücretsiz,
-çevrimdışı 2D açıklama videosu oluşturulabilir. Bu alternatif gerçek stok
-çekim içermez ve teknik olarak oynatılabilir MP4 olması yayın kalitesini
-garantilemez.
+**Shorts (9:16):** Tek gerçek görüntülü üretim zinciri kullanılır. Onaylı kaynak, metin, Piper WAV ve doğrulanmış klipler checkpoint üzerinden korunur; eksik görüntü veya model erişimi nedeniyle yapay 2D video ya da başka bir ses üretilmez. Tek zorunlu nihai medya çıktısı senkron altyazılı, seslendirmeli MP4'tür. Ayrı MP3 dışa aktarılmaz. Metin, altyazı ve kalite kayıtları doğrulama/kurtarma için saklanır.
 
 **Uzun video (16:9):** Gerçek 9–11 dakikalık belgesel ancak kapsamlı,
 tekrarsız 14 bölüm ve en az 1200 konuşulan kelime, yeterince çeşitli
@@ -31,11 +28,11 @@ başarı garanti edilemez.
 
 ## Görüntü eşleştirme
 
-Her sahnenin konusu, nesnesi, eylemi, ortamı ve her anlatım cümlesi raporlanır. İngilizce sorgular ve sınırlı Almanca görsel sözlük desteklenir; bilinmeyen kelimelerde senaristin İngilizce görsel planı kullanılır. Tam çeviri modeli değildir.
+Shorts montajı anlatım bloklarından bağımsızdır: ana konuyla doğrudan ilişkili gerçek klipler aranır; her cümlenin birebir görüntüsü gerekmez. İngilizce sorgular ve mevcut Almanca görsel sözlük kullanılır; gerçek dosya süreleriyle doğrulanmış görüntüler ölçülen Piper anlatımına göre yerleştirilir.
 
 Kaynaklar en fazla dört ağ isteği paralelliğiyle taranır. Önce kesin sorgu tüm kaynaklarda denenir; sonra alternatif eylem/nesne/ortam sorguları denenir. HTTP çağrıları kaynak başına hız sınırı, metadata cache, kota devre kesicisi ve sahne süresiyle sınırlıdır. İndirme, FFprobe ve CLIP incelemesi CPU/RAM için sırayla yapılır. Aynı gereksinim için reddedilmiş klip alias aramasında yeniden indirilmez.
 
-Hafif CPU metadata elemesi nesne kapsamını ve bilinen çelişkileri inceler. Son karar ayrıca lisans, gerçek çözünürlük, süre, hareket ve kullanılan karelerde CPU CLIP gerektirir. **Metadata tek başına görsel doğrulama değildir.** CLIP yüklenemezse ilgisiz stokla devam edilmez. Çok cümleli sahnelerde sonraki cümlenin görünür eylemi de denetlenir. Lav–buz etkileşimi için her iki öznenin kaynak metadata'sında bulunması ve özel kare karşılaştırması gerekir.
+Hafif CPU metadata elemesi nesne kapsamını ve bilinen çelişkileri inceler. Son karar ayrıca lisans, gerçek çözünürlük, süre, hareket ve kullanılan karelerde CPU CLIP gerektirir. **Metadata tek başına görsel doğrulama değildir.** CLIP yüklenemezse ilgisiz stokla devam edilmez. Kullanılan dikey karelerde gerçek konu, görünürlük, hareket ve lisans doğrulanır; görüntülerin her anlatım cümlesiyle ayrı ayrı eşleşmesi şart değildir.
 
 `match.suitability` uygunluk indeksini, gerekçeleri ve güvenilirlik sınırını kaydeder. Bu indeks olasılık veya ölçülmüş doğruluk değildir; CLIP nedensellik/kimlik/tüm kısa eylemleri ispatlamaz. Düşük uygunluklu aday mevcut bağımsız eşiklerde reddedilir, sonraki aday/sorgu/kaynak denenir. Seçenekler tükenirse açık hata oluşur. Her konuda otomatik sahne yeniden yazımı uygulanmaz; ilgisiz görüntüyle boşluk doldurulmaz.
 

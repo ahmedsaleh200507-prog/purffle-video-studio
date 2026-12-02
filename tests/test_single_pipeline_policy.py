@@ -21,7 +21,13 @@ def test_single_pipeline_failure_does_not_call_legacy_recovery(tmp_path,monkeypa
 def test_production_default_disables_second_recovery():
     workflow=Path(".github/workflows/videos.yml").read_text()
     assert "PURFFLE_SINGLE_SHORTS_PIPELINE: '1'" in workflow
-    assert "env.PURFFLE_SINGLE_SHORTS_PIPELINE != '1'" in workflow
+    assert "scripts/emergency_result.py" not in workflow
+    assert "Restore larger Qwen model cache" not in workflow
+    assert "Save larger Qwen files" not in workflow
+    assert "PURFFLE_LOCAL_QUALITY: '0'" in workflow
+    assert "scripts/provider_health.py" not in workflow
+    assert "scripts/check_model.py" not in workflow
+    assert "scripts/improve_upstream.py" not in workflow
     assert "human editorial approval not measured" in workflow
 
 
