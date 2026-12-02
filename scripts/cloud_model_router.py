@@ -105,6 +105,7 @@ class Router:
         self.clock=clock or time.monotonic
         self.blocked=set()
         self.cooldown={}
+        self.explicit_rate_limits=set()
         self.events=[]
 
     def _event(self,model,status):
@@ -217,7 +218,11 @@ class Router:
         # After trying all healthy cloud options, prefer one explicitly timed
         # short rate-limit reset to an expensive cold CPU fallback or redraft.
         # The same request, role exclusions, and schema remain in force.
-        rate_limited=[]
+        # Preserve a provider's explicit short reset across consecutive
+        # writer/reviewer requests, rather than silently skipping the only
+        # reachable model just because a previous request hit its limit.
+        rate_limited=[pair for pair in candidates if pair[1] in self.explicit_rate_limits
+                      and self.cooldown.get(pair[1],0)>self.clock()]
         if self.reliable:
             candidates.append(("rate_retry",""))
         if self.local and (local[1] not in excluded or (role and role["allow_reuse"])):
@@ -281,9 +286,11 @@ class Router:
                 if role and model in excluded:
                     role["reused"].append(model)
                     print("[TEXT REVIEW] previous model reused after independent alternatives unavailable",model,flush=True)
+                self.explicit_rate_limits.discard(model)
                 self._event(model,"accepted_json")
                 return text
             except ModelError as exc:
+                self.explicit_rate_limits.discard(model)
                 status=exc.status_code
                 self._event(model,"network_unavailable" if exc.detail=="network" else
                             "output_"+exc.detail if exc.detail in ("truncated","incomplete") else "http_or_json_"+str(status))
@@ -294,7 +301,9 @@ class Router:
                 elif status==429:
                     self.cooldown[model]=self.clock()+(exc.retry_after or 65)
                     if self.reliable and exc.retry_after is not None:
-                        rate_limited.append((provider,model))
+                        self.explicit_rate_limits.add(model)
+                        if (provider,model) not in rate_limited:
+                            rate_limited.append((provider,model))
                 elif status==422:
                     self.cooldown[model]=self.clock()+20
                 elif status>=500:

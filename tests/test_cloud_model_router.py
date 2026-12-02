@@ -244,3 +244,26 @@ def test_long_or_daily_rate_limit_never_waits():
                 router.complete(MESSAGES,schema=SCHEMA)
             sleep.assert_not_called()
         assert len(calls)==2
+
+
+def test_explicit_reset_survives_previous_successful_alternate_completion():
+    from cloud_model_router import model_role
+    now=[0.0]
+    calls=[]
+    def send(url,**kw):
+        model=kw["json"]["model"]
+        calls.append(model)
+        if model=="openai/gpt-oss-120b" and calls.count(model)==1:
+            return SimpleNamespace(status_code=429,headers={"Retry-After":"5"},
+                json=lambda:{"error":{"message":"token limit per minute"}})
+        if model=="qwen/qwen3.8-27b":
+            return response() if calls.count(model)==1 else response(503)
+        return response()
+    router=Router({"GROQ_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send,clock=lambda:now[0])
+    with patch("cloud_model_router.time.sleep",side_effect=lambda seconds:now.__setitem__(0,now[0]+seconds)) as sleep:
+        with model_role("writer"):
+            router.complete(MESSAGES,schema=SCHEMA)
+        with model_role("creative_reviewer",exclude={"qwen/qwen3.8-27b"},allow_reuse=True):
+            router.complete(MESSAGES,schema=SCHEMA)
+        sleep.assert_called_once_with(6.0)
+    assert calls==["openai/gpt-oss-120b","qwen/qwen3.8-27b","qwen/qwen3.8-27b","openai/gpt-oss-120b"]

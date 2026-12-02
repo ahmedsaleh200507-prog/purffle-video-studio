@@ -1471,6 +1471,38 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         plan=plan_research_search(llm,topic,language)
     english,queries=plan
     target=english if str(language).startswith("de") and english else topic
+    def production_evidence(bundle):
+        # The live writer and editor repeatedly send the same evidence.
+        # Keep a small, topic-ranked set rather than filling free API quota
+        # with loosely related search hits. No model call or new gate.
+        from topic_footage import words, STOP
+        from question_grounding import animal_subjects
+        from research_fallback import asks_daily_timing, mentions_daily_timing
+        sources=list(bundle.sources)
+        if len(sources)>4:
+            terms=words(target)-STOP
+            subjects=animal_subjects(target)
+            activity=terms-subjects-{"night","day","dusk","dawn"}
+            timing=asks_daily_timing(target)
+            def rank(source):
+                title=str(source.get("title",""))
+                title_words=words(title)
+                excerpt=str(source.get("excerpt",""))
+                named=animal_subjects(title)
+                action=any(a==b or (len(a)>=4 and b.startswith(a))
+                           for a in activity for b in title_words)
+                direct=bool(subjects & title_words)
+                primary=source.get("tier") in {"research_abstract","official_science","university_research"}
+                wrong_subject=bool(subjects and named and not subjects & named)
+                observed=timing and primary and action and mentions_daily_timing(excerpt)
+                return (not wrong_subject, observed, action, direct, primary,
+                        len(terms & title_words),len(terms & words(excerpt)))
+            sources=sorted(sources,key=rank,reverse=True)[:4]
+        if sum(len(str(src.get("excerpt",""))) for src in sources)>6000:
+            limit=6000//len(sources)
+            sources=[dict(src,excerpt=relevant_extract(str(src.get("excerpt","")),target,queries,limit=limit)
+                          if len(str(src.get("excerpt","")))>limit else src["excerpt"]) for src in sources]
+        return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)
     # In the current answer-first pipeline, use live passages even for older
     # curated topics. The old dossier path remains available to legacy users.
     curated=bool(_official_kind(topic))
@@ -1479,7 +1511,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         if official:
             try:
                 bundle=Evidence(str(topic),tuple(official),"model_screened_reference")
-                return (screen_answer_sources(llm,topic,bundle) if screen else bundle),plan
+                return (screen_answer_sources(llm,topic,bundle) if screen else production_evidence(bundle)),plan
             except RuntimeError as exc:
                 if not str(exc).startswith("science_sources_unavailable:"):
                     raise
@@ -1492,7 +1524,10 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             # Retrieval already checks real source relevance. The writer and
             # combined editor will establish material claim support. Keep the
             # actual passages, not a second model's transcription of them.
-            return Evidence(str(topic),bundle.sources,bundle.method),plan
+            compact=production_evidence(bundle)
+            if not compact.sources:
+                raise RuntimeError("science_sources_unavailable: no usable retrieved excerpts")
+            return compact,plan
         return screen_answer_sources(llm,topic,bundle),plan
     except RuntimeError as first:
         if not str(first).startswith("science_sources_unavailable:"):
@@ -1521,4 +1556,4 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                         source.get("tier") == "research_abstract" and mentions_daily_timing(source["excerpt"])))
                 fallback = Evidence(str(topic), tuple(fallback.sources[:6]) + tuple(prior[:3]), fallback.method)
         return (screen_answer_sources(llm,topic,fallback) if screen else
-                Evidence(str(topic),fallback.sources,fallback.method)),plan
+                production_evidence(fallback)),plan

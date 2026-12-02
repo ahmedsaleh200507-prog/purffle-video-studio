@@ -409,3 +409,25 @@ def test_production_live_official_passages_do_not_require_extra_source_review():
         evidence,_=discover_answer_evidence(topic,"de",reviewer,search_plan=("How do auroras form?",("aurora formation",)),screen=False)
     assert evidence.sources==(source,)
     screen.assert_not_called()
+
+
+def test_production_compacts_realistic_mixed_wolf_search_results():
+    topic="Why do wolves howl at night?"
+    observation="All sessions recorded occurred from dusk through early morning. Much of the howling seemed to be involved in the coordination of pack activities."
+    sources=[
+        {"id":"journal-1","title":"Howling at two Minnesota wolf pack summer homesites","tier":"research_abstract","excerpt":observation},
+        {"id":"journal-2","title":"Environmental and social factors influencing wolf howling behavior","tier":"research_abstract","excerpt":"Time of day affected wolves' responses during howling surveys."},
+        {"id":"research-1","title":"Bioacoustic detection of wolves using AI","tier":"research_abstract","excerpt":"Researchers detected wolves with automated audio recordings."},
+        {"id":"research-2","title":"Livestock predation patterns by gray wolves and Persian leopards","tier":"research_abstract","excerpt":"Livestock predation is an important conservation concern."},
+        {"id":"research-3","title":"An ancient dog breed regulates pitch when howling with music","tier":"research_abstract","excerpt":"Dogs respond to music."},
+        {"id":"wiki-1","title":"Night Wolves","tier":"community_edited_reference","excerpt":"A motorcycle club. "*200},
+        {"id":"wiki-2","title":"Howling","tier":"community_edited_reference","excerpt":"Wolves howl to signal their positions to one another and to call the pack to assemble."},
+        {"id":"wiki-3","title":"Japanese wolf","tier":"community_edited_reference","excerpt":"An extinct species of wolf. "*200},
+    ]
+    evidence=Evidence(topic,tuple(sources),"model_screened_reference")
+    with patch("science_sources._official_kind",return_value=None),patch("science_sources.discover_evidence",return_value=evidence):
+        selected,_=discover_answer_evidence(topic,"en",Mock(),search_plan=(topic,("wolf howling daily timing",)),screen=False)
+    ids={src["id"] for src in selected.sources}
+    assert {"journal-1","journal-2","wiki-2"}<=ids
+    assert len(ids)<=4 and not ids.intersection({"wiki-1","research-3"})
+    assert sum(len(src["excerpt"]) for src in selected.sources)<=6000
