@@ -306,6 +306,11 @@ def restored_clips(store,topic,visuals):
                     not LicenseValidator.validate(lic) or lic.get("attribution_required") or
                     not footage_allowed(row["source"],scene_era(plan),row["metadata_text"],row.get("recorded_date",""))):
                 continue
+            if row["source"] == "usgs-video":
+                from video_sources import usgs_subject_families, usgs_subject_matches
+                if (usgs_subject_families(plan["object"]) and
+                        not usgs_subject_matches(plan["object"], row["metadata_text"])):
+                    continue
             require_geography(scene_requirement(plan,topic),row["metadata_text"])
             cap=float(m["capacity"])
             need=float(row["required_seconds"])

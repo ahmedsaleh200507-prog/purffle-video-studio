@@ -675,6 +675,13 @@ class StrictVisuals:
                             raise ValueError(f"Unrelated metadata (score {score:.3f})")
                     else:
                         score = 0.0  # injected test matchers have no metadata model
+                    # Curated official metadata identifies the event, even when
+                    # steam or scenery looks similar to another event in CLIP.
+                    if source == "usgs-video":
+                        from video_sources import usgs_subject_families, usgs_subject_matches
+                        if (usgs_subject_families(data["object"]) and
+                                not usgs_subject_matches(data["object"], item.text)):
+                            raise ValueError("official_catalog_subject_mismatch: source describes another event")
                     from scene_relevance import metadata_evidence
                     evidence = metadata_evidence(data, item.text, director_contract)
                     if staged:
@@ -697,6 +704,7 @@ class StrictVisuals:
                     reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
                     if catalog is not None and any(marker in reason for marker in (
                             "offtopic_bioluminescence:", "offtopic_lava_ocean:",
+                            "official_catalog_subject_mismatch:",
                             "explicit_wrong_animal_metadata:", "explicit_synthetic_footage_metadata",
                             "graphic_or_predation_footage_not_for_general_education")):
                         catalog.excluded.add(item.key)

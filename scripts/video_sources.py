@@ -24,6 +24,23 @@ VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg", "application/ogg", "video
 NASA_POLICY = "https://www.nasa.gov/nasa-brand-center/images-and-media/"
 
 
+# This finite official catalog contains three distinct event families.
+# Shared words such as steam, ocean and eruption do not establish the subject.
+def usgs_subject_families(text):
+    words = set(re.findall(r"[a-z]+", str(text).casefold()))
+    families = {
+        "volcanic": {"lava", "volcano", "volcanoes", "volcanic", "magma", "laze", "kilauea"},
+        "geyser": {"geyser", "geysers", "geothermal"},
+        "slope": {"landslide", "landslides", "rockslide", "rockslides", "debris", "flood", "mudflow"},
+    }
+    return {family for family, terms in families.items() if words & terms}
+
+
+def usgs_subject_matches(query, metadata):
+    requested = usgs_subject_families(query)
+    return bool(requested) and requested <= usgs_subject_families(metadata)
+
+
 def clean(value):
     if isinstance(value, list):
         return " ".join(clean(x) for x in value)
@@ -656,11 +673,8 @@ class ProviderRegistry:
                     "https://creativecommons.org/publicdomain/mark/1.0/"
                 or not isinstance(data.get("clips"), list)):
             raise ProviderError("catalog_invalid", "Unapproved USGS license or schema")
-        # Don't propose lava for generic ocean footage, whales, mirrors, etc.
-        qwords = set(re.findall(r"[a-z]+", query.casefold()))
-        if not qwords.intersection({"lava", "volcano", "volcanic",
-                                   "magma", "eruption", "laze", "kilauea",
-                                   "geyser","geothermal","landslide","debris","flood","mudflow"}):
+        # A shared phenomenon (steam/eruption) is not a subject anchor.
+        if not usgs_subject_families(query):
             return []
         result = []
         for rank, row in enumerate(data["clips"][:48]):
@@ -694,10 +708,7 @@ class ProviderRegistry:
             tags = clean(row.get("tags"))
             if not title or not description or len(description) > 700:
                 continue
-            listed = set(re.findall(r"[a-z]+", (title + " " + description +
-                                                  " " + tags).casefold()))
-            # Require both topic specificity and a source-specific tag.
-            if not qwords.intersection(listed):
+            if not usgs_subject_matches(query, " ".join((title, description, tags))):
                 continue
             try:
                 duration = float(row.get("duration"))
