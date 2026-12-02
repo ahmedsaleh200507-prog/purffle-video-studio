@@ -72,19 +72,20 @@ def test_workflow_contract():
     assert all(reusable[k]['type'] == inputs[k]['type'] and
                reusable[k]['required'] == inputs[k]['required'] for k in inputs)
     # Keep the familiar create-videos label in the Actions UI even though
-    # 10 independent video jobs still render behind the scenes.
+    # only requested video jobs render behind the scenes.
     assert workflow['jobs']['create-videos']['name'].startswith('create-videos | Video')
     assert workflow['jobs']['collect-results']['name'] == 'create-videos'
     job = workflow['jobs']['create-videos']
     assert job['env']['RESOLUTION'] == '1080x1920'
     assert job['permissions'] if 'permissions' in job else workflow['permissions'] == {'contents': 'read'}
-    # Ten slots are queued independently; shared Groq quota requires one at a time.
+    # Only requested slots are queued; shared Groq quota requires one at a time.
     strategy = job['strategy']
     assert strategy['fail-fast'] is False
     assert strategy['max-parallel'] == 1
-    slots = strategy['matrix']['include']
-    assert [s['slot'] for s in slots] == list(range(1, 11))
-    assert [s['input'] for s in slots] == [f'video_{i}' for i in range(1, 11)]
+    slots = strategy['matrix']['slot']
+    assert slots.startswith("${{ fromJSON(format('[1")
+    assert all(f"inputs.video_{i} && ',{i}' || ''" in slots for i in range(2, 11))
+    assert "inputs[format('video_{0}', matrix.slot)]" in str(job['steps'])
     assert all(f'INPUT_{i}' in job['env'] for i in range(1, 11))
     production = next(x for x in job['steps'] if x.get('name') == 'Produce selected video')
     assert production['env']['PURFFLE_STRICT'] == '1'
