@@ -189,10 +189,14 @@ class TopicCandidateCatalog:
                     if time.monotonic()>=deadline:
                         return
                     rows=queues[source]
-                    chunk=[i for i in rows[:2] if i.key not in offered and i.key not in self.excluded and eligible(i)]
-                    del rows[:2]
+                    # Pass the complete provider list to the existing license,
+                    # subject, crop and metadata ranker before its download cap.
+                    # Two arbitrary entries hid valid candidates in #42.
+                    chunk=[i for i in rows if i.key not in offered and i.key not in self.excluded and eligible(i)]
+                    rows.clear()
                     if chunk:
                         offered.update(i.key for i in chunk)
+                        self.reused+=sum(i.key not in fresh_keys for i in chunk)
                         yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
 
         queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
@@ -203,7 +207,6 @@ class TopicCandidateCatalog:
             and src not in getattr(self.registry,"_circuit",()) for query in queries for src in sources)
         if not primary_fresh:
             for batch in emit(sources,max_rounds=1):
-                self.reused+=len(batch[1])
                 yield batch
         for query in queries:
             if time.monotonic()>=deadline:

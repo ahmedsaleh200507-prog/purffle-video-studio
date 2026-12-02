@@ -127,11 +127,12 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         if passages:
             del anchor_schema["properties"]["source_id"]
             del anchor_schema["properties"]["quote"]
+            del anchor_schema["properties"]["claim"]
             anchor_schema["properties"]["passage_id"]={"type":"string","enum":list(passages)}
-            anchor_schema["required"]=["scene","claim","passage_id","role"]
-            system += (" For a passing verdict select one to four literal source passage IDs supporting the central answer and the surprising fact if distinct. "
-                       "Each anchor has the scene number, exact spoken claim, passage_id and role mechanism or surprise. At least one mechanism anchor is required. "
-                       "Select actual supporting passages, not merely related words. If evidence is insufficient, mark the factual flag false.")
+            anchor_schema["required"]=["scene","passage_id","role"]
+            system += (" Select the actual supporting passage IDs for the central answer and any distinct surprise. "
+                       "Each anchor has the spoken block number, passage_id and role mechanism or surprise. Do not copy or rewrite narration or quotations. "
+                       "At least one mechanism anchor is required. A study of a particular example does not establish a general claim. Mark unsupported claims false.")
         else:
             system += (" For a passing verdict also return one to four anchors for the central causal mechanism and the surprising fact if distinct. Each anchor has a one-based scene number, claim copied verbatim from narration, source_id from the supplied reference, quote copied verbatim (at least 20 characters) from its excerpt in the original language, and role mechanism or surprise. At least one mechanism anchor is mandatory. Do not invent, paraphrase or translate the quotation. If evidence is insufficient, mark the factual flag false and explain the actual missing support. No extra model call is needed.")
     if combined:
@@ -170,11 +171,13 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         if passages and isinstance(raw_anchors,list):
             mapped=[]
             for row in raw_anchors:
-                if not isinstance(row,dict) or row.get("passage_id") not in passages:
+                if not isinstance(row,dict) or row.get("passage_id") not in passages or type(row.get("scene")) is not int or not 1<=row["scene"]<=len(texts):
                     mapped=[]
                     break
                 sid,quote=passages[row["passage_id"]]
-                mapped.append({**{k:v for k,v in row.items() if k!="passage_id"},"source_id":sid,"quote":quote})
+                # The editor assessed the entire block. Derive its exact
+                # text from the original screenplay, never the model's copy.
+                mapped.append({"scene":row["scene"],"claim":texts[row["scene"]-1],"role":row.get("role"),"source_id":sid,"quote":quote})
             raw_anchors=mapped
         anchors=validate_claim_anchors(raw_anchors,texts,evidence.sources,topic=topic) if anchored else []
         anchor_recovery=bool(anchored and result["no_unsupported_or_misleading_claims"] and not anchors

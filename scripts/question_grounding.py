@@ -98,6 +98,8 @@ def reference_relevant(topic, title, excerpt):
             return False
         if not re.search(r"\b(?:atmospher\w*|magnet\w*|solar wind|electrons?|sonnenwind|elektronen?|polarlicht(?:er)?)\b",excerpt,re.I):
             return False
+    if re.search(r"\b(?:landslides?|erdrutsche?|hangrutsche?)\b",topic,re.I) and re.search(r"\b(?:election|victory|wahl|wahlsieg)\b",title,re.I):
+        return False
     if research_family(topic) == "lunar_red" and re.search(r"prophec|astrolog|apocalyp|prophezei|horoskop", title, re.I):
         return False
     if research_family(topic) == "cat_eyeshine" and re.search(r"road|roadway|traffic|pavement|studs?|straße|fahrbahn", title, re.I):

@@ -85,7 +85,8 @@ def interval_requests(candidates, normal_need):
     """Interleave short intervals early; never exhaust a whole long-only round."""
     candidates=list(candidates)
     for i,row in enumerate(candidates):
-        yield row, normal_need if i==0 else min(7.,normal_need)
+        yield row, normal_need if i==0 else min(9.,normal_need)
+    for row in candidates:
         yield row, 4.5
     for need in (9.,5.5,3.5):
         for row in candidates:

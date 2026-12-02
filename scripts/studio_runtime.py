@@ -753,6 +753,7 @@ class StrictVisuals:
                     def layout_for(q):
                         return plan_portrait(q["width"],q["height"],required_width,required_height)
                     center_quality = {}
+                    probe_need=requested_need if catalog is not None else need
                     def check_center(path,q):
                         # Check the actual center before accepting a partial
                         # interval; a moving subject outside the crop is not
@@ -762,15 +763,15 @@ class StrictVisuals:
                         if center_enabled() and not smart_crop_enabled() and isinstance(self.matcher, SceneMatcher) and q["width"]>=q["height"]:
                             center_quality.clear()
                             center_quality.update(validate_center_sample(path,q,required_width,required_height,
-                                self.quality,seconds=min(5.,float(need),float(q["duration"])-.25) if catalog is not None else min(5.,float(need)),require_motion=(idx==0)))
-                    path, source_quality = download_hd_variant(item, self.downloader, self.quality, need=need,
-                        segment_seconds=max(1.,float(need)+.5),
+                                self.quality,seconds=min(5.,float(probe_need),float(q["duration"])-.25) if catalog is not None else min(5.,float(need)),require_motion=(idx==0)))
+                    path, source_quality = download_hd_variant(item, self.downloader, self.quality, need=probe_need,
+                        segment_seconds=max(1.,float(probe_need)+.5),
                         check=lambda q: layout_for(q) is not None,
                         segment_check=check_center,allow_shorter=catalog is not None)
                     if catalog is not None:
                         # The download probe, not provider metadata, is
                         # authoritative for the subsequent crop/subject check.
-                        need=candidate_interval(need,source_quality["duration"])
+                        need=candidate_interval(probe_need,source_quality["duration"])
                     if source == "coverr-video":
                         # Count a real asset download using Coverr's official
                         # PATCH endpoint, as required on the free API tier.

@@ -40,7 +40,7 @@ def _measurement_key(match):
     return number,unit
 
 
-def validate_unsourced_quantities(script, topic: str, *, evidence=None) -> None:
+def validate_unsourced_quantities(script, topic: str, *, evidence=None, repair_optional_sentences=False) -> None:
     """Conservative lexical precheck, NOT semantic proof of a measurement.
 
     The audience-first caller supplies live evidence only when its mandatory
@@ -54,7 +54,15 @@ def validate_unsourced_quantities(script, topic: str, *, evidence=None) -> None:
             if source.get("url") and source.get("tier")!="prior_editorial_dossier":
                 supported.update(_measurement_key(m) for m in _MEASUREMENT.finditer(str(source.get("excerpt",""))))
     for index, scene in enumerate(getattr(script, "scenes", []), 1):
-        for found in _MEASUREMENT.finditer(str(getattr(scene,"narration",""))):
+        text=str(getattr(scene,"narration",""))
+        if repair_optional_sentences and any(_measurement_key(m) not in supported for m in _MEASUREMENT.finditer(text)):
+            sentences=re.split(r"(?<=[.!?])\s+",text)
+            kept=[sentence for sentence in sentences if not any(_measurement_key(m) not in supported for m in _MEASUREMENT.finditer(sentence))]
+            if kept and len(kept)<len(sentences):
+                # Deletion only: no inferred quantity, new assertion or
+                # fragment. The existing editor still checks the full answer.
+                scene.narration=text=" ".join(kept).strip()
+        for found in _MEASUREMENT.finditer(text):
             if _measurement_key(found) not in supported:
                 raise RuntimeError(
                     f"unverified_quantitative_claim: scene {index} uses "

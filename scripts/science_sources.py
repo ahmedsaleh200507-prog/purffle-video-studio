@@ -537,7 +537,8 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     } for i, (_, title, excerpt) in enumerate(ranked[:4 if extra_queries else 2], 1))
     # Do not restrict an unanswered question to encyclopedia introductions.
     # A second public index can supply real research abstracts, never LLM URLs.
-    if kind not in {"northern_lights_glow","northern_lights_dance"} and (extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2)):
+    physical=bool(words(topic)&{"telescope","geyser","landslide","photovoltaic","solar","aurora"}) and not family
+    if not physical and kind not in {"northern_lights_glow","northern_lights_dance"} and (extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2)):
         supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
         # A refresh must not stop at another pair of encyclopedia leads.
         sources = tuple((supplemental + list(sources) if excluded or extra_queries else list(sources) + supplemental)[:8 if extra_queries else 3])

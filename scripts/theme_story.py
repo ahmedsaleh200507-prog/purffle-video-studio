@@ -92,6 +92,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_targets = None
     duration_candidate = None
     pre_editorial_candidate = None
+    pre_editorial_target = None
     refreshed = False
     max_attempts = 4 if word_budget is not None else 5
     for attempt in range(max_attempts):
@@ -102,11 +103,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if draft_writer is None:
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
-                repair_candidate=duration_candidate or best_candidate or pre_editorial_candidate
+                repair_candidate=duration_candidate or pre_editorial_candidate or best_candidate
                 if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:') and not (duration_candidate is not None and draft_writer is not None):
                     from editorial_quality import revise_scenes
                     try:
-                        kwargs={"target_scenes":best_targets} if audience_first and repair_candidate is best_candidate and best_targets else {}
+                        targets=(pre_editorial_target if repair_candidate is pre_editorial_candidate else best_targets if repair_candidate is best_candidate else None)
+                        kwargs={"target_scenes":targets} if audience_first and targets else {}
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                         candidate = None
@@ -116,7 +118,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         writer_feedback += "\nPrevious narration: " + " ".join(str(s.narration) for s in repair_candidate[0].scenes)
                     if word_budget is not None:
                         writer_feedback=(f"TARGET TOTAL WORDS: {word_budget} words across all narration blocks (approximate, actual audio decides). "
-                            "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+feedback)
+                            "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+writer_feedback)
                     if duration_candidate is not None:
                         writer_feedback=("Shorten the approved narration as a whole; delete nonessential details rather than paraphrasing them. "
                                          "Keep the most interesting fact and its explanation. "+writer_feedback)
@@ -124,7 +126,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
             if audience_first and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1" and os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1":
-                validate_unsourced_quantities(screenplay,topic,evidence=evidence)
+                validate_unsourced_quantities(screenplay,topic,evidence=evidence,repair_optional_sentences=True)
+                pre_editorial_candidate=pre_editorial_target=None
             else:
                 validate_unsourced_quantities(screenplay,topic)
             # The existing audience-first editor judges hook, rhythm and payoff.
@@ -259,13 +262,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
-            if audience_first and "All configured text models unavailable" in str(exc) and any(
-                    "All configured text models unavailable" in str(a.get("reason","")) for a in quality_attempts[:-1]):
+            if audience_first and "All configured text models unavailable" in str(exc):
                 # The router already tried all healthy alternatives and one
                 # bounded CPU recovery. Do not spend two more empty attempts.
                 raise
             if str(exc).startswith("unverified_quantitative_claim:") and screenplay is not None:
                 pre_editorial_candidate=(screenplay,pick,writer)
+                match=re.search(r"scene (\d+)",str(exc))
+                pre_editorial_target=[int(match.group(1))] if match else None
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
                 previous = " ".join(str(scene.narration) for scene in screenplay.scenes)

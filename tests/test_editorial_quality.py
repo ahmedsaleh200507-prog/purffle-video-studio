@@ -329,7 +329,7 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     evidence=Evidence("Why do flamingos stand on one leg?",({"id":"s","excerpt":quote},),"model_screened_reference")
     draft=story(line,"That is the surprising part.")
     result=good()
-    result["anchors"]=[{"scene":1,"claim":"use passive support to stand on one leg","passage_id":"p1","role":"mechanism"}]
+    result["anchors"]=[{"scene":1,"passage_id":"p1","role":"mechanism"}]
     result["scene_checks"]=[{"scene":1,"material_claims_supported":True,"reason":"Supported posture mechanism"},
                             {"scene":2,"material_claims_supported":True,"reason":"Rhetorical closing"}]
     llm=Mock()
@@ -340,6 +340,8 @@ def test_production_editor_combines_complete_material_check_in_one_call(monkeypa
     llm.complete_json.assert_called_once()
     assert "scene_checks" in llm.complete_json.call_args.args[2]["required"]
     assert review["claim_anchors"][0]["quote"]==quote
+    assert review["claim_anchors"][0]["claim"]==line
+    assert "claim" not in llm.complete_json.call_args.args[2]["properties"]["anchors"]["items"]["properties"]
     assert llm.complete_json.call_args.args[2]["properties"]["anchors"]["items"]["properties"]["passage_id"]["enum"]==["p1"]
     result["scene_checks"][1]["material_claims_supported"]=False
     review=assess(llm,evidence.topic,"en",draft,evidence,audience_first=True)
@@ -368,3 +370,12 @@ def test_factual_repair_keeps_other_narration_exactly_unchanged():
     llm.complete_json.return_value={"edits":[{"scene":1,"narration":"An unwanted rewrite."}]}
     with pytest.raises(ValueError):
         revise_scenes(llm,"test","en",Evidence("test",(),"model_screened_reference"),(original,None,None),"Fix exclusive claim only.",target_scenes=[2])
+
+
+def test_optional_unsupported_measurement_sentence_removed_without_rewriting():
+    from science_fact_guard import validate_unsourced_quantities
+    draft=story("Ein Geysir schießt 27 Meter hoch. Heißes Wasser steht unter Druck.", "Dampf treibt das Wasser nach oben.")
+    evidence=Evidence("Wie entstehen Geysire?",({"id":"s","url":"https://example.test/geyser","excerpt":"Hot water under pressure erupts as steam expands."},),"model_screened_reference")
+    validate_unsourced_quantities(draft,evidence.topic,evidence=evidence,repair_optional_sentences=True)
+    assert draft.scenes[0].narration=="Heißes Wasser steht unter Druck."
+    assert draft.scenes[1].narration=="Dampf treibt das Wasser nach oben."

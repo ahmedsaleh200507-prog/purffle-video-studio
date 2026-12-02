@@ -68,6 +68,7 @@ def test_catalog_offers_fresh_results_before_draining_cached_candidates():
         batches=list(c.batches("seal",["seal","seal swimming"],["pixabay"],time.monotonic()+10))
     assert search.call_args.args[2]==["seal swimming"]
     assert batches[0][1][0].key=="new"
+    assert len(batches[0][1])==21  # full metadata list reaches the existing ranker
     assert sum(len(row[1]) for row in batches)==21
 
 
