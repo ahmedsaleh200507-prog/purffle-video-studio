@@ -263,3 +263,15 @@ def test_generic_scholarly_search_reserves_broad_inflected_subject_query():
     europe_pmc_sources(client,"Why do wolves howl at night?",extra_queries=("wolf nocturnal communication behavior","canis lupus vocalization frequency","wolf howl acoustic transmission"))
     queries=[row.kwargs["params"]["query"] for row in client.get.call_args_list]
     assert query in queries and len(queries)<=5
+
+
+def test_general_question_avoids_unasked_application_when_direct_article_exists():
+    from question_grounding import scope_general_references
+    direct={"tier":"community_edited_reference","title":"Solar panel","excerpt":"Solar panels convert light into electricity. "*8}
+    tangent={"tier":"community_edited_reference","title":"Solar panels on spacecraft","excerpt":"Spacecraft use solar panels. "*8}
+    research=dict(tangent,tier="research_abstract")
+    assert scope_general_references("How do solar panels generate electricity?",[direct,tangent,research])==[direct,research]
+    assert scope_general_references("How do solar panels work on spacecraft?",[direct,tangent])==[direct,tangent]
+    assert scope_general_references("How do solar panels generate electricity?",[tangent])==[tangent]
+    assert not reference_relevant("How do landslides happen?","Landslide (disambiguation)","Landslide may refer to a geological process.")
+    assert not reference_relevant("How do landslides happen?","Landslide","Landslide may also refer to: music and films.")

@@ -309,9 +309,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: media_cache/production-checkpoints
-          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
+          key: purffle-stages-v2-${{ steps.stage-key.outputs.topic_hash }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
           restore-keys: |
-            purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-
+            purffle-stages-v2-${{ steps.stage-key.outputs.topic_hash }}-${{ github.sha }}-
+            purffle-stages-v2-${{ steps.stage-key.outputs.topic_hash }}-
       - name: Produce selected video
         if: steps.selected.outputs.render == 'true'
         continue-on-error: true  # Preserve artifacts; the final package gate determines success
@@ -404,7 +405,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: media_cache/production-checkpoints
-          key: purffle-stages-v1-${{ github.sha }}-${{ steps.stage-key.outputs.topic_hash }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
+          key: purffle-stages-v2-${{ steps.stage-key.outputs.topic_hash }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.artifact_group && format('{0}-', inputs.artifact_group) || '' }}${{ matrix.slot }}
       - name: Remove transient render work
         if: always() && steps.selected.outputs.render == 'true'
         run: |

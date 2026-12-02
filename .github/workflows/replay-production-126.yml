@@ -53,7 +53,7 @@ jobs:
   # checkpoint requests. Real production has its own setup and final QA;
   # do not block it on an additional runner's FFmpeg installation.
   checkpoint_test:
-    if: github.event_name == 'push' && (github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget'))
+    if: github.event_name == 'push' && ((contains(github.event.head_commit.message, '[validate-production]') && contains(github.event.head_commit.message, '[validate-six]')) || github.event.head_commit.message == 'Validate checkpoint stage recovery with one previously selected production topic' || github.event.head_commit.message == 'Validate scoped science and footage recovery in one real production' || (github.event.head_commit.message == 'Complete finalist validation before comparison and preserve source answer passages' || github.event.head_commit.message == 'Verify retained answer passages and finalize footage within budget'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -71,11 +71,11 @@ jobs:
           fi
           command -v ffmpeg
           command -v ffprobe
-          python -m pytest -q tests/test_production_checkpoint.py tests/test_coverage_first.py tests/test_126_general_regressions.py tests/test_editorial_quality.py tests/test_cloud_model_router.py tests/test_theme_only_visuals.py
+          python -m pytest -q tests/test_production_checkpoint.py tests/test_coverage_first.py tests/test_126_general_regressions.py tests/test_editorial_quality.py tests/test_cloud_model_router.py tests/test_theme_only_visuals.py tests/test_action_window.py tests/test_research_retrieval.py tests/test_providers.py
 
   checkpoint_smoke:
     needs: checkpoint_test
-    if: ${{ !cancelled() && (needs.checkpoint_test.result == 'success' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]'))) }}
+    if: ${{ !cancelled() && (needs.checkpoint_test.result == 'success' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[validate-production]') && !contains(github.event.head_commit.message, '[validate-six]'))) }}
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:

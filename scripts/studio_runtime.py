@@ -407,7 +407,8 @@ class StrictVisuals:
         if catalog is not None:
             batches=catalog.batches(spec.object,queries,source_order,attempt_deadline,seconds=requested_need,
                 eligible=lambda item: item.key not in self.used and item.key not in self._technical_rejections
-                    and rejection_scope(item) not in self._rejected_candidates)
+                    and rejection_scope(item) not in self._rejected_candidates
+                    and rejection_scope(item) not in catalog.attempted_scopes)
         elif portrait_first:
             batches=discover_portrait_first(self.registry,source_order,queries,attempt_deadline,deferred)
         else:
@@ -490,7 +491,8 @@ class StrictVisuals:
             interval=requested_need
             if catalog is not None:
                 from theme_montage import candidate_interval
-                interval=candidate_interval(requested_need,item.duration)
+                reported=float(item.duration or 0)
+                interval=candidate_interval(requested_need,reported) if 3.25<=reported<float("inf") else requested_need
             return (spec.object, spec.action, json.dumps(director_contract, sort_keys=True),
                     item.key, round(interval, 3), idx == 0)
 
@@ -683,7 +685,8 @@ class StrictVisuals:
                                 not usgs_subject_matches(data["object"], item.text)):
                             raise ValueError("official_catalog_subject_mismatch: source describes another event")
                     from scene_relevance import metadata_evidence
-                    evidence = metadata_evidence(data, item.text, director_contract)
+                    evidence = metadata_evidence(data, item.text, director_contract,
+                                                 source_title=item.extra.get("source_title"))
                     if staged:
                         from staged_visual_review import graphic_wildlife_metadata
                         if graphic_wildlife_metadata(topic,item.text):
@@ -755,6 +758,10 @@ class StrictVisuals:
                                                 "phase":orientation_phase})
                     break
                 if catalog is not None:
+                    scope=rejection_scope(item)
+                    if scope in catalog.attempted_scopes:
+                        continue
+                    catalog.attempted_scopes.add(scope)
                     catalog.validation_attempts[item.key] = catalog.validation_attempts.get(item.key, 0) + 1
                 path, digest = None, None
                 try:
@@ -764,7 +771,10 @@ class StrictVisuals:
                     def layout_for(q):
                         return plan_portrait(q["width"],q["height"],required_width,required_height)
                     center_quality = {}
-                    probe_need=requested_need if catalog is not None else need
+                    # Use the known candidate interval, not the larger
+                    # remaining story gap, for partial source downloads.
+                    reported=float(item.duration or 0)
+                    probe_need=requested_need if catalog is not None and not 3.25<=reported<float("inf") else need
                     def check_center(path,q):
                         # Check the actual center before accepting a partial
                         # interval; a moving subject outside the crop is not
@@ -802,15 +812,19 @@ class StrictVisuals:
                     # Requiring the ACTUAL scene duration still forbids
                     # looping, frozen tail frames or insufficient footage.
                     quality = source_quality
-                    # Search later source intervals only for a required visible
-                    # event. Keep original digest for source deduplication.
+                    # Recover a later real event or stronger theme opening.
+                    # Keep original digest for source deduplication.
                     window_review = {"state":"disabled","offset":0.}
                     if (os.environ.get("PURFFLE_ACTION_WINDOW")=="1"
                             and idx==0 and isinstance(self.matcher,SceneMatcher)
-                            and director_contract and director_contract.get("event_required")):
-                        from action_window import select_window,extract_window
-                        window_review=select_window(path,float(quality["duration"]),float(need),
-                            director_contract,scorer=self.matcher._similarities,deadline=phase_deadline)
+                            and ((director_contract and director_contract.get("event_required")) or staged)):
+                        from action_window import select_window,select_theme_window,extract_window
+                        if director_contract and director_contract.get("event_required"):
+                            window_review=select_window(path,float(quality["duration"]),float(need),
+                                director_contract,scorer=self.matcher._similarities,deadline=phase_deadline)
+                        else:
+                            window_review=select_theme_window(path,float(quality["duration"]),float(need),
+                                deadline=phase_deadline)
                         if window_review["offset"]>0:
                             trimmed=None
                             try:
@@ -1142,12 +1156,23 @@ class StrictVisuals:
                 except Exception as exc:
                     reason = _redact(f"{type(exc).__name__}: {exc}")[:450]
                     from media_validation import transient_media_failure
-                    if not transient_media_failure(reason):
+                    transient=transient_media_failure(reason)
+                    if not transient:
                         self._rejected_candidates.add(rejection_scope(item))
+                    # Retain at most two complete cached downloads for an
+                    # alternate verified interval after a transient failure.
+                    # They remain unapproved and must pass all checks again.
+                    retain=False
+                    if catalog is not None and transient and path is not None and digest is not None:
+                        candidate_path=Path(path)
+                        if (candidate_path.suffix==".bin" and candidate_path.with_suffix(".json").is_file()
+                                and len(catalog.retained_retry_downloads)<2):
+                            catalog.retained_retry_downloads.add(candidate_path)
+                            retain=True
                     # A rejected 4K file must not accumulate until it fills the CI disk.
                     # Preserve anything referenced by accepted footage, including a
                     # duplicate hash reached through another URL.
-                    if (path is not None and digest is not None and digest not in self.used_hashes
+                    if (not retain and path is not None and digest is not None and digest not in self.used_hashes
                             and digest not in protected_hashes and Path(path).resolve() not in protected_paths):
                         try:
                             Path(path).unlink(missing_ok=True)

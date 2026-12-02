@@ -136,6 +136,10 @@ class TopicCandidateCatalog:
         self.excluded=set()
         self.rejected_intervals=set()
         self.validation_attempts = {}
+        # Transient errors may be retried on a subsequent recovery pass,
+        # not again for the same asset, interval and role in this pool.
+        self.attempted_scopes = set()
+        self.retained_retry_downloads = set()
         self.searches=0
         self.reused=0
 
@@ -149,6 +153,7 @@ class TopicCandidateCatalog:
         return {"unique_provider_queries":self.searches,
                 "rejected_exact_intervals":len(self.rejected_intervals),
                 "catalog_assets":len({k[2] for k in self.entries}),
+                "unique_validation_scopes":len(self.attempted_scopes),
                 "reused_candidate_offers":self.reused}
 
     def batches(self,subject,queries,sources,deadline,*,eligible=lambda item:True, seconds=0.):
@@ -157,6 +162,12 @@ class TopicCandidateCatalog:
         subject=str(subject).casefold().strip()
         subject_words=subject_terms(subject)
         sources=topic_source_order(self.topic,sources)
+        enabled=getattr(self.registry,"enabled",None)
+        if isinstance(enabled,(list,tuple,set)):
+            sources=[source for source in sources if source in enabled]
+        import os
+        if os.getenv("PURFFLE_NO_ATTRIBUTION")=="1":
+            sources=[source for source in sources if source!="coverr-video"]
         offered=set()
 
         def emit(sources, *, max_rounds=None, fresh_keys=()):

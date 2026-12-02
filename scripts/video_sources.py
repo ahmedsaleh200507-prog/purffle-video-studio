@@ -647,6 +647,7 @@ class ProviderRegistry:
                               lic, width, height,
                               duration)
             if item:
+                item.extra["source_title"] = clean(row.get("title"))
                 item.extra["download_variants"] = [x[3] for x in candidates[:3]]
                 result.append(item)
         print("[NPS FILTER COUNTS]", json.dumps({"raw":len(records),"eligible":len(result),**rejects}), flush=True)
@@ -726,6 +727,7 @@ class ProviderRegistry:
                 " ".join([title, description, tags]), lic,
                 0, 0, duration)
             if item:
+                item.extra["source_title"] = title
                 item.extra["catalog_mode"] = "reviewed_official_usgs_gallery_download"
                 item.extra["dimensions_unverified_until_ffprobe"] = True
                 result.append(item)
@@ -844,6 +846,7 @@ class ProviderRegistry:
                               page.get("title", "").replace("File:", "").replace("_", " ") + " " + get("ImageDescription"),
                               lic, info.get("width"), info.get("height"))
             if item:
+                item.extra["source_title"] = page.get("title", "").replace("File:", "").replace("_", " ")
                 result.append(item)
         return result
 
@@ -888,6 +891,7 @@ class ProviderRegistry:
             item = self._item("nasa-video", identifier, url, query, rank,
                               clean([meta.get("title"), meta.get("keywords"), meta.get("description")]), lic)
             if item:
+                item.extra["source_title"] = clean(meta.get("title"))
                 item.extra["download_variants"] = candidates[:4]
                 result.append(item)
         return result
@@ -989,6 +993,7 @@ class ProviderRegistry:
                                  md.get("creator"),"https://archive.org/details/"+quote(identifier,safe=""))
                 item=self._item("archive-video",identifier,url,query,len(results),text,lic,w,h,duration)
                 if item:
+                    item.extra["source_title"]=clean(md.get("title"))
                     item.extra["download_variants"]=[x[1] for x in files[1:4]]
                     item.extra["archive_variant_evidence"]=[
                         {"width":x[2],"height":x[3],"bytes":x[4],"duration":x[5],"known_hd":min(x[2],x[3])>=720}

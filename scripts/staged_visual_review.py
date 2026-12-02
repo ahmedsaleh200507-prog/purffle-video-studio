@@ -182,7 +182,9 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
     # The same two image embeddings can agree on a misleading lookalike.
     # Require direct textual corroboration of an unlabeled subject before
     # accepting it. Metadata is never enough on its own.
-    unlabeled=bool(metadata.get("missing_terms"))
+    # Archive descriptions may list consequences of a different filmed
+    # event. A mention alone must not bypass actual-frame caption review.
+    unlabeled=bool(metadata.get("missing_terms")) or metadata.get("source_title_subject_match") is False
     if consensus and not animal_subjects(topic) and not unlabeled and os.getenv("PURFFLE_STABLE_QUALITY")=="1":
         # The existing stable verdict already requires positive independent
         # actual-frame checks. On non-animal consensus there is no conflict
@@ -190,7 +192,7 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
         review={"state":"not_needed_independent_frame_consensus","models":{}}
     else:
         review=observe(frames,spec.object,spec.visual_search_query,
-            positive_caption=positive if consensus else None,
+            positive_caption=positive if strong and not theme_conflict else None,
             shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
     for model,row in review.get("models",{}).items():

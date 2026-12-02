@@ -220,7 +220,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     resolve_palette=palette if callable(palette) else lambda total=None,palette=palette:palette
     palette=None
     coverage=0.
-    budget=65
+    # Only measured Piper duration can introduce an approximate revision
+    # word budget. Let the original story find its natural length.
+    budget=None
     directory=Path(tempfile.mkdtemp(prefix="coverage-voice-",dir=str(Path(report_dir).resolve())))
     prepared=None
     measured=[]

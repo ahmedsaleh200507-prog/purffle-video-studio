@@ -94,7 +94,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     pre_editorial_candidate = None
     pre_editorial_target = None
     refreshed = False
-    max_attempts = 4 if word_budget is not None else 5
+    max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
         try:
@@ -206,7 +206,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             # Never synthesize or extend the footage pool for an editorially rejected draft.
             # Only a source-supported candidate is eligible for measured duration fitting.
             duration_error = ""
-            if quality["state"] == "passed" and duration_check is not None and word_budget is not None:
+            if quality["state"] == "passed" and duration_check is not None:
                 # Preserve the already approved independent story if footage
                 # fails. It is not a successful output until audio and video fit.
                 save_reviewed_script(screenplay, settings.language, topic)
@@ -220,7 +220,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # A reduction of one word repeatedly failed on real Piper
                     # audio. Leave modest room for spoken-language variation.
                     spoken_count=len(re.findall(r"\b[\w'-]+\b", " ".join(str(s.narration) for s in screenplay.scenes)))
-                    word_budget = max(12, min(word_budget-1, measured["next_word_budget"], int(spoken_count*.85)))
+                    previous_budget=word_budget-1 if word_budget is not None else spoken_count
+                    word_budget = max(12, min(previous_budget, measured["next_word_budget"], int(spoken_count*.85)))
                     duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
                                       f"shorten the existing narration toward {word_budget} words")
                     quality.update(state="duration_revision_required", reason=duration_error)
@@ -300,7 +301,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             correction=(weak or "Concrete surprise missing")+". Improve only the weak parts using the actual sources; no new unsupported measurements or causal claims."
                             if quality.get("has_concrete_supported_surprise") is False:
                                 correction+=" Bring the strongest observed detail into the opening."
-                        elif quality.get("exact_question_answered") is True and min(values,default=0)>=minimum:
+                        elif quality.get("exact_question_answered") is True:
                             rejected=quality.get("independent_claim_review",{}).get("scene_checks",[]) or quality.get("material_scene_checks",[])
                             best_targets=sorted({row["scene"] for row in rejected if row.get("material_claims_supported") is False
                                                  and type(row.get("scene")) is int and 1<=row["scene"]<=len(screenplay.scenes)}) or None

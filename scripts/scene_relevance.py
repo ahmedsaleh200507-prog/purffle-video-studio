@@ -55,7 +55,7 @@ def search_queries(plan, contract=None):
                              for q in queries if q.strip()))[:6]
 
 
-def metadata_evidence(plan, text, contract=None):
+def metadata_evidence(plan, text, contract=None, *, source_title=None):
     from media_validation import _documentary_metadata_terms
     have = _documentary_metadata_terms(english(text))
     required = _documentary_metadata_terms(english(plan['object']))
@@ -69,7 +69,9 @@ def metadata_evidence(plan, text, contract=None):
             contradictions.append('lava–ice interaction requires both visible subjects in source metadata')
     return {'method': 'lexical_subject_coverage', 'matched_terms': matched,
             'missing_terms': missing, 'score': round(len(matched)/max(1, len(required)), 4),
-            'contradictions': contradictions, 'visual_proof': False}
+            'contradictions': contradictions, 'visual_proof': False,
+            'source_title_subject_match': bool(required & _documentary_metadata_terms(english(source_title)))
+                if source_title else None}
 
 
 def suitability(evidence, match, quality):

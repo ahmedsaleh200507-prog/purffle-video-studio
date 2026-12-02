@@ -234,3 +234,18 @@ def test_measured_frame_reserve_uses_only_the_verified_source_interval():
     assert verified_capacity(20.3,20.5,29.97)<20.3
     assert verified_capacity(59.192467,20.5,24.)<20.418
     assert verified_capacity(20.5,20.5)==pytest.approx(20.38)
+
+
+def test_candidate_catalog_retains_attempt_scope_and_skips_disabled_providers(monkeypatch):
+    from footage_search import TopicCandidateCatalog
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    monkeypatch.setenv("PURFFLE_NO_ATTRIBUTION","1")
+    registry=SimpleNamespace(enabled=["pixabay","coverr-video"],search=Mock(return_value=[]))
+    catalog=TopicCandidateCatalog(registry,"Why do ships float?")
+    list(catalog.batches("ship",["ship"],["pixabay","coverr-video","nasa-video"],
+                         deadline=10**12))
+    registry.search.assert_called_once_with("pixabay","ship")
+    scope=("ship","ambient","null","asset",8.0,False)
+    catalog.attempted_scopes.add(scope)
+    assert catalog.stats()["unique_validation_scopes"]==1

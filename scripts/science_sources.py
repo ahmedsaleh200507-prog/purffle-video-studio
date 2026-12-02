@@ -1509,8 +1509,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         from topic_footage import words, STOP
         from question_grounding import animal_subjects
         from research_fallback import asks_daily_timing, mentions_daily_timing
-        from question_grounding import reference_relevant
-        sources=list(bundle.sources)
+        from question_grounding import reference_relevant, scope_general_references
+        sources=scope_general_references(target,bundle.sources)
         if kind in {"northern_lights_glow","northern_lights_dance"}:
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if len(sources)>4:

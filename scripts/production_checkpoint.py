@@ -1,4 +1,4 @@
-"""Atomic production checkpoint scoped to topic, language and code revision."""
+"""Atomic production checkpoint scoped to topic, language and compatible stage code."""
 import hashlib
 import json
 import os
@@ -26,12 +26,19 @@ def read(path):
     except (OSError,ValueError,TypeError):
         return None
 class Checkpoint:
-    def __init__(self,root,topic,language,revision):
-        self.identity=signature({"topic":topic,"language":language,"revision":revision,"schema":1})
+    def __init__(self,root,topic,language,revision,*,stage_revisions=None):
+        def scoped(rev):
+            return signature({"topic":topic,"language":language,"revision":rev,"schema":1})
+        self.identity=scoped(revision)
         self.root=Path(root)/self.identity
         self.root.mkdir(parents=True,exist_ok=True)
+        self._stage_roots={key:Path(root)/scoped(rev) for key,rev in (stage_revisions or {}).items()}
+        for folder in self._stage_roots.values():
+            folder.mkdir(parents=True,exist_ok=True)
+    def _root_for(self,key):
+        return self._stage_roots.get(key,self.root)
     def get(self,key,identity):
-        path=self.root/(key+".json")
+        path=self._root_for(key)/(key+".json")
         if path.is_symlink():
             return None
         data=read(path)
@@ -43,13 +50,13 @@ class Checkpoint:
             return data.get("value")
         return None
     def put(self,key,identity,value):
-        write(self.root/(key+".json"),{"identity":signature(identity),"value":value,
+        write(self._root_for(key)/(key+".json"),{"identity":signature(identity),"value":value,
               "value_sha256":signature(value),"saved_at":time.time()})
     def store_file(self,key,identity,source,metadata):
         source=Path(source)
         if source.is_symlink() or not source.is_file():
             raise ValueError("Checkpoint source is not a regular file")
-        dest=self.root/(key+source.suffix)
+        dest=self._root_for(key)/(key+source.suffix)
         if source.resolve()==dest.resolve():
             return dest
         temp=dest.with_suffix(dest.suffix+".part")
@@ -62,7 +69,7 @@ class Checkpoint:
         data=self.get(key,identity)
         if not isinstance(data,dict) or data.get("name")!=key+suffix:
             return None
-        path=self.root/data["name"]
+        path=self._root_for(key)/data["name"]
         try:
             if not path.is_file() or path.is_symlink() or digest(path)!=data.get("sha256"):
                 return None
@@ -87,8 +94,36 @@ _POLICY_KEYS=("RESOLUTION","FPS","VISUAL_SOURCES","PURFFLE_STABLE_QUALITY",
     "PURFFLE_EVIDENCE_ANCHORS","PURFFLE_ANSWER_FIRST_RESEARCH",
     "PURFFLE_THEME_SCRIPT_FIRST","PURFFLE_COVERAGE_FIRST","PURFFLE_SINGLE_SHORTS_PIPELINE",
     "PURFFLE_RELIABLE_MODEL_PROFILE","PURFFLE_SIGLIP_REVIEW","PURFFLE_VLM_SHADOW",
-    "PURFFLE_EVENT_THEME_REVIEW")
+    "PURFFLE_EVENT_THEME_REVIEW","PURFFLE_SHORTS_CENTER_CROP","PURFFLE_SHORTS_PORTRAIT_FIRST",
+    "PURFFLE_VLM_REUSE","PURFFLE_QWEN_MULTI_FRAME","PURFFLE_HYBRID_VISUAL_FIRST",
+    "PURFFLE_CREATIVE_COMPARE","PURFFLE_LOCAL_LLM","PURFFLE_LOCAL_QUALITY",
+    "PURFFLE_CLOUD_MODEL_ROUTER","PURFFLE_NARRATOR_LOCK","LLM_PROVIDER","LLM_MODEL",
+    "CANDIDATES_PER_SOURCE")
 MAX_CLIP_BYTES=512*1024*1024
+
+# Exclude only modules with established stage boundaries. Unknown and
+# shared runtime files remain in every fingerprint: fail closed on changes.
+_VISUAL_ONLY={"scripts/action_window.py","scripts/footage_search.py",
+    "scripts/theme_montage.py","scripts/video_sources.py","scripts/staged_visual_review.py",
+    "scripts/siglip_review.py","scripts/visual_language_review.py",
+    "data/usgs_public_domain_video_catalog.json","data/freenaturestock_video_catalog.json"}
+_WRITER_ONLY={"scripts/simple_story.py","scripts/theme_story.py","scripts/editorial_quality.py"}
+_RESEARCH_ONLY={"scripts/science_sources.py","scripts/research_fallback.py","scripts/science_fact_guard.py"}
+
+def runtime_fingerprints(root):
+    root=Path(root)
+    paths=list((root/"scripts").glob("*.py"))+list(root.glob("requirements*.txt"))
+    paths += [p for p in (root/"data").rglob("*") if p.is_file()]
+    paths += [root/name for name in ("sitecustomize.py",".github/workflows/videos.yml")
+              if (root/name).is_file()]
+    if not (root/"scripts"/"production_checkpoint.py").is_file():
+        raise ValueError("Missing runtime source for stage compatibility")
+    hashes={p.relative_to(root).as_posix():digest(p) for p in paths if p.is_file()}
+    def subset(excluded):
+        return signature({name:value for name,value in hashes.items() if name not in excluded})
+    return {"visual":subset(set()),"story":subset(_VISUAL_ONLY),
+            "research":subset(_VISUAL_ONLY|_WRITER_ONLY),
+            "voice":subset(_VISUAL_ONLY|_WRITER_ONLY|_RESEARCH_ONLY)}
 
 def production_store(topic,settings):
     root=os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR")
@@ -103,8 +138,13 @@ def production_store(topic,settings):
                 "upstream":UPSTREAM_COMMIT,"voice":voice["model_sha256"],
                 "size":[settings.width,settings.height],"fps":settings.fps,
                 "tts":settings.tts_engine}
-        return Checkpoint(root,str(topic),settings.language,
-                          revision+":"+signature(policy))
+        fingerprints=runtime_fingerprints(Path(__file__).resolve().parents[1])
+        policy_hash=signature(policy)
+        def compatible(stage):
+            return "stage-v2:"+stage+":"+fingerprints[stage]+":"+policy_hash
+        return Checkpoint(root,str(topic),settings.language,compatible("visual"),
+            stage_revisions={"research":compatible("research"),
+                             "approved-story":compatible("story"),"voice":compatible("voice")})
     except (OSError,ValueError,TypeError,AttributeError,RuntimeError,ImportError):
         return None
 

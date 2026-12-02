@@ -42,6 +42,34 @@ def select_window(path, duration, need, contract, *, scorer, deadline, inspector
             break
     return {"state":"no_verified_later_interval","offset":0.,"attempts":attempts}
 
+def select_theme_window(path, duration, need, *, deadline, reader=None, inspector=None):
+    """Propose a later moving interval of a real source with a weak intro.
+
+    The materialized interval still passes every subject, crop and quality gate.
+    """
+    if not all(math.isfinite(float(v)) for v in (duration,need)) or need<1 or duration<need+3:
+        return {"state":"no_extra_duration","offset":0.}
+    from opening_impact import _first_frames,_evaluate_frames
+    reader=reader or _first_frames
+    inspector=inspector or _evaluate_frames
+    tail=min(float(duration)-float(need)-.2,30.)
+    attempts=[]
+    for offset in dict.fromkeys((0.,min(3.,tail),min(9.,tail))):
+        if time.monotonic()+15>=deadline:
+            break
+        try:
+            frames=reader(path,seconds=(offset+.15,offset+min(1.15,need-.2)))
+            result=inspector(frames)
+            attempts.append({"offset":offset,"verified":bool(result.get("verified"))})
+            if result.get("verified"):
+                return {"state":"keep_start" if offset==0 else "later_interval_proposed",
+                        "offset":offset,"attempts":attempts}
+        except Exception as exc:
+            attempts.append({"offset":offset,"error_type":type(exc).__name__})
+            break
+    return {"state":"no_verified_later_interval","offset":0.,"attempts":attempts}
+
+
 def extract_window(path, offset, need, *, deadline):
     """Materialize the interval so downstream timestamps remain zero-based."""
     if not math.isfinite(offset) or not math.isfinite(need) or offset<=0 or need<1:

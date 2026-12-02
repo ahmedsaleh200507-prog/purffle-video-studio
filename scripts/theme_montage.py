@@ -220,15 +220,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
-    # Alternate long and short interval requests immediately. A clip that
-    # is too short for one interval may be exactly right for the next.
-    # The first request can retain a longer independently checked interval
-    # when the actual source supports it. Short/unknown footage can still
-    # compete via candidate_interval; other shots prefer ordinary cuts.
-    first_need = normal_need
-    if coverage_first:
-        first_need = desired + .25 if resume_total is not None else 20.5
-    pending = iter(interval_requests(candidates, first_need))
+    # The opening must not spend its whole budget proving a 20s take.
+    # Normal cuts first; a long distinct source remains a coverage fallback.
+    pending = iter(interval_requests(candidates, normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
     if coverage_first and stage_cache is not None:
@@ -307,10 +301,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             if coverage_first and not measured and variety_until is None and need>4.5:
                 actual=measured_target()
                 if actual is not None and 0<actual<60 and sum(capacities)<actual:
-                    # Request a useful interval based on the already measured
-                    # voice rather than arbitrarily approving seven seconds.
-                    # Short-file and short-interval fallback still compete.
-                    need=max(need,min(12.,actual-sum(capacities)+.25))
+                    # Divide the measured gap among the remaining preferred
+                    # shots rather than demanding the entire missing duration.
+                    slots=max(1,preferred-len(items))
+                    need=max(need,min(12.,(actual-sum(capacities))/slots+.25))
             if variety_until is not None:
                 if query in {p["visual_search_query"] for p in plans}:
                     continue
@@ -427,7 +421,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # screened for exactly the interval it can actually supply.
             gap = max(3.5, total - sum(capacities) + .25)
             used = [row for row in candidates if row["visual_search_query"] in used_queries]
-            remaining = ((row, gap) for row in (*fresh, *used))
+            # Do not let a 27-second gap turn every candidate into a
+            # 27-second validation request. Try ordinary cuts first, then
+            # retain the long-source fallback when variety is unavailable.
+            ordered=(*fresh,*used)
+            regular=min(12.,gap)
+            remaining=((row,regular) for row in ordered)
+            long_fallback=((row,gap) for row in ordered if gap>regular)
             # Never spend this bounded recovery on the exact same query and
             # requested interval. The catalog also retains candidate failures.
             def untried(requests):
@@ -437,7 +437,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     if key not in seen:
                         seen.add(key)
                         yield row,need
-            pending=untried(chain(remaining,pending,interval_requests(candidates,normal_need)))
+            pending=untried(chain(remaining,long_fallback,pending,interval_requests(candidates,normal_need)))
             with use_theme(), use_hybrid():
                 collect(total, final=True, allow_partial=True, measured=True)
             return

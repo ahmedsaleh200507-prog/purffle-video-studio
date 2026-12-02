@@ -138,3 +138,50 @@ def test_resume_original_wav_without_synthesizing_or_reencoding(tmp_path,monkeyp
     assert (tmp_path/"artifacts2"/"approved-narration"/"narration.wav").read_bytes()==original
     assert not (tmp_path/"artifacts2"/"approved-narration"/"narration.mp3").exists()
     assert load_voice(second,SimpleNamespace(narration="Different narration."),settings) is None
+
+
+def test_stage_code_compatibility_is_selective_and_fails_closed(tmp_path):
+    from production_checkpoint import runtime_fingerprints
+    repo=tmp_path/"repo"
+    scripts=repo/"scripts"
+    scripts.mkdir(parents=True)
+    for name in ("production_checkpoint.py","studio_runtime.py","science_sources.py",
+                 "simple_story.py","footage_search.py","local_voice.py"):
+        (scripts/name).write_text("original")
+    first=runtime_fingerprints(repo)
+    (repo/"README.md").write_text("documentation")
+    assert runtime_fingerprints(repo)==first
+    (scripts/"footage_search.py").write_text("visual fix")
+    visual=runtime_fingerprints(repo)
+    assert visual["visual"]!=first["visual"]
+    assert all(visual[k]==first[k] for k in ("research","story","voice"))
+    (scripts/"simple_story.py").write_text("writer fix")
+    story=runtime_fingerprints(repo)
+    assert story["story"]!=visual["story"] and story["visual"]!=visual["visual"]
+    assert story["research"]==visual["research"] and story["voice"]==visual["voice"]
+    (scripts/"studio_runtime.py").write_text("shared runtime fix")
+    assert all(runtime_fingerprints(repo)[k]!=story[k] for k in story)
+
+
+def test_same_store_reuses_only_compatible_stages(tmp_path):
+    roots=tmp_path/"cache"
+    first=Checkpoint(roots,"topic","en","visual-a",
+        stage_revisions={"research":"r","approved-story":"s","voice":"v"})
+    first.put("research","topic",{"sources":["source"]})
+    first.put("approved-story","topic",{"text":"approved"})
+    first.put("clips","topic",["old clip"])
+    wav=tmp_path/"original.wav"
+    wav.write_bytes(b"original audio")
+    first.store_file("voice","exact narration",wav,{"duration":4.})
+    second=Checkpoint(roots,"topic","en","visual-b",
+        stage_revisions={"research":"r","approved-story":"s","voice":"v"})
+    assert second.get("research","topic")=={"sources":["source"]}
+    assert second.get("approved-story","topic")=={"text":"approved"}
+    assert second.get("clips","topic") is None
+    assert second.get_file("voice","exact narration",".wav")[0].read_bytes()==b"original audio"
+    assert second.get_file("voice","changed narration",".wav") is None
+    third=Checkpoint(roots,"topic","en","visual-c",
+        stage_revisions={"research":"r","approved-story":"s-new","voice":"v"})
+    assert third.get("approved-story","topic") is None
+    assert third.get("research","topic") is not None
+    assert third.get_file("voice","exact narration",".wav") is not None

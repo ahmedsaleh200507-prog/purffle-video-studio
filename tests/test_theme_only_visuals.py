@@ -107,3 +107,12 @@ def test_all_provider_metadata_is_collected_before_first_expensive_candidate():
         first=next(c.batches("octopus",["octopus"],sources,time.monotonic()+10))
     assert set(searched)==set(sources)
     assert first[0]=="archive-video"
+
+
+def test_archive_description_mentions_are_not_title_corroboration():
+    from scene_relevance import metadata_evidence
+    plan={"object":"landslide"}
+    evidence=metadata_evidence(plan,"Typhoon causes flooding and landslides",source_title="Typhoon makes landfall")
+    assert evidence["score"]==1.
+    assert evidence["source_title_subject_match"] is False
+    assert metadata_evidence(plan,"Landslide from heavy rain",source_title="Landslide footage")["source_title_subject_match"] is True

@@ -82,6 +82,9 @@ def animal_subjects(topic):
 
 def reference_relevant(topic, title, excerpt):
     """Reject explicit wrong-domain meanings, not every ambiguous title."""
+    if (re.search(r"\((?:disambiguation|begriffsklärung)\)\s*$", title, re.I)
+            or re.search(r"\b(?:may(?: also)? refer to|can(?: also)? refer to)\s*:", excerpt[:400], re.I)):
+        return False
     if not _ENTERTAINMENT_TOPIC.search(topic):
         if _ENTERTAINMENT_TITLE.search(title) or _ENTERTAINMENT.search(title):
             return False
@@ -253,3 +256,29 @@ def wildlife_dossier(data, kind, language, count):
                         "action": "ambient", "location": "", "time": "",
                         "visual_search_query": query, "emphasis": [], "emoji": ""}
                        for text, query in zip(lines, queries)]}
+
+
+def scope_general_references(topic, sources):
+    """Keep broad explanations ahead of unasked application-specific wiki pages.
+
+    Only omit a specialized community reference when a general subject
+    article is present. Independent scientific sources are untouched.
+    """
+    from topic_footage import STOP
+    terms=words(topic)-STOP
+    rows=[row for row in sources if row.get("tier")!="community_edited_reference"
+          or reference_relevant(topic,str(row.get("title","")),str(row.get("excerpt","")))]
+    if not re.search(r"\b(?:why|how|warum|wie)\b",topic,re.I):
+        return rows
+    direct=[words(row.get("title",""))-STOP for row in rows
+            if row.get("tier")=="community_edited_reference"
+            and len(str(row.get("excerpt","")))>=180]
+    direct=[part for part in direct if part and part<=terms]
+    def unasked_application(row):
+        if row.get("tier")!="community_edited_reference":
+            return False
+        title=str(row.get("title",""))
+        named=words(title)-STOP
+        return bool(re.search(r"\b(?:on|in|for|at|among|within|auf|im|bei|für)\b",title,re.I)
+                    and any(base<named and not ((named-base)&terms) for base in direct))
+    return [row for row in rows if not unasked_application(row)]
