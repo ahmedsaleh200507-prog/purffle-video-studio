@@ -153,8 +153,9 @@ jobs:
               try:
                   report=json.loads((folder/"science-report.json").read_text())
                   sources=[{**s,"excerpt":s["reviewed_excerpt"]} for s in report["sources"] if s.get("reviewed_excerpt")]
-                  if not sources or report.get("method")!="model_screened_reference":
-                      raise ValueError("no actual retrieved source bundle")
+                  if (not sources or report.get("method") != "model_screened_reference"
+                          or not all(s.get("answer_passages") for s in sources)):
+                      raise ValueError("no answer-screened source bundle for a fair comparison")
                   evidence=Evidence(topic,tuple(sources),report["method"])
                   case["evidence_sha256"]=hashlib.sha256(json.dumps(sources,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
                   case["sources"]=sources

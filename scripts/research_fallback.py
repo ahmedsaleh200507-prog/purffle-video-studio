@@ -97,8 +97,10 @@ def journal_timing_sources(client, topic, exclude_urls):
               "select": "title,DOI,abstract", "rows": 24}
     try:
         with client.get("https://api.crossref.org/works", params=params, timeout=(8, 12),
+                        headers={"User-Agent":"PurffleVideoStudio/4.0 (https://github.com/ahmedsaleh200507-prog/purffle-video-studio)", "Accept":"application/json"},
                         allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
+                print("[RESEARCH] Journal lookup HTTP", response.status_code, flush=True)
                 return []
             body = bytearray()
             for chunk in response.iter_content(16384):
@@ -106,7 +108,8 @@ def journal_timing_sources(client, topic, exclude_urls):
                 if len(body) > 300000:
                     return []
             items = json.loads(body)["message"]["items"]
-    except (requests.RequestException, OSError, ValueError, TypeError, KeyError):
+    except (requests.RequestException, OSError, ValueError, TypeError, KeyError) as exc:
+        print("[RESEARCH] Journal lookup unavailable:", type(exc).__name__, flush=True)
         return []
     found = []
     for row in items:
@@ -129,6 +132,7 @@ def journal_timing_sources(client, topic, exclude_urls):
                       "license": "Source publication terms; use as reference only"})
         if len(found) == 3:
             break
+    print("[RESEARCH] Timing abstracts retrieved:", len(found), flush=True)
     return found
 
 

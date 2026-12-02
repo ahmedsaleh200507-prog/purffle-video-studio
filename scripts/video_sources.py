@@ -315,6 +315,9 @@ class ProviderRegistry:
         if reason:
             self.event(source, "skipped", query, detail=reason)
             return []
+        if source == "coverr-video" and os.getenv("PURFFLE_NO_ATTRIBUTION") == "1":
+            self.event(source, "skipped", query, detail="Coverr requires attribution")
+            return []
         if source in self._circuit:
             self.event(source, "circuit_open", query, detail="provider disabled after API rejection this video")
             return []

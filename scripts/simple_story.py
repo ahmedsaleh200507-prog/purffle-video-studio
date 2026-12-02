@@ -11,6 +11,7 @@ def reference_context(evidence):
     return [{"id": str(s.get("id", "")), "title": str(s.get("title", "")),
              "url": str(s.get("url", "")), "tier": str(s.get("tier", "")),
              "excerpt": str(s.get("excerpt", "")),
+             **({"answer_scope":s["answer_scope"]} if s.get("answer_scope") else {}),
              **({"answer_passages":s["answer_passages"]} if s.get("answer_passages") else {})}
             for s in evidence.sources]
 
@@ -22,6 +23,7 @@ SYSTEM = (
     "Use short natural sentences and concrete verbs. State a striking number once. Develop its meaning instead of repeating it at the end. Explain an essential technical term only if it helps. "
     "No stock myth-busting, imagined drama, filler or claims beyond the source. Keep study scope and uncertainty. Use an exact number only when it is a meaningful, directly supported measurement. "
     "If the supplied research does not establish a cause, say what is known and what is not, without inventing a mechanism. "
+    "For an observed_pattern source, distinguish the measured timing from any proposed function. Name the study setting in ordinary language and leave untested causes open. "
     "The footage is chosen independently. Return JSON with simple English subject hints separately from the spoken text."
 )
 
