@@ -441,3 +441,18 @@ def test_native_english_production_retrieval_only_plans_after_failed_lookup():
     assert lookup.call_count==2 and planner.call_count==1
     assert evidence.sources==bundle.sources
     assert plan[1]==("wolf howling daily activity",)
+
+
+def test_aurora_fallback_uses_physical_subject_instead_of_generic_northern_light_tokens():
+    from question_grounding import reference_relevant
+    topic="Wie entstehen Nordlichter?"
+    unrelated={"id":"research-1","title":"Northern South China Sea granitoids","url":"https://example.test/rocks","tier":"research_abstract","excerpt":"Northern basin granitoids contain light rare earth elements."}
+    related={"id":"wiki-1","title":"Aurora","url":"https://example.test/aurora","tier":"community_edited_reference","excerpt":"Auroras occur when electrons collide with gases in Earth's upper atmosphere."}
+    assert not reference_relevant(topic,unrelated["title"],unrelated["excerpt"])
+    assert reference_relevant(topic,related["title"],related["excerpt"])
+    with patch("science_sources.live_official_sources",return_value=[]),patch("science_sources.discover_evidence",return_value=Evidence(topic,(unrelated,related),"model_screened_reference")) as retrieve,patch("science_sources.plan_research_search") as planner:
+        evidence,plan=discover_answer_evidence(topic,"de",Mock(),search_plan=(topic,()),screen=False)
+    assert evidence.sources==(related,)
+    assert retrieve.call_args.args[0]=="How do auroras form?"
+    assert retrieve.call_args.kwargs["extra_queries"][0]=="aurora borealis"
+    planner.assert_not_called()

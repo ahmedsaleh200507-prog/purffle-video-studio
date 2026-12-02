@@ -155,6 +155,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                 source.pop("answer_passages",None)
                 source["passages"]=indexed
     prompt=json.dumps({"topic":topic,"language":language,"narration":texts,
+                       "opening_spoken_words":" ".join(texts[0].split()[:8]) if texts else "",
                        "reference_context":references},ensure_ascii=False)
     try:
         result=llm.complete_json(system,prompt,schema)

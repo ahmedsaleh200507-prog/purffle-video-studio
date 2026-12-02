@@ -266,6 +266,11 @@ def _search_text(topic: str) -> str:
     # Use the relevant mechanism as a retrieval term for recurring questions.
     # These words are search queries only, not facts asserted in narration.
     subject = words(topic)
+    if _official_kind(topic) in {"northern_lights_glow","northern_lights_dance"}:
+        # The scientific name is unambiguous in an English public index.
+        # "Northern" and "light" separately match geography and laboratory
+        # illumination studies, not atmospheric auroras.
+        return "aurora borealis"
     if _blue_sky_question(topic):
         return ("Rayleigh-Streuung" if re.search(
             r"\bhimmel\b", str(topic).casefold()) else
@@ -532,7 +537,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     } for i, (_, title, excerpt) in enumerate(ranked[:4 if extra_queries else 2], 1))
     # Do not restrict an unanswered question to encyclopedia introductions.
     # A second public index can supply real research abstracts, never LLM URLs.
-    if extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2):
+    if kind not in {"northern_lights_glow","northern_lights_dance"} and (extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2)):
         supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
         # A refresh must not stop at another pair of encyclopedia leads.
         sources = tuple((supplemental + list(sources) if excluded or extra_queries else list(sources) + supplemental)[:8 if extra_queries else 3])
@@ -1473,6 +1478,13 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         plan=plan_research_search(llm,topic,language)
     english,queries=plan
     target=english if str(language).startswith("de") and english else topic
+    kind=_official_kind(topic)
+    if not screen and kind in {"northern_lights_glow","northern_lights_dance"}:
+        # Preserve the user's original question for narration; use the
+        # already recognized phenomenon for both official and backup lookup.
+        target=("Why do auroras dance?" if kind=="northern_lights_dance" else "How do auroras form?")
+        queries=("aurora borealis","aurora atmosphere")
+        plan=(target,queries)
     def production_evidence(bundle):
         # The live writer and editor repeatedly send the same evidence.
         # Keep a small, topic-ranked set rather than filling free API quota
@@ -1480,7 +1492,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         from topic_footage import words, STOP
         from question_grounding import animal_subjects
         from research_fallback import asks_daily_timing, mentions_daily_timing
-        sources=list(bundle.sources)
+        from question_grounding import reference_relevant
+        sources=[src for src in bundle.sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if len(sources)>4:
             terms=words(target)-STOP
             subjects=animal_subjects(target)
@@ -1507,7 +1520,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)
     # In the current answer-first pipeline, use live passages even for older
     # curated topics. The old dossier path remains available to legacy users.
-    curated=bool(_official_kind(topic))
+    curated=bool(kind)
     if curated:
         official=live_official_sources(topic,target,queries,exclude_urls=exclude_urls)
         if official:

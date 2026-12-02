@@ -372,7 +372,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                              if src.get("url") not in old_urls and str(src.get("excerpt", "")).strip()]
                     if fresh:
                         from science_sources import Evidence
-                        evidence = Evidence(str(topic), tuple(fresh + list(evidence.sources)), evidence.method)
+                        from question_grounding import reference_relevant
+                        # Do not keep irrelevant first-search results in every
+                        # following writer/reviewer request. Retain the useful
+                        # complementary passages alongside the new evidence.
+                        retained=[src for src in evidence.sources if reference_relevant(topic,str(src.get("title","")),str(src.get("excerpt","")))]
+                        evidence = Evidence(str(topic), tuple((fresh + retained)[:4]), evidence.method)
                         best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = best_targets = None
                         from science_sources import _report
                         _report(Path(report),evidence,"answer_sources_selected_pending_narration")

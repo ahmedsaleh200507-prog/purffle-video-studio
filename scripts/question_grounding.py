@@ -91,6 +91,13 @@ def reference_relevant(topic, title, excerpt):
             return False
         if re.search(r"\b(?:was|were|is|are|ist|war|waren)\b.{0,80}" + _ENTERTAINMENT.pattern, lead, re.I):
             return False
+    # A generic pair of words such as northern/light is not evidence
+    # about the aurora. Require the physical phenomenon in the actual text.
+    if re.search(r"\b(?:auroras?|northern lights|southern lights|nordlichter?|polarlichter?)\b",topic,re.I):
+        if not re.search(r"\b(?:auroras?|northern lights|southern lights|nordlichter?|polarlichter?)\b",title+" "+excerpt,re.I):
+            return False
+        if not re.search(r"\b(?:atmospher\w*|magnet\w*|solar wind|electrons?|sonnenwind|elektronen?|polarlichter?)\b",excerpt,re.I):
+            return False
     if research_family(topic) == "lunar_red" and re.search(r"prophec|astrolog|apocalyp|prophezei|horoskop", title, re.I):
         return False
     if research_family(topic) == "cat_eyeshine" and re.search(r"road|roadway|traffic|pavement|studs?|straße|fahrbahn", title, re.I):
