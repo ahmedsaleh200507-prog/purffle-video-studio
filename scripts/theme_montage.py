@@ -135,6 +135,81 @@ def candidate_interval(requested, reported_duration):
     return min(float(requested),9.)
 
 
+def extend_verified_take(topic, visuals, item, row, requested):
+    """Expand a real local take only after fresh checks of its added interval."""
+    from copy import deepcopy
+    from media_validation import SceneMatcher, SceneSpec
+    from opening_impact import _first_frames, _semantic_subject_screen
+    from crop_subject_policy import verify_crop_subject
+    from visual_crop_integrity import assess_portrait_pillarbox
+    from hybrid_subject_guard import profile_for, contrast_review
+    from topic_footage import opening_subject_prompts
+    from staged_visual_review import review_shortlisted
+    if not isinstance(getattr(visuals,"matcher",None),SceneMatcher) or not getattr(item,"extra",{}).get("strict_validated"):
+        return None
+    prior=float(row["required_seconds"])
+    requested=min(float(requested),float(item.duration)-.25)
+    if requested-prior<.25:
+        return None
+    try:
+        # Exact byte stream and existing crop, no download, speed change,
+        # interpolation, repeated frames or synthetic extension.
+        path=Path(item.path)
+        quality=visuals.quality.validate(path,need=requested)
+        spec=SceneSpec.from_dict(row["plan"])
+        match=deepcopy(row["match"])
+        measured=visuals.matcher.match(path,spec,metadata=row.get("metadata_text",""),duration=requested)
+        for key in ("visual_score","object_score","visual_margin","sample_scores","matching_moments"):
+            if key in measured:
+                match[key]=measured[key]
+        gap=requested-prior
+        times=(.15,prior+gap*.25,prior+gap*.85)
+        frames=_first_frames(path,focus=float(match.get("crop_focus_x",.5)),seconds=times)
+        integrity=assess_portrait_pillarbox(frames) if len(frames)==3 else {}
+        if not integrity.get("verified"):
+            return None
+        proof=verify_crop_subject(frames,spec,visuals.matcher)
+        # Both new tail samples must contain the subject.
+        if proof.get("matching_frames",0)!=3:
+            return None
+        sig=proof.get("siglip_shadow_review",{})
+        if sig.get("state")!="observed" or sig.get("matching_frames",0)!=3:
+            return None
+        match["crop_subject_proof"]=proof
+        match["portrait_integrity"]=integrity
+        profile=profile_for(topic,theme_only=True)
+        if profile:
+            guard=contrast_review(profile,frames,visuals.matcher._similarities)
+            if guard["state"]!="corroborated" or guard.get("contradicting_frames",0):
+                return None
+            match["hybrid_subject_guard"]=guard
+        subject=opening_subject_prompts(topic,theme_only=True)
+        if subject:
+            result=_semantic_subject_screen(frames,subject,scorer=visuals.matcher._similarities,
+                                            require_all_frames=True,minimum_margin=.012)
+            if not result["verified"]:
+                return None
+            match["subject_screen"]=result
+        verdict=review_shortlisted(topic,spec,path,requested,match,opening=False,frames=frames)
+        if verdict.get("state")!="reviewed" or match.get("stable_visual_evidence",{}).get("state")!="passed":
+            return None
+        verdict["sample_times"]=list(times)
+        match["shortlist_review"]=verdict
+        match["verified_interval_seconds"]=requested
+        match["coverage_extension"]={"prior_seconds":prior,"new_seconds":requested,"sample_times":list(times)}
+        cap=verified_capacity(quality["duration"],requested,quality.get("fps"))
+        if cap<=float(row.get("verified_seconds",prior-.12)):
+            return None
+        # Commit only after every new proof passed.
+        row.update(required_seconds=requested,verified_seconds=round(cap,3),
+                   quality={**row["quality"],**quality},match=match)
+        item.extra["match"]=match
+        item.extra["quality"]=row["quality"]
+        return cap
+    except (RuntimeError,ValueError,TypeError,KeyError,OSError,AttributeError):
+        return None
+
+
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None, measured_target=lambda:None):
     from media_first import _grounded_candidates
     from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
@@ -430,6 +505,34 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # 25/60/90-second limits interrupted actual verification.
             deadline = now + coverage_extension_budget(
                 total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1")
+            # Before another provider search, use verified long source files
+            # already available locally. Raw source duration is not proof.
+            from media_validation import use_media_deadline
+            with use_theme(),use_hybrid():
+                for i in sorted(range(len(items)),key=lambda i:float(items[i].duration)-capacities[i],reverse=True):
+                    missing=total-sum(capacities)
+                    if missing<=1e-6 or time.monotonic()>=deadline:
+                        break
+                    if not getattr(items[i],"extra",{}).get("strict_validated"):
+                        continue
+                    available=float(items[i].duration)-float(rows[i]["required_seconds"])-.25
+                    if available<.3:
+                        continue
+                    old=float(rows[i]["required_seconds"])
+                    gain=min(available,missing+.15)
+                    for add in dict.fromkeys((gain,min(gain,4.0))):
+                        if add<.25 or time.monotonic()>=deadline:
+                            break
+                        with use_media_deadline(min(deadline,time.monotonic()+65)):
+                            cap=extend_verified_take(topic,visuals,items[i],rows[i],old+add)
+                        if cap is not None:
+                            capacities[i]=cap
+                            print("[VERIFIED TAKE EXTENDED]",items[i].id,round(cap,3),flush=True)
+                            if stage_cache is not None:
+                                from production_checkpoint import save_clip
+                                save_clip(stage_cache,topic,items[i],plans[i],rows[i],cap,visuals.report.get("opening_review",{}))
+                            break
+                visuals._save()
             catalog=getattr(visuals,"_topic_catalog",None)
             retry_transient=catalog.begin_recovery() if catalog is not None else 0
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts

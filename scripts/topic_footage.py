@@ -551,8 +551,8 @@ def deterministic_stock_shots(topic: str):
     elif t & {'ant'} and any(x in topic.casefold() for x in ('fungus','fungal','zombie','ophiocordyceps')):
         choices = [('ant',q) for q in ('carpenter ant macro','ant crawling leaf','ant close up','ants climbing plant')]
     elif ("space" in t and "telescope" in t) or t & {"weltraumteleskop","weltraumteleskope"}:
-        choices = [("space telescope",q) for q in ("space telescope","Hubble Space Telescope real footage",
-                   "James Webb Space Telescope assembly","space telescope mirror","space telescope hardware")]
+        choices = [("space telescope",q) for q in ("Hubble Space Telescope servicing","James Webb Space Telescope assembly",
+                   "Hubble telescope deployment","Webb telescope mirror testing","space telescope hardware","space telescope")]
     elif t & {"landslide","erdrutsch","erdrutsche"}:
         choices = [("landslide",q) for q in ("landslide","landslide slope","landslide aftermath","rockslide landslide")]
     elif t & {"geyser", "geysir", "geysire"}:

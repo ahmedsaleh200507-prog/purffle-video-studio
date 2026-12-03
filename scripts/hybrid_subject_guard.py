@@ -89,7 +89,7 @@ PROFILES = {
         "negative": ("A ground based radio telescope dish or antenna in a field.", "A rocket launch without a visible telescope.",
                      "An exterior drone view of a research institute or office building.", "A press conference, diagram or computer animation."),
         "caption_positive": r"\b(?:space telescope|orbital telescope|hubble(?: space telescope)?|james webb(?: space telescope)?|jwst|neowise telescope)\b",
-        "caption_negative": r"\b(?:radio telescope|radio antenna|satellite dish|observatory dish|ground.based telescope|rocket launch|office building|research institute|drone footage|press conference|animation|diagram)\b",
+        "caption_negative": r"\b(?:radio telescope|radio antenna|satellite dish|observatory dish|ground.based telescope|rocket launch|office building|research institute|drone footage|press conference|animation|diagram|poster|banner|flagpole|signboard)\b",
         "strict_caption": True,
     },
     'geyser': {

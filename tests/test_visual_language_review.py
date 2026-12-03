@@ -54,3 +54,24 @@ def test_identical_real_pixels_reuse_caption_even_after_budget(monkeypatch):
         assert second["models"]["qwen"]["cached"]
         assert second["models"]["florence"]["cached"]
         assert first["models"]["qwen"]["caption"]==second["models"]["qwen"]["caption"]
+
+
+def test_incomplete_caption_is_not_observation_or_cached(monkeypatch):
+    from PIL import Image
+    monkeypatch.setenv("PURFFLE_VLM_SHADOW","1")
+    monkeypatch.delenv("PURFFLE_QWEN_MULTI_FRAME",raising=False)
+    monkeypatch.setattr(review,"_CAPTION_CACHE",{})
+    monkeypatch.setattr(review,"_SHORTLIST_COUNTS",{"florence":0,"qwen":0})
+    monkeypatch.setattr(review,"_FAILED",set())
+    frames=[Image.new("RGB",(4,4),(n,0,0)) for n in (1,2,3)]
+    def caption(key,frame):
+        return "The" if key=="qwen" else "A real cat."
+    with patch.object(review,"_infer",side_effect=caption) as infer,patch.object(review,"_infer_sequence") as multi:
+        first=review.observe(frames,"cat","cat",shortlisted=True)
+        assert first["models"]["qwen"]["state"]=="incomplete_caption"
+        assert "caption" not in first["models"]["qwen"]
+        second=review.observe(frames,"cat","cat",shortlisted=True)
+        assert second["models"]["qwen"]["state"]=="unavailable"
+        assert infer.call_count==2
+        multi.assert_not_called()
+    assert review.usable_caption("octopus") and not review.usable_caption("The")

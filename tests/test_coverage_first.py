@@ -299,3 +299,12 @@ def test_coverage_reliability_budget_allows_real_verification():
     assert coverage_extension_budget(20) >= COVERAGE_SHOT_BUDGET
     assert 60 <= coverage_extension_budget(.4) < coverage_extension_budget(20)
     assert RESUME_VISUAL_BUDGET + coverage_extension_budget(20,True) < 600
+
+
+def test_extend_take_rejects_unverified_source_without_touching_proof():
+    from theme_montage import extend_verified_take
+    row={"required_seconds":8.5,"match":{"stable_visual_evidence":{"state":"passed"}}}
+    before=dict(row)
+    item=SimpleNamespace(duration=59.2,extra={"strict_validated":False})
+    assert extend_verified_take("landslide",SimpleNamespace(),item,row,20.5) is None
+    assert row==before

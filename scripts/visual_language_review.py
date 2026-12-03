@@ -5,6 +5,7 @@ optionally reuse engines with memory headroom. A caption is evidence, not proof 
 """
 import gc
 import os
+import re
 import threading
 import time
 
@@ -16,6 +17,12 @@ _SHORTLIST_COUNTS = {"florence":0,"qwen":0}
 _SHORTLIST_LIMITS = {"florence":16,"qwen":8}
 _ENGINES = {}
 _CAPTION_CACHE = {}
+
+def usable_caption(answer):
+    # A model stopped during CPU prefill used to return "The" and was
+    # recorded as observed. Do not cache or vote with incomplete output.
+    tokens=re.findall(r"[A-Za-z0-9]+",str(answer).strip().lower())
+    return bool(tokens and tokens[-1] not in {"a","an","the","of","and","is","are","in","with","on","to","or"})
 
 
 def _caption_cache_key(key,frames,indices):
@@ -75,7 +82,7 @@ def _infer(key, frame):
     processor, model = _get_engine(key)
     try:
         image = frame.copy()
-        image.thumbnail((640, 640))
+        image.thumbnail((320, 320) if key=="qwen" else (640, 640))
         return caption(key, processor, model, image)
     finally:
         del model, processor
@@ -113,8 +120,11 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                 if first.get("state") == "observed" and positive_caption(first.get("caption", "")):
                     result["models"][key] = {"state": "not_needed_corroborated"}
                     continue
+            # The existing independent embeddings already screen three
+            # actual frames. Multi-image Qwen prefill repeatedly returned
+            # only "The" in #60. Compact single frame is the normal mode.
             multi=(key=="qwen" and len(frames)>=3 and
-                   (shortlisted or os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1"))
+                   os.environ.get("PURFFLE_QWEN_MULTI_FRAME")=="1")
             indices=[0,len(frames)//2,len(frames)-1] if multi else [result["sample_index"]]
             cache_key=_caption_cache_key(key,frames,indices)
             cached=_CAPTION_CACHE.get(cache_key) if cache_key is not None else None
@@ -153,6 +163,13 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
             try:
                 answer=(_infer_sequence([frames[i] for i in indices]) if multi
                         else _infer(key,frames[indices[0]]))
+                if not usable_caption(answer):
+                    result["models"][key]={"state":"incomplete_caption","seconds":round(time.monotonic()-t,2)}
+                    if key=="qwen":
+                        _FAILED.add(key)
+                        _ENGINES.pop(key,None)
+                        gc.collect()
+                    continue
                 result["models"][key] = {"state": "observed", "caption": str(answer)[:1000],
                     "sample_indices":indices,"sample_count":len(indices),
                     "seconds": round(time.monotonic()-t, 2),

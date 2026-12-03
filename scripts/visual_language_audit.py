@@ -65,11 +65,12 @@ def caption(key, processor, model, image):
             return str(parsed[task]).strip()
         messages = [{"role": "user", "content": [
             {"type": "image"},
-            {"type": "text", "text": "Describe the main visible objects in this image in one or two short factual sentences. Do not guess."},
+            {"type": "text", "text": "Name the main visible object or animal precisely in a short noun phrase. Mention a poster, graphic or different object if visible. Do not guess."},
         ]}]
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(text=[prompt], images=[image], return_tensors="pt")
-        ids = model.generate(**inputs, max_new_tokens=80, do_sample=False)
+        from media_validation import remaining_media_time
+        ids = model.generate(**inputs, max_new_tokens=32, max_time=remaining_media_time(40), do_sample=False)
         new_ids = ids[:, inputs.input_ids.shape[1]:]
         return processor.batch_decode(new_ids, skip_special_tokens=True)[0].strip()
 

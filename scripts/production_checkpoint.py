@@ -305,11 +305,12 @@ def save_clip(store,topic,item,plan,row,capacity,opening):
             return
         key="clip-"+sha
         manifest=store.get("clips",topic) or []
-        if any(isinstance(x,dict) and x.get("key")==key for x in manifest):
-            if store.get_file(key,topic,source.suffix):
-                return
+        existing=store.get_file(key,topic,source.suffix) if any(
+            isinstance(x,dict) and x.get("key")==key for x in manifest) else None
+        if existing and float(existing[1].get("capacity",0))>=float(capacity):
+            return
         used=sum(x.stat().st_size for x in store.root.glob("clip-*") if x.is_file())
-        if used+source.stat().st_size>MAX_CLIP_BYTES:
+        if not existing and used+source.stat().st_size>MAX_CLIP_BYTES:
             print("[CHECKPOINT] bounded clip storage full",flush=True)
             return
         proof={k:v for k,v in row.items() if k not in ("rejections","editorial_candidates",
@@ -321,7 +322,10 @@ def save_clip(store,topic,item,plan,row,capacity,opening):
         metadata={"row":proof,"plan":plan,"capacity":float(capacity),
                   "opening":opening if row.get("index")==1 else {},
                   "credit":str(item.credit),"source":item.source,"id":str(item.id)}
-        store.store_file(key,topic,source,metadata)
+        if existing:
+            store.put(key,topic,{"name":existing[0].name,"sha256":sha,"metadata":metadata})
+        else:
+            store.store_file(key,topic,source,metadata)
         manifest=[x for x in manifest if isinstance(x,dict) and x.get("key")!=key]
         manifest.append({"key":key,"suffix":source.suffix})
         store.put("clips",topic,manifest)
