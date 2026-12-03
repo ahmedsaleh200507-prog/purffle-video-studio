@@ -94,11 +94,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     pre_editorial_candidate = None
     pre_editorial_target = None
     refreshed = False
+    rejected_writers=set()
     max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
         try:
-            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first else None) as writer_role:
+            with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first else None,
+                                exclude=rejected_writers if audience_first else (),allow_reuse=audience_first) as writer_role:
                 candidate = None
                 if draft_writer is None:
                     from editorial_seed import seed_draft
@@ -179,7 +181,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 polished=assess(studio.llm,topic,settings.language,revised[0],evidence,audience_first=True)
                             def rank(q):
                                 scores=q["scores"]
-                                return (scores["hook"]+scores["curiosity"],sum(scores.values()))
+                                return (q.get("has_concrete_supported_surprise") is True,
+                                        scores["hook"]+scores["curiosity"],sum(scores.values()))
                             if polished["state"]=="passed" and polished.get("combined_claim_review") and rank(polished)>rank(quality):
                                 screenplay,pick,writer=revised
                                 quality=polished
@@ -312,6 +315,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 pre_editorial_target=[int(match.group(1))] if match else None
             repair = rejected_claim_feedback(report, screenplay) if screenplay is not None and "unsupported narration scene" in str(exc) else ""
             if str(exc).startswith("editorial_quality_rejected:"):
+                if audience_first:
+                    rejected_writers.update(writer_role["accepted"])
                 previous = " ".join(str(scene.narration) for scene in screenplay.scenes)
                 # Keep the best science-screened draft, not just the most recent one.
                 # A regression must never erase a stronger earlier candidate.

@@ -139,9 +139,21 @@ class TopicCandidateCatalog:
         # Transient errors may be retried on a subsequent recovery pass,
         # not again for the same asset, interval and role in this pool.
         self.attempted_scopes = set()
+        self.transient_scopes = set()
+        self.retried_scopes = set()
         self.retained_retry_downloads = set()
         self.searches=0
         self.reused=0
+
+    def begin_recovery(self):
+        # A timeout is not evidence against a clip. Retry only once, only
+        # when a new recovery window actually exists; semantic rejections
+        # remain in the existing permanent rejection sets.
+        retry=self.transient_scopes-self.retried_scopes
+        self.attempted_scopes.difference_update(retry)
+        self.retried_scopes.update(retry)
+        self.transient_scopes.clear()
+        return len(retry)
 
     def reject_interval(self,subject,key,seconds):
         self.rejected_intervals.add((str(subject).strip().casefold(),key,round(float(seconds),3)))

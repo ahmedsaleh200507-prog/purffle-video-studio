@@ -205,11 +205,14 @@ def load_approved_story(store,topic,settings):
                 verdict.get("all_material_claims_supported") is not True or
                 verdict.get("exact_answer_supported") is not True or
                 not all(quality.get(k) is True for k in ("exact_question_answered",
-                    "has_concrete_supported_surprise","no_unsupported_or_misleading_claims")) or
-                set(quality["scores"])!=set(DIMENSIONS) or
-                (min(quality["scores"].values())<AUDIENCE_MIN_SCORE and not (
-                    verdict.get("mode")=="combined_editorial_and_material_fact_review" and
-                    set(quality.get("style_advisory",[]))=={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}))):
+                    "no_unsupported_or_misleading_claims")) or
+                set(quality["scores"])!=set(DIMENSIONS)):
+            return None
+        weak={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}
+        if quality.get("has_concrete_supported_surprise") is not True:
+            weak.update(("surprising_true_fact","hook","curiosity"))
+        if weak and not (verdict.get("mode")=="combined_editorial_and_material_fact_review"
+                         and set(quality.get("style_advisory",[]))==weak):
             return None
         evidence=evidence_from(data["evidence"])
         payload=data["payload"]

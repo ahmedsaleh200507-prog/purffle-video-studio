@@ -212,9 +212,17 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         # Combined, source-anchored factual approval is a hard gate. A
         # model's subjective style number is a ranking/improvement signal.
         advisory=[k for k,v in scores.items() if v<minimum] if combined and claim_review else []
-        passed=all(result[k] for k in flags) and (min(scores.values())>=minimum or bool(combined and claim_review))
+        if combined and claim_review and not result["has_concrete_supported_surprise"]:
+            advisory=list(dict.fromkeys([*advisory,"surprising_true_fact","hook","curiosity"]))
+        # An independently source-anchored complete answer can render even
+        # when a subjective surprise judgment is weak. Keep that weakness
+        # visible and attempt the existing targeted style polish. Never
+        # change its score or waive factual/answer requirements.
+        passed=bool(combined and claim_review) or (
+            all(result[k] for k in flags) and min(scores.values())>=minimum)
         return {"state":"passed" if passed else "revision_required","scores":scores,
-                **({"style_advisory":advisory} if advisory else {}),
+                **({"style_advisory":advisory,"editorial_target_met":False} if advisory else
+                   {"editorial_target_met":all(v>=9 for v in scores.values()) and result["has_concrete_supported_surprise"]}),
                 **({"combined_claim_review":claim_review} if claim_review else {}),
                 **({"material_scene_checks":checks} if combined and isinstance(checks,list) else {}),
                 **({"claim_anchors":anchors,"anchor_state":"needs_fact_review_repair" if anchor_recovery else "verified" if anchors else "missing",

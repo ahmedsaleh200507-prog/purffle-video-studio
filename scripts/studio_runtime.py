@@ -621,6 +621,9 @@ class StrictVisuals:
                     from scene_relevance import non_scene_metadata
                     if non_scene_metadata(topic, item.extra.get("source_title") or item.text):
                         raise ValueError("non_subject_editorial_material: conference, slate or presentation")
+                    from hybrid_subject_guard import explicit_subject_metadata_conflict
+                    if explicit_subject_metadata_conflict(topic,item.extra.get("source_title") or item.text):
+                        raise ValueError("explicit_wrong_subject_metadata: depicts a different physical subject")
                     if not LicenseValidator.validate(item.extra.get("license")):
                         raise ValueError("Unverified or incompatible candidate license")
                     license_info = item.extra.get("license") or {}
@@ -721,7 +724,7 @@ class StrictVisuals:
                     if catalog is not None and any(marker in reason for marker in (
                             "offtopic_bioluminescence:", "offtopic_lava_ocean:",
                             "official_catalog_subject_mismatch:","non_subject_editorial_material:",
-                            "explicit_wrong_animal_metadata:", "explicit_synthetic_footage_metadata",
+                            "explicit_wrong_animal_metadata:", "explicit_wrong_subject_metadata:", "explicit_synthetic_footage_metadata",
                             "graphic_or_predation_footage_not_for_general_education")):
                         catalog.excluded.add(item.key)
                     scene["rejections"].append({"source": source, "id": item.id, "reason": reason,
@@ -1185,6 +1188,8 @@ class StrictVisuals:
                     transient=transient_media_failure(reason)
                     if not transient:
                         self._rejected_candidates.add(rejection_scope(item))
+                    elif catalog is not None:
+                        catalog.transient_scopes.add(rejection_scope(item))
                     # Retain at most two complete cached downloads for an
                     # alternate verified interval after a transient failure.
                     # They remain unapproved and must pass all checks again.

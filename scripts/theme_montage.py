@@ -430,7 +430,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # 25/60/90-second limits interrupted actual verification.
             deadline = now + coverage_extension_budget(
                 total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1")
-            attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts}
+            catalog=getattr(visuals,"_topic_catalog",None)
+            retry_transient=catalog.begin_recovery() if catalog is not None else 0
+            attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts
+                       if a["status"]!="rejected" or not retry_transient}
             used_queries={query for query,_ in attempted}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]
             # Ask for the missing measured interval before spending a search
@@ -456,7 +459,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                         yield row,need
             # First give fresh ordinary-length candidates and already queued
             # short alternatives a chance; a huge gap is not a shot length.
-            pending=untried(chain(remaining,pending,interval_requests(candidates,normal_need),long_fallback))
+            # A large deficit needs some longer genuine takes early, not
+            # after every short-query variant has exhausted the budget.
+            if gap>regular:
+                first_long=((row,gap) for row in ordered[:2])
+            else:
+                first_long=iter(())
+            pending=untried(chain(remaining if not ordered else ((ordered[0],regular),),
+                first_long,remaining,pending,interval_requests(candidates,normal_need),long_fallback))
             with use_theme(), use_hybrid():
                 collect(total, final=True, allow_partial=True, measured=True)
             return

@@ -131,3 +131,34 @@ def test_fresh_alias_not_starved_by_known_duration_cache():
         assert search.call_args.args[2]==["ship at sea"]
         assert first[1][0].key=="new"
         assert len(first[1])==9
+
+
+def test_space_telescope_requires_specific_instrument_not_related_scene():
+    from hybrid_subject_guard import profile_for,caption_state,explicit_subject_metadata_conflict
+    from staged_visual_review import stable_visual_evidence
+    topic="How does a space telescope work?"
+    profile=profile_for(topic,theme_only=True)
+    assert profile["strict_caption"]
+    assert profile_for("Wie funktioniert ein Weltraumteleskop?",theme_only=True) is profile
+    assert explicit_subject_metadata_conflict(topic,"Drone footage of the Space Telescope Science Institute Facility")
+    assert explicit_subject_metadata_conflict(topic,"Radio telescope, radio antenna, sky, space")
+    assert not explicit_subject_metadata_conflict(topic,"James Webb Space Telescope assembly")
+    assert caption_state(profile,"A rocket launch.")=="contradicted"
+    assert caption_state(profile,"The James Webb space telescope.")=="corroborated"
+    positive={"state":"observed","agrees":True,"sampled_frames":3,"matching_frames":3}
+    match={"crop_subject_proof":{"siglip_shadow_review":positive},"theme_review":positive}
+    assert stable_visual_evidence(topic,"space telescope",match,{"models":{}})["state"]=="rejected"
+    assert stable_visual_evidence(topic,"space telescope",match,{"models":{"florence":{"state":"observed","caption":"A radio telescope."}}})["state"]=="rejected"
+    assert stable_visual_evidence(topic,"space telescope",match,{"models":{"florence":{"state":"observed","caption":"The Hubble Space Telescope."}}})["state"]=="passed"
+
+def test_transient_candidate_can_retry_once_without_clearing_real_rejections():
+    c=TopicCandidateCatalog(SimpleNamespace(_circuit=set()),"octopus")
+    timed=("octopus","a",7)
+    bad=("octopus","b",7)
+    c.attempted_scopes.update((timed,bad))
+    c.transient_scopes.add(timed)
+    assert c.begin_recovery()==1
+    assert timed not in c.attempted_scopes and bad in c.attempted_scopes
+    c.attempted_scopes.add(timed)
+    c.transient_scopes.add(timed)
+    assert c.begin_recovery()==0 and timed in c.attempted_scopes

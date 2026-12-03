@@ -83,6 +83,15 @@ PROFILES = {
         'caption_positive': r'\b(?:octopus|octopuses)\b',
         'caption_negative': r'\b(?:fish|cuttlefish|squid)\b',
     },
+    "space_telescope": {
+        "positive": ("Real space telescope hardware, an orbital observatory with a visible optical mirror or spacecraft telescope.",
+                     "Real Hubble or James Webb space telescope during assembly, servicing or spaceflight."),
+        "negative": ("A ground based radio telescope dish or antenna in a field.", "A rocket launch without a visible telescope.",
+                     "An exterior drone view of a research institute or office building.", "A press conference, diagram or computer animation."),
+        "caption_positive": r"\b(?:space telescope|orbital telescope|hubble(?: space telescope)?|james webb(?: space telescope)?|jwst|neowise telescope)\b",
+        "caption_negative": r"\b(?:radio telescope|radio antenna|satellite dish|observatory dish|ground.based telescope|rocket launch|office building|research institute|drone footage|press conference|animation|diagram)\b",
+        "strict_caption": True,
+    },
     'geyser': {
         'positive': ('A natural geothermal geyser shooting hot water and steam from the ground.', 'A steaming natural geyser pool at a geothermal site.'),
         'negative': ('Rain droplets on a window or glass.', 'A waterfall or ordinary river.', 'A manmade fountain or sprinkler.'),
@@ -171,6 +180,8 @@ def profile_for(topic, *, opening=False,theme_only=False):
         return PROFILES['aurora']
     if terms & {'octopus','oktopus','oktopusse','krake','kraken'}:
         return PROFILES['octopus']
+    if ({"space","telescope"} <= terms or "weltraumteleskop" in normalized):
+        return PROFILES["space_telescope"]
     if terms & {'geyser','geysir','geysire'}:
         return PROFILES['geyser']
     if is_black_sand_topic(topic):
@@ -208,6 +219,20 @@ def profile_for(topic, *, opening=False,theme_only=False):
         "caption_negative": r"\b(?:" + "|".join(noun_pattern(w) for w in alternatives if w!="fly") + r")\b",
         "generic_animal": True,
     }
+
+def explicit_subject_metadata_conflict(topic, metadata):
+    """Only explicit alternative subjects, not missing words or a low score."""
+    profile=profile_for(topic,theme_only=True)
+    if profile is not PROFILES["space_telescope"]:
+        return False
+    text=str(metadata).casefold()
+    # A facility name is not an image of the instrument. A real instrument
+    # being assembled inside a facility is still eligible for pixel checks.
+    facility=re.search(r"\b(?:drone footage|aerial view|exterior)\b.{0,160}\b(?:institute|facility|building)\b",text)
+    facility=facility or re.search(r"\bspace telescope science institute facility\b",text)
+    ground=re.search(r"\b(?:radio telescope|radio antenna|ground.based telescope|satellite dish)\b",text)
+    actual=re.search(r"\b(?:hubble|james webb|jwst|neowise|orbital telescope)\b",text)
+    return bool(facility or (ground and not actual))
 
 def animal_metadata_conflict(topic, metadata):
     """Explicit wrong species tags cannot be rescued by a generic herd score."""

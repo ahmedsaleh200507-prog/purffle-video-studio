@@ -122,6 +122,14 @@ def stable_visual_evidence(topic, subject, match, review):
     conflict=named_subject_conflict(topic,review)
     if conflict:
         reason=conflict
+    elif profile and profile.get("strict_caption") and not any(
+            row.get("state")=="observed" and caption_state(profile,str(row.get("caption","")))=="corroborated"
+            for row in review.get("models",{}).values()):
+        reason="missing_specific_subject_caption"
+    elif profile and profile.get("strict_caption") and any(
+            row.get("state")=="observed" and caption_state(profile,str(row.get("caption","")))=="contradicted"
+            for row in review.get("models",{}).values()):
+        reason="specific_subject_caption_conflict"
     elif explicit_visual_disagreement(topic,subject,match,review) or zeros==2:
         reason="contradicted_independent_visual_evidence"
     elif not positives:
@@ -185,14 +193,23 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
     # Archive descriptions may list consequences of a different filmed
     # event. A mention alone must not bypass actual-frame caption review.
     unlabeled=bool(metadata.get("missing_terms")) or metadata.get("source_title_subject_match") is False
-    if consensus and not animal_subjects(topic) and not unlabeled and os.getenv("PURFFLE_STABLE_QUALITY")=="1":
-        # The existing stable verdict already requires positive independent
-        # actual-frame checks. On non-animal consensus there is no conflict
-        # for a slow caption model to resolve.
+    strict_caption=bool(profile and profile.get("strict_caption"))
+    crop=match.get("crop_subject_proof") or {}
+    # Only genuinely corroborated, clearly visible subjects can take the
+    # cheap path. An animal is not inherently harder than a machine; a
+    # confusable subject or uncertain detector still gets caption review.
+    clear_animal=bool(profile and guard.get("supporting_frames",0)>=3
+                      and not guard.get("contradicting_frames",0))
+    clear_pixels=(visibility.get("state")=="visible" and visibility.get("detected_frames",0)>=2
+                  and crop.get("verified") is True and crop.get("matching_frames",0)>=3
+                  and second.get("matching_frames",0)>=3 and theme.get("matching_frames",0)>=3)
+    if (consensus and clear_pixels and not unlabeled and not strict_caption and not specific_seal_check
+            and (not animal_subjects(topic) or clear_animal)
+            and os.getenv("PURFFLE_STABLE_QUALITY")=="1"):
         review={"state":"not_needed_independent_frame_consensus","models":{}}
     else:
         review=observe(frames,spec.object,spec.visual_search_query,
-            positive_caption=positive if strong and not theme_conflict else None,
+            positive_caption=positive if (strong or strict_caption) and not theme_conflict else None,
             shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
     from scene_relevance import non_scene_metadata
@@ -286,10 +303,17 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
             prior=scene.get("match") or {}
             from scene_relevance import non_scene_metadata
+            from hybrid_subject_guard import explicit_subject_metadata_conflict
             prior_captions=(prior.get("visual_language_review") or {}).get("models",{})
             editorial_conflict=non_scene_metadata(topic,scene.get("source_title") or scene.get("metadata_text","")) or any(
                 v.get("state")=="observed" and non_scene_metadata(topic,v.get("caption","")) for v in prior_captions.values())
-            prior_conflict=editorial_conflict or explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {})
+            prior_conflict=(editorial_conflict or explicit_subject_metadata_conflict(topic,scene.get("source_title") or scene.get("metadata_text",""))
+                            or explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {}))
+            if profile and profile.get("strict_caption"):
+                from hybrid_subject_guard import caption_state
+                prior_conflict=prior_conflict or not any(
+                    v.get("state")=="observed" and caption_state(profile,v.get("caption",""))=="corroborated"
+                    for v in prior_captions.values()) or primary["state"]!="corroborated"
             conflict=prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
             if stable:
