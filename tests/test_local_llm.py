@@ -133,6 +133,8 @@ class LocalLLMTests(unittest.TestCase):
         from local_llm import model_server_args,model_generation_options
         self.assertEqual(model_server_args("nanbeige3b"),["--no-jinja","--chat-template","chatml"])
         self.assertEqual(model_server_args("muse30b"),["--reasoning-budget","32"])
+        self.assertEqual(model_server_args("inkling2mini"),["--reasoning-budget","96"])
+        self.assertEqual(model_generation_options("inkling2mini",64),{"chat_template_kwargs":{"reasoning_effort":"none"},"max_tokens":192})
         for tier in ("bonsai27b","bonsai25_27b"):
             self.assertEqual(model_generation_options(tier,64)["reasoning_effort"],"none")
             self.assertFalse(model_generation_options(tier,64)["chat_template_kwargs"]["enable_thinking"])

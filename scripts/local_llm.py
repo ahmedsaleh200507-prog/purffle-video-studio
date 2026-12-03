@@ -166,6 +166,8 @@ def model_server_args(tier):
     if tier=="muse30b":
         # Muse always opens a reasoning channel; bound it on the CPU runner.
         return ["--reasoning-budget","32"]
+    if tier=="inkling2mini":
+        return ["--reasoning-budget","96"]
     return []
 
 
@@ -176,6 +178,10 @@ def model_generation_options(tier,max_tokens):
         # Reserve extra tokens for the mandatory, bounded reasoning channel.
         return {"chat_template_kwargs":{"reasoning_strength":"low"},
                 "max_tokens":min(4500,max(64,int(max_tokens))+64)}
+    if tier=="inkling2mini":
+        # Minimum effort still produces a thought; reserve bounded output space.
+        return {"chat_template_kwargs":{"reasoning_effort":"none"},
+                "max_tokens":min(4500,max(64,int(max_tokens))+128)}
     return {}
 
 def prepare_local_request(tier,messages,temperature):
