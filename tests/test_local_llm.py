@@ -104,6 +104,34 @@ class LocalLLMTests(unittest.TestCase):
             self.assertEqual(complete_adaptive([],max_tokens=256,max_tiers=1),'{"ok":true}')
             q.assert_called_once_with("fast")
 
+    def test_language_sensitive_candidates_preserve_input_and_stabilize(self):
+        from local_llm import prepare_local_request
+        original=[{"role":"system","content":"Write German narration and English queries."},
+                  {"role":"user","content":"Quote this exact source: Ocean waves."}]
+        for tier in ("granite","gemma4e4b"):
+            with self.subTest(tier=tier):
+                messages,temp=prepare_local_request(tier,original,.3)
+                self.assertEqual(temp,0.)
+                self.assertIn("output language for each field",messages[0]["content"])
+                self.assertIn("literal source quotations",messages[0]["content"])
+                self.assertEqual(messages[1],original[1])
+                self.assertEqual(original[0]["content"],"Write German narration and English queries.")
+
+    def test_language_sensitive_candidates_add_missing_system(self):
+        from local_llm import prepare_local_request
+        messages,temp=prepare_local_request("granite",[{"role":"user","content":"Deutsch"}],.2)
+        self.assertEqual(messages[0]["role"],"system")
+        self.assertEqual(messages[1]["content"],"Deutsch")
+        self.assertEqual(temp,0.)
+
+    def test_other_models_keep_temperature_and_instructions(self):
+        from local_llm import prepare_local_request
+        original=[{"role":"user","content":"Test"}]
+        for tier in ("fast","quality","qwen35","gemma412b","smollm","gptoss20b"):
+            messages,temp=prepare_local_request(tier,original,.3)
+            self.assertEqual(messages,original)
+            self.assertEqual(temp,.3)
+
 if __name__=="__main__": unittest.main()
 
 
