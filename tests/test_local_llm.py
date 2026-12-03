@@ -80,6 +80,30 @@ class LocalLLMTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,"Insufficient free disk"):
                     check_heavy_disk(Path(root),Path(root)/"model.gguf",11*1024**3)
 
+    def test_efficient_order_compact_and_complex(self):
+        from local_llm import efficient_order
+        self.assertEqual(efficient_order("quality",256),["fast","quality"])
+        self.assertEqual(efficient_order("quality",1200),["quality","fast"])
+        self.assertEqual(efficient_order("fast",1200),["fast","quality"])
+
+    def test_efficient_order_reuses_warm_model(self):
+        from local_llm import efficient_order
+        self.assertEqual(efficient_order("fast",256,warm="quality"),["quality","fast"])
+        self.assertEqual(efficient_order("quality",1200,warm="fast"),["quality","fast"])
+
+    def test_efficient_order_only_cached_alternatives_and_no_heavy_models(self):
+        from local_llm import efficient_order
+        self.assertEqual(efficient_order("fast",256,cached={"granite","gemma426b","gptoss20b"}),
+                         ["fast","quality","granite"])
+        self.assertEqual(efficient_order("quality",1200,warm="qwen35"),["qwen35","quality","fast"])
+
+    def test_efficient_profile_is_opt_in(self):
+        from local_llm import complete_adaptive
+        with patch.dict("os.environ",{"PURFFLE_LOCAL_PROFILE":"efficient"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:
+            q.return_value.complete.return_value='{"ok":true}'
+            self.assertEqual(complete_adaptive([],max_tokens=256,max_tiers=1),'{"ok":true}')
+            q.assert_called_once_with("fast")
+
 if __name__=="__main__": unittest.main()
 
 
