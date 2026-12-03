@@ -21,6 +21,15 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "qwen35": ("Qwen3.5-9B-Q4_K_M",
+        "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",6*1024**3),
+    "gemma4e4b": ("Gemma-4-E4B-it-Q4_K_M",
+        "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c3/gemma-4-E4B-it-Q4_K_M.gguf",
+        "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",5*1024**3),
+    "gemma412b": ("Gemma-4-12B-it-Q4_K_M",
+        "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cf/gemma-4-12b-it-Q4_K_M.gguf",
+        "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",8*1024**3),
     "smollm": ("SmolLM3-3B-Q4_K_M",
         "https://huggingface.co/bartowski/HuggingFaceTB_SmolLM3-3B-GGUF/resolve/cd2475d/HuggingFaceTB_SmolLM3-3B-Q4_K_M.gguf",
         "519732558d5fa7420ab058e1b776dcfe73da78013c2fe59c7ca43c325ef89132",3*1024**3),
@@ -185,7 +194,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier=="quality":
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             if schema:
                 payload["response_format"]={"type":"json_schema","json_schema":{"name":"purffle","schema":schema,"strict":True}}
@@ -241,7 +250,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
         # Explicit candidate selection is opt-in. Baseline production order
         # and max_tiers remain unchanged; a failed candidate cannot disable Qwen.
         primary=os.getenv("PURFFLE_LOCAL_PRIMARY","")
-        if primary in ("smollm","granite"):
+        if primary in MODELS and primary not in ("fast","quality"):
             order=[primary]+order
         order=[tier for tier in order if tier not in _FAILED]
         if max_tiers is not None:
