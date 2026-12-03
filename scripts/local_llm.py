@@ -112,6 +112,26 @@ def download(url,path,expected,max_bytes,deadline=None):
     finally:
         tmp.unlink(missing_ok=True)
 
+LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b"}
+
+def prepare_local_request(tier,messages,temperature):
+    """Stabilize structured multilingual output without altering source text."""
+    copied=[dict(m) for m in messages]
+    temperature=max(0.,min(.5,float(temperature)))
+    if tier in LANGUAGE_SENSITIVE_TIERS:
+        instruction=("Follow the explicitly requested output language for each field. "
+                     "If the answer must be spelled out as a word, do not substitute a digit. "
+                     "Preserve requested JSON field names, literal source quotations and "
+                     "explicitly requested search-query languages. Return only the requested JSON.")
+        if copied and copied[0].get("role")=="system":
+            copied[0]["content"]=str(copied[0]["content"])+"\n"+instruction
+        else:
+            copied.insert(0,{"role":"system","content":instruction})
+        # Greedy decoding avoids random instruction-following regressions in
+        # these compact candidates. Editorial validators still apply.
+        temperature=0.
+    return copied,temperature
+
 class LocalQwen:
     def __init__(self,tier="fast"):
         self.tier=tier
@@ -205,7 +225,7 @@ class LocalQwen:
         import requests
         with self.lock:
             self.start(deadline)
-            messages=[dict(m) for m in messages]
+            messages,temperature=prepare_local_request(self.tier,messages,temperature)
             if self.tier=="quality":
                 # Qwen3-8B supports the documented soft /no_think switch.
                 # Avoid hidden reasoning consuming the CPU/token budget.
@@ -223,6 +243,8 @@ class LocalQwen:
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
             if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
+            if self.tier in LANGUAGE_SENSITIVE_TIERS:
+                payload["seed"]=42
             if self.tier=="gptoss20b":
                 payload["reasoning_effort"]="low"
             if schema:
@@ -371,11 +393,22 @@ if __name__=="__main__":
     # Real CPU inference smoke check; independent of paid APIs.
     tier=os.getenv("PURFFLE_TEST_MODEL","fast")
     schema={"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":False}
-    for lang,prompt,expected in (("en","Reply in English with only the answer to 2+2 in words.","four"),
-                                 ("de","Antworte ausschließlich auf Deutsch. Wie viel ist zwei plus zwei? Schreibe die Zahl als deutsches Wort, keine Ziffer.","vier")):
-        result=json.loads(instance(tier).complete([{"role":"system","content":"Return JSON with answer."},
-                    {"role":"user","content":prompt}],schema=schema,max_tokens=64))
-        if expected not in result["answer"].casefold():
+    cases=[("en","Return a JSON object with the answer field in English, written as one word, not a digit.",
+                 "What is two plus two?","four"),
+           ("de","Gib ein JSON-Objekt zurück. Schreibe den Wert im Feld answer ausschließlich auf Deutsch als einzelnes ausgeschriebenes Wort, nicht als Ziffer.",
+                 "Wie viel ist zwei plus zwei?","vier")]
+    if tier in LANGUAGE_SENSITIVE_TIERS:
+        # Distinct questions, not repeated sampling until one passes.
+        cases.extend([("de",cases[1][1],"Wie viel ist drei plus zwei?","fünf"),
+                      ("de",cases[1][1],"Wie viel ist vier plus drei?","sieben")])
+    for lang,system,prompt,expected in cases:
+        result=json.loads(instance(tier).complete([{"role":"system","content":system},
+                    {"role":"user","content":prompt}],schema=schema,max_tokens=64,temperature=0.))
+        actual=result.get("answer","")
+        if not isinstance(actual,str) or actual.strip().casefold()!=expected:
+            # Only synthetic arithmetic answers, never production content.
+            print("[LOCAL SMOKE FAIL]",tier,lang,"expected=",repr(expected),
+                  "actual=",repr(str(actual)[:80]),flush=True)
             raise RuntimeError("Local bilingual smoke test failed: "+lang)
         print("[LOCAL SMOKE PASS]",tier,lang,flush=True)
     # Exercise actual narration-shaped output and literal source evidence,
@@ -387,7 +420,7 @@ if __name__=="__main__":
     for lang in ("en","de"):
         started=time.monotonic()
         answer=json.loads(instance(tier).complete([{"role":"system","content":"Return only JSON. Quote the supplied source verbatim. Do not invent facts."},
-            {"role":"user","content":f"Write one short educational narration in {lang}, an English video search query and a literal quote from this source: {source}"}],
+            {"role":"user","content":("Write a short educational narration in English. Use English for visual_search_query and copy source_quote verbatim: " if lang=="en" else "Schreibe einen kurzen, lehrreichen Sprechertext auf Deutsch im Feld narration. Das Feld visual_search_query muss Englisch bleiben. Kopiere source_quote wortgetreu aus dieser englischen Quelle: ")+source}],
             schema=scene_schema,max_tokens=350))
         if answer["source_quote"] not in source or len(answer["source_quote"])<15 or len(answer["narration"].split())<8 or not answer["visual_search_query"].strip():
             raise RuntimeError("Narration/source quote smoke failed "+lang)
