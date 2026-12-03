@@ -21,6 +21,9 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "inkling2mini": ("Inkling-2-Mini-IQ3_XXS",
+        "https://huggingface.co/Xylolabs/Inkling-2-Mini-GGUF/resolve/7d027f2ab6a4daf6f009e31fd7cf3dfd322bb1d6/Inkling-2-Mini-IQ3_XXS.gguf",
+        "9b82cbecbe7a102160a2de099b4828da5c3046c30614272431cb13bea207b2f7",11*1024**3),
     "bonsai27b": ("Ternary-Bonsai-2-27B-Q2_0",
         "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/3266299/Ternary-Bonsai-2-27B-Q2_0.gguf",
         "4f99aed01b8a877e153f9aa6569a4440fe17c59701cc0953e36d7f460549e70e",8*1024**3),
@@ -69,10 +72,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
