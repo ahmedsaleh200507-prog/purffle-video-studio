@@ -47,6 +47,23 @@ class LocalLLMTests(unittest.TestCase):
                            SimpleNamespace(complete=lambda *a,**k:'{"ok":true}')]
             self.assertEqual(complete_adaptive([],prefer="quality"),'{"ok":true}')
             self.assertEqual([x.args for x in q.call_args_list],[("quality",),("fast",)])
+
+    def test_keyless_candidates_opt_in(self):
+        from local_llm import complete_adaptive, MODELS
+        for tier in ("smollm", "granite"):
+            with self.subTest(tier=tier), patch.dict("os.environ",{"PURFFLE_LOCAL_PRIMARY":tier,"PURFFLE_LOCAL_QUALITY":"0"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:
+                q.return_value.complete.return_value='{"ok":true}'
+                self.assertEqual(complete_adaptive([],prefer="fast",max_tiers=1),'{"ok":true}')
+                q.assert_called_once_with(tier)
+                self.assertEqual(len(MODELS[tier][2]),64)
+
+    def test_candidate_failure_can_fall_back_to_existing_qwen(self):
+        from local_llm import complete_adaptive
+        with patch.dict("os.environ",{"PURFFLE_LOCAL_PRIMARY":"granite","PURFFLE_LOCAL_QUALITY":"0"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:
+            q.side_effect=[SimpleNamespace(complete=lambda *a,**k: (_ for _ in ()).throw(RuntimeError("failed"))),SimpleNamespace(complete=lambda *a,**k:'{"ok":true}')]
+            self.assertEqual(complete_adaptive([],prefer="fast"),'{"ok":true}')
+            self.assertEqual([x.args for x in q.call_args_list],[("granite",),("fast",)])
+
 if __name__=="__main__": unittest.main()
 
 
