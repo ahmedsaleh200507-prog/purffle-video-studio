@@ -6,6 +6,32 @@ import re
 import subprocess
 
 
+def validate_source_black_interval(path, seconds, focus=.5):
+    """Reject long black gaps in the exact planned portrait interval.
+    The existing whole-output QC is still mandatory. This only moves a
+    known failure (#62) to the point where a replacement clip is possible.
+    """
+    from portrait_layout import focus_filter
+    from media_validation import remaining_media_time,ValidationError
+    duration=float(seconds)
+    if not math.isfinite(duration) or duration<=0:
+        raise ValidationError("invalid source interval")
+    vf=focus_filter(90,160,focus)+",blackdetect=d=0.45:pix_th=0.05:pic_th=0.90"
+    try:
+        p=subprocess.run(["ffmpeg","-hide_banner","-nostdin","-v","info",
+            "-threads","2","-filter_threads","1","-xerror","-i",str(path),
+            "-t",f"{duration:.3f}","-an","-vf",vf,"-f","null","-"],
+            capture_output=True,text=True,timeout=remaining_media_time(40),check=True)
+    except subprocess.TimeoutExpired as exc:
+        raise ValidationError("source_black_screen_timeout") from exc
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ValidationError("source_black_screen_unavailable") from exc
+    blacks=re.findall(r"black_start:([\d.]+) black_end:([\d.]+)",p.stderr)
+    if blacks:
+        raise ValidationError("source_black_or_empty_interval: "+str(blacks[:4]))
+    return {"state":"passed","seconds":duration,"black_intervals":[]}
+
+
 def caption_intervals(path, duration):
     text = Path(path).read_text(encoding='utf8')
     rows = re.findall(r'(\d{2}:\d{2}:\d{2},\d{3}) --> (\d{2}:\d{2}:\d{2},\d{3})', text)

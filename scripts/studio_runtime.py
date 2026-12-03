@@ -1169,6 +1169,10 @@ class StrictVisuals:
                                 # Run the existing failure cleanup rather than
                                 # leaving rejected multi-GB sources on disk.
                                 raise ValueError(match["shortlist_review"]["reason"])
+                        if staged and isinstance(self.matcher,SceneMatcher):
+                            from output_qa import validate_source_black_interval
+                            match["source_interval_qa"]=validate_source_black_interval(
+                                path,float(need),float(match.get("crop_focus_x",.5)))
                         if staged:
                             # Every fully approved candidate contributes real
                             # coverage. Do not spend scarce VLM/CPU seconds

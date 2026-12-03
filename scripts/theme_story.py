@@ -192,7 +192,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 editor_role["accepted"]=polish_editor["accepted"]
                         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError):
                             pass
-                    if quality["state"]=="passed" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                    if (quality["state"]=="passed" or quality.get("fact_review_pending")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
                         verdict=quality.pop("combined_claim_review",None)
                         if verdict is not None:
@@ -238,6 +238,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         if verdict["state"]=="passed" and verdict.get("claim_anchors"):
                             quality["claim_anchors"]=verdict["claim_anchors"]
                             quality["anchor_state"]="verified_by_fact_review"
+                            if quality.pop("fact_review_pending",False):
+                                from editorial_quality import audience_style_advisory
+                                quality["state"]="passed"
+                                quality["style_advisory"]=audience_style_advisory(quality)
+                                quality["editorial_target_met"]=not quality["style_advisory"] and all(
+                                    v>=9 for v in quality["scores"].values()) and not quality.get("reviewer_model_reused")
                         if verdict["state"]=="rejected":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                     from science_sources import _report

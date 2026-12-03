@@ -211,12 +211,16 @@ def load_approved_story(store,topic,settings):
         weak={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}
         if quality.get("has_concrete_supported_surprise") is not True:
             weak.update(("surprising_true_fact","hook","curiosity"))
-        if weak and not (verdict.get("mode")=="combined_editorial_and_material_fact_review"
-                         and set(quality.get("style_advisory",[]))==weak):
+        # Style advisory is independent of whether the all-block fact audit
+        # was combined with editing or performed separately. The hard source,
+        # exact-answer and full-block checks below remain mandatory.
+        if weak and set(quality.get("style_advisory",[]))!=weak:
+            print("[CHECKPOINT REJECTED] inconsistent style advisory",flush=True)
             return None
         evidence=evidence_from(data["evidence"])
         payload=data["payload"]
         if payload.get("topic")!=topic or payload.get("language")!=settings.language:
+            print("[CHECKPOINT REJECTED] topic or language mismatch",flush=True)
             return None
         from theme_story import use_theme
         from hybrid_visual import use_hybrid
@@ -227,10 +231,12 @@ def load_approved_story(store,topic,settings):
         narration=[str(s.narration) for s in screenplay.scenes]
         if narration!=quality["narration"] or not validate_claim_anchors(
                 quality.get("claim_anchors"),narration,evidence.sources,topic=topic):
+            print("[CHECKPOINT REJECTED] normalization or source anchor mismatch",flush=True)
             return None
         checks=verdict.get("scene_checks",[])
         if (sorted(c["scene"] for c in checks)!=list(range(1,len(narration)+1)) or
                 not all(c["material_claims_supported"] is True for c in checks)):
+            print("[CHECKPOINT REJECTED] incomplete material claim verdict",flush=True)
             return None
         validate_unsourced_quantities(screenplay,topic,evidence=evidence)
         audit_storyboard(topic,screenplay,settings.language,editorial_reviewed_path=True)

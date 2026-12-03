@@ -207,6 +207,9 @@ def extend_verified_take(topic, visuals, item, row, requested):
         cap=verified_capacity(quality["duration"],requested,quality.get("fps"))
         if cap<=float(row.get("verified_seconds",prior-.12)):
             return None
+        # Screen the entire expanded crop, not just its three sample frames.
+        from output_qa import validate_source_black_interval
+        match["source_interval_qa"]=validate_source_black_interval(path,requested,float(match.get("crop_focus_x",.5)))
         # Commit only after every new proof passed.
         row.update(required_seconds=requested,verified_seconds=round(cap,3),
                    quality={**row["quality"],**quality},match=match)

@@ -66,6 +66,13 @@ def validate_claim_anchors(anchors,texts,sources,*,topic=""):
     return valid if any(row["role"]=="mechanism" for row in valid) else []
 
 
+def audience_style_advisory(quality):
+    weak=[k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE]
+    if quality.get("has_concrete_supported_surprise") is not True:
+        weak=list(dict.fromkeys([*weak,"surprising_true_fact","hook","curiosity"]))
+    return weak
+
+
 def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
     """Reject unverified/malformed review and any weak editorial dimension."""
     from simple_story import reference_context
@@ -213,9 +220,13 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                               "reason":"Material claims and exact answer supported by retrieved excerpts"}
         # Combined, source-anchored factual approval is a hard gate. A
         # model's subjective style number is a ranking/improvement signal.
-        advisory=[k for k,v in scores.items() if v<minimum] if combined and claim_review else []
-        if combined and claim_review and not result["has_concrete_supported_surprise"]:
-            advisory=list(dict.fromkeys([*advisory,"surprising_true_fact","hook","curiosity"]))
+        advisory=audience_style_advisory(result) if combined and claim_review else []
+        # A positive semantic opinion with malformed/missing source anchors
+        # is NOT approval. Request the existing independent fact audit of
+        # this exact draft, even if its style scores are below target.
+        fact_pending=bool(combined and not claim_review and
+                          result["exact_question_answered"] and
+                          result["no_unsupported_or_misleading_claims"])
         # An independently source-anchored complete answer can render even
         # when a subjective surprise judgment is weak. Keep that weakness
         # visible and attempt the existing targeted style polish. Never
@@ -226,6 +237,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                 **({"style_advisory":advisory,"editorial_target_met":False} if advisory else
                    {"editorial_target_met":all(v>=9 for v in scores.values()) and result["has_concrete_supported_surprise"]}),
                 **({"combined_claim_review":claim_review} if claim_review else {}),
+                **({"fact_review_pending":True} if fact_pending else {}),
                 **({"material_scene_checks":checks} if combined and isinstance(checks,list) else {}),
                 **({"claim_anchors":anchors,"anchor_state":"needs_fact_review_repair" if anchor_recovery else "verified" if anchors else "missing",
                     "anchor_scope":"central claims only; normalized quotation containment, semantic support separately assessed"} if anchored else {}),

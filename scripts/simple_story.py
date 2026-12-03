@@ -46,8 +46,8 @@ def story_payload(llm, topic, language, evidence, feedback=""):
         import re
         budget=re.search(r"(?:TARGET TOTAL WORDS|STRICT TOTAL WORD LIMIT): (\d+) words",str(feedback))
         if budget:
-            prompt["writing_task"]=(f"Approximate available narration: {budget.group(1)} words. "
-                "This is guidance only; measured speech determines fit. Use as many connected blocks as the story naturally needs. Preserve the supported answer and rhythm.")
+            prompt["writing_task"]=(f"The existing audio did not fit. Aim at or below {budget.group(1)} total spoken words across all scenes. "
+                "Delete entire optional sentences, examples and repeated endings. Do not merely replace them with equally long sentences. Count the words privately before returning. Preserve the strongest truthful hook and the complete causal answer. Actual measured Piper speech determines fit.")
     result = llm.complete_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), SCHEMA)
     if not isinstance(result,dict) or set(result) != {"title","scenes"}:
         raise ValueError("simple writer: invalid story structure")

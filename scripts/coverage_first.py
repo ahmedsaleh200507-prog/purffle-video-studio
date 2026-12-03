@@ -238,6 +238,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
     measured=[]
     extension_attempted=False
     shortening_requested=False
+    shortening_rounds=0
     story_started=time.monotonic()
     first_approved_seconds=None
     picture_wait_seconds=0.
@@ -270,7 +271,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         finally:
             release_engines()
     def check(screenplay):
-        nonlocal prepared,first_approved_seconds,shortening_requested
+        nonlocal prepared,first_approved_seconds,shortening_requested,shortening_rounds
         if first_approved_seconds is None:
             first_approved_seconds=round(time.monotonic()-story_started,3)
         trial=directory/str(len(measured)+1)
@@ -295,11 +296,16 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if result["state"]!="fits" and result["duration"]<60:
-            # First exhaust verified pictures. Only a substantial existing
-            # pool can justify one shorter, independently reviewed answer.
-            if not shortening_requested and coverage>=MIN_COVERAGE and result["next_word_budget"]>=20:
+            # Measured speech is authoritative. A failed 108-word revision
+            # must not discard 29 seconds of real footage (#62). Use a
+            # conservative target, then allow one further measured correction.
+            if shortening_rounds<2 and coverage>=MIN_COVERAGE and result["next_word_budget"]>=20:
+                shortening_rounds+=1
                 shortening_requested=True
-                print("[COVERAGE RECOVERY] One targeted shorter answer; original WAV retained until fit",flush=True)
+                result["next_word_budget"]=min(result["next_word_budget"],
+                    initial_word_budget(coverage,settings.language))
+                print("[COVERAGE RECOVERY] Targeted shorter answer",shortening_rounds,
+                      "word target",result["next_word_budget"],"; original WAV retained until fit",flush=True)
             else:
                 raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
         return result

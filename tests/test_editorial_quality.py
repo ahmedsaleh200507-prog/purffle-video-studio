@@ -420,3 +420,23 @@ def test_source_verified_answer_without_surprise_retains_real_editorial_warning(
         assert {"hook","curiosity","surprising_true_fact"}<=set(review["style_advisory"])
         result["scene_checks"][0]["material_claims_supported"]=False
         assert assess(llm,evidence.topic,"en",story("A ship floats by displacing water."),evidence,audience_first=True)["state"]=="revision_required"
+
+
+def test_weak_style_with_missing_anchor_needs_same_draft_fact_review(monkeypatch):
+    from unittest.mock import patch
+    monkeypatch.setenv("PURFFLE_EVIDENCE_ANCHORS","1")
+    monkeypatch.setenv("PURFFLE_ANSWER_FIRST_RESEARCH","1")
+    quote="A floating object displaces water equal to its own weight."
+    evidence=Evidence("Why do ships float?",({"id":"s1","title":"Buoyancy","url":"https://example.org","excerpt":quote},),"test")
+    result=good()
+    result["scores"]["hook"]=6
+    result["anchors"]=[]
+    result["scene_checks"]=[{"scene":1,"material_claims_supported":True,"reason":"Supported."}]
+    llm=Mock()
+    llm.complete_json.return_value=result
+    with patch("science_sources.literal_source_passages",return_value={"p1":("s1",quote)}):
+        review=assess(llm,evidence.topic,"en",story("A ship floats by displacing water."),evidence,audience_first=True)
+        assert review["state"]=="revision_required" and review["fact_review_pending"]
+        result["scene_checks"][0]["material_claims_supported"]=False
+        review=assess(llm,evidence.topic,"en",story("A ship floats by displacing water."),evidence,audience_first=True)
+        assert review["state"]=="revision_required" and not review.get("fact_review_pending")

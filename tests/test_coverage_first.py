@@ -319,3 +319,13 @@ def test_failed_query_rotates_to_other_grounded_aliases():
     assert next(pending)[0]==rows[1]
     pending=rotate_failed_query(pending,"second")
     assert next(pending)[0]==rows[2]
+
+
+def test_source_black_interval_rejected_before_render(monkeypatch):
+    import output_qa
+    from media_validation import ValidationError
+    monkeypatch.setattr(output_qa.subprocess,"run",Mock(return_value=SimpleNamespace(stderr="black_start:7.76667 black_end:8.5 black_duration:0.73333")))
+    with pytest.raises(ValidationError,match="source_black_or_empty_interval"):
+        output_qa.validate_source_black_interval("real-source.mp4",8.5,.5)
+    monkeypatch.setattr(output_qa.subprocess,"run",Mock(return_value=SimpleNamespace(stderr="")))
+    assert output_qa.validate_source_black_interval("real-source.mp4",8.5,.5)["state"]=="passed"
