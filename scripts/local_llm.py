@@ -262,6 +262,21 @@ def instance(tier="fast"):
             _INSTANCE=LocalQwen(tier)
         return _INSTANCE
 
+def efficient_order(prefer, max_tokens, *, warm=None, cached=()):
+    """Measured CPU baseline; quality preference is not a benchmark claim.
+    Keep a warm 8B model, use 4B for compact requests, and only consider
+    already cached alternate models. No heavy model is loaded implicitly.
+    """
+    quality_task=prefer=="quality" and int(max_tokens)>512
+    if warm in ("fast","quality","granite","smollm","qwen35"):
+        if not quality_task or warm in ("quality","qwen35"):
+            order=[warm,"quality" if quality_task else "fast","fast","quality"]
+        else:
+            order=["quality",warm,"fast"]
+    else:
+        order=["quality","fast"] if quality_task else ["fast","quality"]
+    return list(dict.fromkeys(order+[t for t in ("granite","smollm","qwen35") if t in cached]))
+
 def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality",
                       budget_seconds=None,max_tiers=None):
     """One loaded model at a time. Switch only for infrastructure or invalid JSON.
@@ -278,9 +293,16 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             order=["quality","fast"]
         # Explicit candidate selection is opt-in. Baseline production order
         # and max_tiers remain unchanged; a failed candidate cannot disable Qwen.
+        if os.getenv("PURFFLE_LOCAL_PROFILE","")=="efficient":
+            root=Path(os.getenv("PURFFLE_LOCAL_LLM_CACHE",".cache/local-llm")).resolve()
+            cached={tier for tier in ("granite","smollm","qwen35")
+                    if (root/(MODELS[tier][0]+".gguf")).is_file()}
+            warm=(_INSTANCE.tier if _INSTANCE is not None and _INSTANCE.process
+                  and _INSTANCE.process.poll() is None else None)
+            order=efficient_order(prefer,max_tokens,warm=warm,cached=cached)
         primary=os.getenv("PURFFLE_LOCAL_PRIMARY","")
         if primary in MODELS and primary not in ("fast","quality"):
-            order=[primary]+order
+            order=[primary]+[tier for tier in order if tier!=primary]
         order=[tier for tier in order if tier not in _FAILED]
         if max_tiers is not None:
             order=order[:max(1,int(max_tiers))]
