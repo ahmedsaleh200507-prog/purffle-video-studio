@@ -6,6 +6,8 @@ from urllib.parse import quote
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
     rules=(
+        (r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",
+         ("lion roar communication territory","African lion roaring pride communication","lion roar social behavior")),
         (r"\b(?:soccer|football|fußball|fussball)\b.*\b(?:curv\w*|bend\w*|swerv\w*|spin\w*|freistoß|kurv\w*|effet)\b",
          ("soccer ball Magnus effect","soccer ball spin aerodynamic lift","curved soccer free kick")),
         (r"\b(?:geckos?|gekko\w*)\b.*\b(?:stick\w*|climb\w*|haft\w*|kletter\w*)\b",

@@ -86,7 +86,7 @@ def audience_structure_feedback(texts):
     clean=lambda x:re.findall(r"[\w'-]+",x.casefold())
     opening=re.split(r"(?<=[.!?])\s+",first,maxsplit=1)[0]
     ending=re.split(r"(?<=[.!?])\s+",last)[-1]
-    if len(clean(opening))>=5 and SequenceMatcher(None,clean(opening),clean(ending)).ratio()>=.72:
+    if len(texts)>1 and len(clean(opening))>=5 and SequenceMatcher(None,clean(opening),clean(ending)).ratio()>=.72:
         issues["memorable_payoff"]="Final sentence repeats the opening instead of revealing a new implication."
     return issues
 

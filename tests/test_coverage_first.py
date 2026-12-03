@@ -340,3 +340,19 @@ def test_perceptual_comparison_detects_reencoded_composition_not_just_file_hash(
     signature=visual_signature([one,one,one])
     assert compare_signatures(visual_signature([similar,similar]),[signature])["state"]=="similar"
     assert compare_signatures(visual_signature([different,different]),[signature])["state"]=="distinct"
+
+
+def test_small_picture_gap_keeps_exact_piper_voice_and_adjusts_only_end_padding(monkeypatch,tmp_path):
+    import types
+    from coverage_first import fit_end_padding,measure_candidate
+    assert .34<=fit_end_padding(26.877,27.26,.6)<=.35
+    assert fit_end_padding(26.877,27.05,.6) is None
+    monkeypatch.setitem(sys.modules,"purffle_shorts.pipeline",SimpleNamespace(END_PAD=.6))
+    original=Speech(tmp_path/"voice.wav",26.877)
+    original.audio.write_bytes(b"fixture")
+    studio=SimpleNamespace(_speak=Mock(return_value=original))
+    screenplay=SimpleNamespace(narration="An approved compelling story")
+    result,prepared=measure_candidate(studio,SimpleNamespace(language="en"),screenplay,tmp_path/"trial",27.26)
+    assert result["state"]=="fits" and prepared.speech is original
+    assert prepared.total<=27.26 and .25<=prepared.end_pad<.6
+    assert studio._speak.call_count==1

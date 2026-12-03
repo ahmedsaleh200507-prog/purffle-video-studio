@@ -145,6 +145,18 @@ class PreparedVoice:
     language: str
     total: float
     directory: Path
+    end_pad: float = .6
+
+def fit_end_padding(speech_seconds,coverage,default_pad=.6):
+    """Only unused end silence may shrink; no speech or captions are cut.
+    Keep at least 0.25 s of breathing room plus a full 30-fps frame reserve.
+    """
+    speech_seconds=float(speech_seconds)
+    coverage=float(coverage)
+    if not all(math.isfinite(x) for x in (speech_seconds,coverage,default_pad)):
+        return None
+    available=math.floor((coverage-speech_seconds-1./30)*1000)/1000
+    return min(default_pad,available) if available>=.25 else None
 
 def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=None,on_speech=None,stage_cache=None,cached_speech=None):
     from purffle_shorts.pipeline import END_PAD
@@ -171,13 +183,23 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     if on_speech is not None:
         on_speech(speech,screenplay,settings)
     count=len(re.findall(r"\b[\w'-]+\b",str(screenplay.narration)))
+    end_pad=END_PAD
     if total>coverage and total<60 and extend is not None:
         started=time.monotonic()
+        # The parallel pool may not have returned yet. Pass the original
+        # target; the resolver can skip costly extension for a pad-only gap.
         coverage=max(coverage, float(extend(total)))
         extension_seconds=round(time.monotonic()-started,3)
-    timing={"tts_seconds":tts_seconds,"picture_extension_seconds":extension_seconds}
+    if total>coverage and total<60:
+        shorter_pad=fit_end_padding(speech.duration,coverage,END_PAD)
+        if shorter_pad is not None:
+            end_pad=shorter_pad
+            total=round(float(speech.duration)+end_pad,3)
+            print("[COVERAGE FIT] preserved exact narration; end padding",END_PAD,"->",end_pad,flush=True)
+    timing={"tts_seconds":tts_seconds,"picture_extension_seconds":extension_seconds,
+            "end_pad_seconds":end_pad,"original_end_pad_seconds":END_PAD}
     if total<=coverage+1e-6 and total<60:
-        return {"state":"fits","duration":total,**timing},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory)
+        return {"state":"fits","duration":total,**timing},PreparedVoice(speech,str(screenplay.narration),settings.language,total,directory,end_pad)
     limit=59. if total>=60 else min(coverage,59.)
     budget=max(0,math.floor(count*max(0.,limit-END_PAD-.65)/max(.1,total-END_PAD)))
     return {"state":"too_long","duration":total,"next_word_budget":budget,**timing},None
@@ -269,6 +291,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 picture_wait_seconds+=round(time.monotonic()-started,3)
         try:
             # Preserve approved speech and use the existing picture recovery.
+            from purffle_shorts.pipeline import END_PAD
+            if total>coverage and fit_end_padding(total-END_PAD,coverage,END_PAD) is not None:
+                return coverage
             return try_extend(total) if total>coverage else coverage
         finally:
             release_engines()
@@ -374,7 +399,12 @@ def use_prepared_voice(studio,prepared):
     if prepared is None:
         yield
         return
+    from purffle_shorts import pipeline
     original=studio._speak
+    original_pad=pipeline.END_PAD
+    # The pinned renderer computes its actual timeline from this constant.
+    # Scoped to this single worker render; audio and native timing unchanged.
+    pipeline.END_PAD=prepared.end_pad
     consumed=False
     def speak(screenplay,work,settings):
         nonlocal consumed
@@ -391,4 +421,5 @@ def use_prepared_voice(studio,prepared):
         yield
     finally:
         studio._speak=original
+        pipeline.END_PAD=original_pad
         shutil.rmtree(prepared.directory,ignore_errors=True)

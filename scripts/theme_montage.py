@@ -197,7 +197,7 @@ def extend_verified_take(topic, visuals, item, row, requested):
             if not result["verified"]:
                 return None
             match["subject_screen"]=result
-        verdict=review_shortlisted(topic,spec,path,requested,match,opening=False,frames=frames)
+        verdict=review_shortlisted(topic,spec,path,requested,match,opening=False,frames=frames,matcher=visuals.matcher)
         if verdict.get("state")!="reviewed" or match.get("stable_visual_evidence",{}).get("state")!="passed":
             return None
         verdict["sample_times"]=list(times)
@@ -255,6 +255,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         common = [dict(object=animal, visual_search_query=q, action="ambient")
                   for q in (animal, animal+" close up", animal+" wildlife", animal+" moving")]
         seeds = [row for row in seeds if row.get("object") == animal]
+        if animal=="lion" and re.search(r"roar|brüll",topic,re.I):
+            common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
+                "male lion roaring","african lion roaring close up","lion pride walking",
+                "lion male mane close up","lion walking savanna","lion family")]+common
         if animal=="peacock" and re.search(r"feather|shimmer|colou?r|feder|farbe",topic,re.I):
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
                 "peacock displaying feathers","peacock feathers close up","peacock spreading tail",

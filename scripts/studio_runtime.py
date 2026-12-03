@@ -519,7 +519,7 @@ class StrictVisuals:
                 scene["rejections"].append({"source":item.source,"id":item.id,
                     "reason":"visual_stage_budget_exhausted","stage":"ranked_finalist_review"})
                 return False
-            result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0, frames=frames)
+            result = review_shortlisted(topic, spec, path, float(match.get("verified_interval_seconds",requested_need)), match, opening=idx==0, frames=frames,matcher=self.matcher)
             match["shortlist_review"] = result
             if result["state"] == "rejected":
                 from media_validation import transient_media_failure

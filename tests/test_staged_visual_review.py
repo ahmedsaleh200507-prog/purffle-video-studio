@@ -156,3 +156,14 @@ def test_explicit_non_subject_presentation_rejected():
     assert non_scene_metadata("Why do geysers erupt?","A title card with a picture of a geyser")
     assert not non_scene_metadata("Why do geysers erupt?","Steamboat geyser Yellowstone National Park")
     assert not non_scene_metadata("How do press conferences work?","NASA press conference")
+
+
+def test_actual_graphic_rejection_requires_independent_negative_camera_votes():
+    from staged_visual_review import camera_origin_review
+    frames=[object(),object(),object()]
+    cgi=lambda frames,prompts:[[.11,.12,.35,.4]]*3
+    camera=lambda frames,prompts:[[.4,.35,.1,.1]]*3
+    assert camera_origin_review(frames,"soccer ball",cgi,cgi)["state"]=="uncertain" # secondary logits require a stronger margin
+    negative=lambda frames,prompts:[[-5,-4,4,5]]*3
+    assert camera_origin_review(frames,"soccer ball",cgi,negative)["state"]=="contradicted"
+    assert camera_origin_review(frames,"lion",camera,negative)["state"]=="no_explicit_conflict"

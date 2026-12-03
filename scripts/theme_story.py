@@ -73,7 +73,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     from media_first import prepare_verified_palette, validate_narration_timing
     from hybrid_visual import use_hybrid
     from short_recovery import save_reviewed_script
-    from editorial_quality import assess, MIN_SCORE, AUDIENCE_MIN_SCORE
+    from editorial_quality import assess, MIN_SCORE, AUDIENCE_MIN_SCORE, audience_rank
     from batch import write_json
     from pathlib import Path
     evidence = editorial_evidence(topic, settings.language, original_evidence)
@@ -91,6 +91,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_candidate = None
     best_targets = None
     duration_candidate = initial_duration_candidate
+    duration_quality = None
     pre_editorial_candidate = None
     pre_editorial_target = None
     refreshed = False
@@ -132,6 +133,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             "Answer the question and retain the strongest supported fact. Do not pad or speed up the voice. "+writer_feedback)
                     if duration_candidate is not None:
                         writer_feedback=("Shorten the approved narration as a whole; delete nonessential details rather than paraphrasing them. "
+                                         "Preserve the exact strongest opening and final sentence wherever possible. Do not trade curiosity or payoff for a shorter generic explanation. "
                                          "Keep the strongest existing opening and exact answer. Remove whole nonessential analogies, extra explanations and repeated endings. "+writer_feedback)
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
@@ -182,7 +184,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # until a better draft passes the very same review.
                     priority_weak=any(quality.get("scores",{}).get(k,10)<9 for k in
                                       ("hook","curiosity","natural_spoken_language","memorable_payoff"))
-                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and (severe or priority_weak or (independent_style and not local_used)):
+                    if weak_target and quality.get("combined_claim_review") and (severe or priority_weak or (independent_style and not local_used)):
                         quality["audience_rescue_attempted"]=True
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
@@ -198,7 +200,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             target.update(range(1,len(screenplay.scenes)+1))
                         try:
                             with model_role("writer",prefer="gemini-3.1-flash-lite",exclude=set(writer_role["accepted"]),allow_reuse=True) as polish_role:
-                                if severe and draft_writer is not None:
+                                if severe and draft_writer is not None and duration_candidate is None:
                                     # Do not keep the academic story's premise,
                                     # vocabulary or sentence structure as a constraint.
                                     revised=draft_writer(studio,topic,settings.language,evidence,
@@ -209,12 +211,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 else:
                                     revised=revise_scenes(studio.llm,topic,settings.language,evidence,
                                         (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer. "
-                                        "Editor notes: "+str(quality.get("revision",""))[:500],target_scenes=sorted(target) or None)
+                                        "Editor notes: "+str(quality.get("revision",""))[:500]+
+                                        (f" Keep total narration at or below {word_budget} words; preserve the strongest hook and final reveal." if word_budget is not None else ""),
+                                        target_scenes=sorted(target) or None)
                             validate_unsourced_quantities(revised[0],topic,evidence=evidence)
                             audit_storyboard(topic,revised[0],settings.language,editorial_reviewed_path=True)
                             with model_role("creative_reviewer",exclude=set(polish_role["accepted"]),allow_reuse=True) as polish_editor:
                                 polished=assess(studio.llm,topic,settings.language,revised[0],evidence,audience_first=True)
-                            if polished["state"]=="passed" and polished.get("combined_claim_review") and audience_rank(polished)>audience_rank(quality):
+                            fits_word_budget=(word_budget is None or sum(len(re.findall(r"\b[\w'-]+\b",str(s.narration))) for s in revised[0].scenes)<=word_budget)
+                            if polished["state"]=="passed" and polished.get("combined_claim_review") and fits_word_budget and audience_rank(polished)>audience_rank(quality):
                                 screenplay,pick,writer=revised
                                 quality=polished
                                 quality["audience_rescue_attempted"]=True
@@ -306,6 +311,17 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         from production_checkpoint import save_approved_story
                         save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
                 write_json(quality_path,{"state":"script_approved_pending_footage","attempts":quality_attempts+[dict(quality)],"selected_attempt":None})
+                if duration_quality is not None and audience_rank(quality)<audience_rank(duration_quality):
+                    quality["duration_revision_quality_regression"]=True
+                    # One extra editorial attempt on a quality regression,
+                    # when the existing bounded attempt budget permits it.
+                    # Never overwrite the earlier approved story in this step.
+                    if attempt<max_attempts-1 and not quality.get("audience_rescue_attempted"):
+                        quality.update(state="duration_revision_required",reason="Shorter draft lost audience quality; preserve the original hook and payoff.")
+                        quality_attempts.append(quality)
+                        write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,"selected_attempt":None})
+                        feedback="Preserve the original opening and ending. Shorten only the middle; do not reduce curiosity, natural storytelling or payoff."
+                        continue
                 measured = duration_check(screenplay)
                 quality["duration_check"] = measured
                 if measured.get("state")=="fits" and duration_candidate is not None:
@@ -322,7 +338,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
                                       f"shorten the existing narration toward {word_budget} words")
                     quality.update(state="duration_revision_required", reason=duration_error)
-                    duration_candidate=(screenplay,pick,writer)
+                    if duration_quality is None or audience_rank(quality)>=audience_rank(duration_quality):
+                        duration_candidate=(screenplay,pick,writer)
+                        duration_quality=dict(quality)
             quality_attempts.append(quality)
             write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,
                                      "selected_attempt":attempt+1 if quality["state"]=="passed" else None})

@@ -152,7 +152,31 @@ def reject_secondary(topic, match):
     return (len(animal_subjects(topic))==1 and second.get("state")=="observed"
             and second.get("matching_frames")==0 and second.get("sampled_frames",0)>=3)
 
-def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None):
+def camera_origin_review(frames,subject,primary_score,secondary_score=None):
+    """Compare actual samples against camera footage and explicit CGI/graphics.
+    Two independent negative comparisons are required; unknown is not proof.
+    """
+    prompts=[f"A real camera video of {subject} in a physical real-world scene.",
+             f"Real live action documentary footage showing {subject}.",
+             f"A computer-generated 3D animated rendering of {subject}.",
+             f"A digitally designed motion graphic, flag collage, cartoon or animated illustration of {subject}."]
+    def negatives(rows,margin):
+        return sum(max(row[2:])-max(row[:2])>=margin for row in rows
+                   if len(row)==4)
+    try:
+        rows=primary_score(frames,prompts)
+        primary=negatives(rows,.015)
+        if primary<2:
+            return {"state":"no_explicit_conflict","primary_negative_frames":primary}
+        if secondary_score is None:
+            from siglip_review import score as secondary_score
+        independent=negatives(secondary_score(frames,prompts),.5)
+        return {"state":"contradicted" if independent>=2 else "uncertain",
+                "primary_negative_frames":primary,"secondary_negative_frames":independent}
+    except Exception as exc:
+        return {"state":"unavailable","error_type":type(exc).__name__}
+
+def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None,matcher=None):
     from opening_impact import _first_frames
     from hybrid_subject_guard import profile_for, caption_state, apply_caption_votes
     from question_grounding import animal_subjects
@@ -163,6 +187,11 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
         frames=_first_frames(Path(path),focus=float(match.get("crop_focus_x",.5)),seconds=times)
     if len(frames)!=3:
         return {"state":"rejected","reason":"finalist_frame_decode_failed"}
+    if matcher is not None and os.getenv("PURFFLE_STABLE_QUALITY")=="1":
+        origin=camera_origin_review(frames,spec.object,matcher._similarities)
+        match["camera_origin_review"]=origin
+        if origin["state"]=="contradicted":
+            return {"state":"rejected","reason":"synthetic_or_graphic_actual_frames","camera_origin_review":origin}
     visibility=review_visibility(frames,spec.object)
     if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny":
         return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
@@ -215,7 +244,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
             shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
     from scene_relevance import non_scene_metadata
+    from hybrid_visual import synthetic_metadata
     for model,row in review.get("models",{}).items():
+        if row.get("state")=="observed" and synthetic_metadata(row.get("caption","")):
+            return {"state":"rejected","reason":"synthetic_or_graphic_caption","model":model,"visibility":visibility}
         if row.get("state")=="observed" and non_scene_metadata(topic,row.get("caption","")):
             return {"state":"rejected","reason":"non_subject_editorial_caption","model":model,"visibility":visibility}
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
@@ -303,6 +335,8 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 negative=sum(max(s[1:])-s[0]>=.015 for s in scores)
                 positive=sum(s[0]-max(s[1:])>=.004 for s in scores)
                 primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
+            origin=camera_origin_review(frames,subject,matcher._similarities) if stable else {"state":"disabled"}
+            row["camera_origin_review"]=origin
             prior=scene.get("match") or {}
             from scene_relevance import non_scene_metadata
             from hybrid_subject_guard import explicit_subject_metadata_conflict
@@ -316,7 +350,7 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 prior_conflict=prior_conflict or not any(
                     v.get("state")=="observed" and caption_state(profile,v.get("caption",""))=="corroborated"
                     for v in prior_captions.values()) or primary["state"]!="corroborated"
-            conflict=prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
+            conflict=origin["state"]=="contradicted" or prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
             if stable:
                 prior_quality=prior.get("stable_visual_evidence") or {}

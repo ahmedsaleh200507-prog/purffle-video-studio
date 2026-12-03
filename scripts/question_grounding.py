@@ -61,6 +61,8 @@ def research_subject_matches(topic, text):
     return True
 
 _INTENT = (
+    (re.compile(r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",re.I),
+     re.compile(r"\b(?:communicat\w*|territor\w*|pride|warn\w*|rival\w*|rudel|revier\w*)\b",re.I)),
     (re.compile(r"\b(?:soccer|football|fußball|fussball)\b.*\b(?:curv\w*|bend\w*|swerv\w*|spin\w*|freistoß|kurv\w*|effet)\b",re.I),
      re.compile(r"\b(?:magnus|aerodynamic\w*|air flow|airflow|spin\w*|rotation|luftström\w*|drall)\b",re.I)),
     (re.compile(r"\b(?:geckos?|gekko\w*)\b.*\b(?:stick\w*|climb\w*|haft\w*|kletter\w*)\b",re.I),

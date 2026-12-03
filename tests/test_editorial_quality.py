@@ -457,3 +457,8 @@ def test_audience_structure_catches_heading_final_and_generic_opening():
     assert "memorable_payoff" in issues
     assert "hook" in audience_structure_feedback(["Did you know that a ball can curve?","Air pushes the spinning ball sideways."])
     assert not audience_structure_feedback(["A spinning ball can turn in midair.","The spin pushes the air one way, and the ball curves the other."])
+
+
+def test_single_block_is_not_its_own_repeated_final():
+    from editorial_quality import audience_structure_feedback
+    assert not audience_structure_feedback(["A ship floats by displacing water."])

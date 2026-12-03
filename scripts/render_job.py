@@ -266,13 +266,27 @@ def main(*, script_only=False):
         expected_text = ' '.join(scene['narration'] for scene in script_data['scenes'])
         full_qa = validate_timeline(video, folder / 'captions.srt',
             expected_size=(s.width, s.height),
-            expected_duration=float(voice_data['duration']) + END_PAD,
+            expected_duration=prepared_voice.total,
             expected_text=expected_text,verified_probe=info,expected_codecs=('h264','aac'))
         # Narration-only Shorts policy: never mix background music, sound
         # effects or a procedural audio bed into the validated dry output.
         soundtrack = {"state": "disabled", "dry_voice_preserved": True,
                       "policy": "narration_only"}
         full_qa['soundtrack'] = soundtrack
+        full_qa['measured_narration_seconds']=float(voice_data['duration'])
+        full_qa['end_pad_seconds']=prepared_voice.end_pad
+        # Technical success is not a fabricated editorial success.
+        try:
+            editorial=json.loads(target.with_name("editorial-quality-report.json").read_text(encoding="utf-8"))
+            chosen=next((x for x in reversed(editorial.get("attempts",[]))
+                         if x.get("attempt")==editorial.get("selected_attempt")), {})
+        except (OSError,ValueError,TypeError):
+            chosen={}
+        result["audience_quality"]={"scores":chosen.get("scores",{}),
+            "target_met":chosen.get("editorial_target_met") is True,
+            "priority_dimensions":{k:chosen.get("scores",{}).get(k) for k in
+                ("hook","curiosity","natural_spoken_language","memorable_payoff")},
+            "scope":"model assessment; not measured audience retention or human approval"}
         write_json(target.with_name('output-qa.json'), full_qa)
         enter('output_package')
         transcript=folder/'narration.txt'

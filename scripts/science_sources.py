@@ -33,6 +33,10 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "lion_roaring": (
+        "https://animals.sandiegozoo.org/animals/lion",
+        "https://nationalzoo.si.edu/animals/news/do-lions-actually-purr-and-other-questions-answered",
+    ),
     "soccer_ball_curve": (
         "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/bending-a-soccer-ball/",
         "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/forces-on-a-soccer-ball/",
@@ -340,6 +344,8 @@ def _fallback_search_queries(topic: str, language: str) -> tuple[str, ...]:
 
 def _official_kind(topic):
     from topic_footage import soccer_curve_topic
+    if re.search(r"\b(?:lions?|löwen?)\b",topic,re.I) and re.search(r"\b(?:roar\w*|brüll\w*)\b",topic,re.I):
+        return "lion_roaring"
     if soccer_curve_topic(topic):
         return "soccer_ball_curve"
     from fact_checked_topics import _lightning_repeated_topic, verified_documentary_kind
@@ -1547,7 +1553,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             # Reject unrelated geographic pages, clinical papers or another
             # animal's behavior before they become writing evidence.
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
-        if kind in {"northern_lights_glow","northern_lights_dance"}:
+        if kind in {"northern_lights_glow","northern_lights_dance","lion_roaring"}:
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         sources=audience_reference_priority(target,sources)
         if len(sources)>4:
