@@ -131,7 +131,8 @@ class LocalLLMTests(unittest.TestCase):
 
     def test_model_specific_structured_generation_workarounds(self):
         from local_llm import model_server_args,model_generation_options
-        self.assertEqual(model_server_args("nanbeige3b"),["--no-jinja","--chat-template","chatml"])
+        for tier in ("nanbeige3b","nanbeige43_33b"):
+            self.assertEqual(model_server_args(tier),["--no-jinja","--chat-template","chatml"])
         self.assertEqual(model_server_args("muse30b"),["--reasoning-budget","32"])
         self.assertEqual(model_server_args("inkling2mini"),["--reasoning-budget","96"])
         self.assertEqual(model_generation_options("inkling2mini",64),{"chat_template_kwargs":{"reasoning_effort":"none"},"max_tokens":192})
@@ -143,6 +144,22 @@ class LocalLLMTests(unittest.TestCase):
         for tier in ("fast","quality","qwen38_27b","gptoss20b"):
             self.assertEqual(model_server_args(tier),[])
             self.assertEqual(model_generation_options(tier,64),{})
+
+    def test_second_round_candidate_settings(self):
+        from local_llm import model_server_args,model_generation_options,model_read_timeout,prepare_local_request
+        for tier in ("k2horizon7b","k2horizon32b","k2mova36b"):
+            self.assertEqual(model_server_args(tier),["--reasoning-budget","96"])
+            self.assertEqual(model_generation_options(tier,64),{"chat_template_kwargs":{"reasoning_effort":"low"},"max_tokens":192})
+        self.assertEqual(model_server_args("lfm25_24b"),["--reasoning-budget","96"])
+        self.assertEqual(model_generation_options("lfm25_24b",64),{"max_tokens":192,"top_k":50,"repeat_penalty":1.05})
+        self.assertEqual(model_generation_options("spark26_4b",64),{"chat_template_kwargs":{"enable_thinking":False}})
+        self.assertEqual(model_read_timeout("muse30b"),600)
+        self.assertEqual(model_read_timeout("fast"),235)
+        source=[{"role":"system","content":"Answer in German."},{"role":"user","content":"Check this calculation."}]
+        messages,temp=prepare_local_request("nanbeige3b",source,.2)
+        self.assertIn("Check arithmetic carefully",messages[0]["content"])
+        self.assertEqual(messages[1],source[1])
+        self.assertEqual(source[0]["content"],"Answer in German.")
 
     def test_other_models_keep_temperature_and_instructions(self):
         from local_llm import prepare_local_request

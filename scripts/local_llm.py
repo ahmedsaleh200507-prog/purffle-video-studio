@@ -156,17 +156,27 @@ def download(url,path,expected,max_bytes,deadline=None):
         tmp.unlink(missing_ok=True)
 
 LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b","nanbeige3b"}
+K2_TIERS={"k2horizon7b","k2horizon32b","k2mova36b"}
+REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","lfm25_24b"}
+
+
+def model_read_timeout(tier):
+    # Slow experimental dense CPU models may require longer for a short scene.
+    # An explicit caller deadline always takes precedence.
+    return 600 if tier=="muse30b" else 360 if tier in ("k2horizon32b","nanbeige43_33b") else 235
 
 
 def model_server_args(tier):
     """Keep model-specific workarounds isolated from the working defaults."""
-    if tier=="nanbeige3b":
+    if tier in ("nanbeige3b","nanbeige43_33b"):
         # Bypass the Jinja grammar-trigger failure; keep JSON schema decoding.
         return ["--no-jinja","--chat-template","chatml"]
     if tier=="muse30b":
         # Muse always opens a reasoning channel; bound it on the CPU runner.
         return ["--reasoning-budget","32"]
     if tier=="inkling2mini":
+        return ["--reasoning-budget","96"]
+    if tier=="lfm25_24b" or tier in K2_TIERS:
         return ["--reasoning-budget","96"]
     return []
 
@@ -182,6 +192,16 @@ def model_generation_options(tier,max_tokens):
         # Minimum effort still produces a thought; reserve bounded output space.
         return {"chat_template_kwargs":{"reasoning_effort":"none"},
                 "max_tokens":min(4500,max(64,int(max_tokens))+128)}
+    if tier=="spark26_4b":
+        return {"chat_template_kwargs":{"enable_thinking":False}}
+    if tier=="lfm25_24b":
+        # LiquidAI always reasons; preserve enough room for final JSON.
+        return {"max_tokens":min(4500,max(64,int(max_tokens))+128),
+                "top_k":50,"repeat_penalty":1.05}
+    if tier in K2_TIERS:
+        # Older K2 templates accept only low/medium/high, not none.
+        return {"chat_template_kwargs":{"reasoning_effort":"low"},
+                "max_tokens":min(4500,max(64,int(max_tokens))+128)}
     return {}
 
 def prepare_local_request(tier,messages,temperature):
@@ -193,6 +213,8 @@ def prepare_local_request(tier,messages,temperature):
                      "If the answer must be spelled out as a word, do not substitute a digit. "
                      "Preserve requested JSON field names, literal source quotations and "
                      "explicitly requested search-query languages. Return only the requested JSON.")
+        if tier=="nanbeige3b":
+            instruction+=" Check arithmetic carefully before converting the result to words. Verify factual claims against supplied evidence before answering."
         if copied and copied[0].get("role")=="system":
             copied[0]["content"]=str(copied[0]["content"])+"\n"+instruction
         else:
@@ -328,17 +350,21 @@ class LocalQwen:
                     remaining=_remaining(deadline)
                     connect=min(5,remaining/4)
                     response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
-                                          timeout=(connect,min(235,remaining-connect)))
+                                          timeout=(connect,min(model_read_timeout(self.tier),remaining-connect)))
                     _remaining(deadline)
                     if not response.ok:
                         print("[LOCAL HTTP FAIL]",self.tier,"status=",response.status_code,flush=True)
                     response.raise_for_status()
                     choice=response.json()["choices"][0]
                 content=choice["message"]["content"]
-                if choice.get("finish_reason")!="stop" or not isinstance(json.loads(content),dict):
+                try:
+                    object_ok=isinstance(json.loads(content),dict)
+                except (ValueError,TypeError):
+                    object_ok=False
+                if choice.get("finish_reason")!="stop" or not object_ok:
                     reason=choice.get("finish_reason")
                     # Only allowlisted metadata; do not log generated text or prompts.
-                    print("[LOCAL OUTPUT FAIL]",self.tier,"finish=",reason if reason in ("length","stop","tool_calls","content_filter") else "other",flush=True)
+                    print("[LOCAL OUTPUT FAIL]",self.tier,"finish=",reason if reason in ("length","stop","tool_calls","content_filter") else "other","json_object=",object_ok,flush=True)
                     raise RuntimeError("Local model returned incomplete/nonobject JSON")
                 print("[LOCAL LLM]",self.model,"JSON candidate generated; normal validators still required",flush=True)
                 return content
