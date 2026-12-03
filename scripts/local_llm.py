@@ -1,4 +1,4 @@
-"""Lazy CPU-only Qwen fallback. No API keys, remote inference or model code execution."""
+"""Lazy CPU-only local model fallback. No API keys, remote inference or model code execution."""
 import atexit
 import hashlib
 import json
@@ -19,6 +19,15 @@ QUALITY_URL="https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/6a569868d07d3bd59
 QUALITY_SHA="d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
 MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
+# Optional CPU candidates. The pinned file digest is checked before loading.
+MODELS.update({
+    "smollm": ("SmolLM3-3B-Q4_K_M",
+        "https://huggingface.co/bartowski/HuggingFaceTB_SmolLM3-3B-GGUF/resolve/cd2475d/HuggingFaceTB_SmolLM3-3B-Q4_K_M.gguf",
+        "519732558d5fa7420ab058e1b776dcfe73da78013c2fe59c7ca43c325ef89132",3*1024**3),
+    "granite": ("Granite-4.0-Micro-Q4_K_M",
+        "https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/resolve/a78efa9/granite-4.0-micro-Q4_K_M.gguf",
+        "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",3*1024**3),
+})
 ENGINE_URL="https://github.com/ggml-org/llama.cpp/releases/download/b12644/llama-b12644-bin-ubuntu-x64.tar.gz"
 ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
@@ -99,7 +108,7 @@ class LocalQwen:
         if self.process and self.process.poll() is None:
             return
         if self.failed:
-            raise RuntimeError("Local Qwen unavailable earlier in this job")
+            raise RuntimeError("Local model unavailable earlier in this job")
         try:
             if os.uname().sysname!="Linux" or os.uname().machine not in ("x86_64","amd64"):
                 raise RuntimeError("Local model runtime requires Linux x64")
@@ -143,7 +152,7 @@ class LocalQwen:
                 session.trust_env=False
                 while time.monotonic()<end:
                     if self.process.poll() is not None:
-                        raise RuntimeError("Local Qwen runtime exited during initialization")
+                        raise RuntimeError("Local model runtime exited during initialization")
                     try:
                         if session.get(f"http://127.0.0.1:{self.port}/health",timeout=min(3,_remaining(deadline))).status_code==200:
                             print("[LOCAL LLM]",self.model,"ready on CPU; model SHA256 verified",flush=True)
@@ -168,6 +177,12 @@ class LocalQwen:
                     if m.get("role")=="user":
                         m["content"]=str(m["content"])+"\n/no_think"
                         break
+            if self.tier=="smollm":
+                # SmolLM3 uses the system prompt switch, not Qwen's user switch.
+                if messages and messages[0].get("role")=="system":
+                    messages[0]["content"]=str(messages[0]["content"])+"\n/no_think"
+                else:
+                    messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
             if self.tier=="quality":
@@ -223,6 +238,11 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             # Keep the larger model warm after escalation rather than swap
             # between generation and review on every chapter.
             order=["quality","fast"]
+        # Explicit candidate selection is opt-in. Baseline production order
+        # and max_tiers remain unchanged; a failed candidate cannot disable Qwen.
+        primary=os.getenv("PURFFLE_LOCAL_PRIMARY","")
+        if primary in ("smollm","granite"):
+            order=[primary]+order
         order=[tier for tier in order if tier not in _FAILED]
         if max_tiers is not None:
             order=order[:max(1,int(max_tiers))]
@@ -275,7 +295,7 @@ def install_short_provider(upstream):
     if not enabled() or "purffle-local" in upstream.PRESETS:
         return
     original=upstream.build_provider
-    upstream.PRESETS["purffle-local"]=upstream.Preset("purffle-local","Qwen CPU adaptive",
+    upstream.PRESETS["purffle-local"]=upstream.Preset("purffle-local","Local CPU adaptive",
         "http://127.0.0.1",(),QUALITY_MODEL,local=True,schema_mode=True)
     class Provider(upstream.Provider):
         name="purffle-local"
