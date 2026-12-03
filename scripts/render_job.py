@@ -284,6 +284,10 @@ def main(*, script_only=False):
             chosen={}
         result["audience_quality"]={"scores":chosen.get("scores",{}),
             "target_met":chosen.get("editorial_target_met") is True,
+            "priority_10_of_10_model_goal_met":all(chosen.get("scores",{}).get(k)==10 for k in
+                ("hook","curiosity","natural_spoken_language","memorable_payoff")),
+            "duration_revision_quality_regression":chosen.get("duration_revision_quality_regression") is True,
+            "actual_output_quality_review":"pending_external_review",
             "priority_dimensions":{k:chosen.get("scores",{}).get(k) for k in
                 ("hook","curiosity","natural_spoken_language","memorable_payoff")},
             "scope":"model assessment; not measured audience retention or human approval"}

@@ -462,3 +462,29 @@ def test_audience_structure_catches_heading_final_and_generic_opening():
 def test_single_block_is_not_its_own_repeated_final():
     from editorial_quality import audience_structure_feedback
     assert not audience_structure_feedback(["A ship floats by displacing water."])
+
+def test_priority_improvement_cannot_hide_a_lower_final():
+    from editorial_quality import priority_regressions,audience_rank
+    original={"scores":dict(hook=7,curiosity=8,natural_spoken_language=7,memorable_payoff=8)}
+    revision={"scores":dict(hook=9,curiosity=9,natural_spoken_language=9,memorable_payoff=7)}
+    assert audience_rank(revision)>audience_rank(original)
+    assert priority_regressions(original,revision)==["memorable_payoff"]
+    assert not priority_regressions(original,{"scores":dict(hook=8,curiosity=8,natural_spoken_language=8,memorable_payoff=8)})
+
+def test_actual_output_quality_baseline_does_not_accept_model_ratings():
+    import json
+    from pathlib import Path
+    from copy import deepcopy
+    from quality_baseline import compare_actual_review
+    baseline=json.loads((Path(__file__).resolve().parents[1]/"data"/"quality-baseline.json").read_text())
+    candidate={**baseline["reference"],"review":deepcopy(baseline["review"])}
+    assert compare_actual_review(baseline,candidate)["state"]=="held"
+    candidate["review"]["scores"]["hook"]=9
+    candidate["review"]["scores"]["memorable_payoff"]=6
+    assert compare_actual_review(baseline,candidate)["state"]=="regressed"
+    candidate["review"]["scores"]["memorable_payoff"]=8
+    assert compare_actual_review(baseline,candidate)["state"]=="improved"
+    candidate["review"]["kind"]="model_self_rating"
+    assert compare_actual_review(baseline,candidate)["state"]=="pending_comparable_actual_review"
+    candidate["mp4_validated"]=False
+    assert compare_actual_review(baseline,candidate)["state"]=="technical_failure"

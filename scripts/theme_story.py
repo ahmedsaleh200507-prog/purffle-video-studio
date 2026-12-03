@@ -92,6 +92,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_targets = None
     duration_candidate = initial_duration_candidate
     duration_quality = None
+    duration_regression_repair_attempted = False
     pre_editorial_candidate = None
     pre_editorial_target = None
     refreshed = False
@@ -177,7 +178,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # factual verification first and report the unmet target.
                     independent_style=not (set(writer_role["accepted"]) & set(editor_role["accepted"]))
                     local_used="local-qwen" in writer_role["accepted"]+editor_role["accepted"]
-                    from editorial_quality import severe_style_weakness,audience_rank
+                    from editorial_quality import severe_style_weakness,audience_rank,priority_regressions
                     severe=severe_style_weakness(quality)
                     # A confirmed 5/10 story needs a real editorial rescue even
                     # when the local model wrote it. Preserve its factual proof
@@ -219,7 +220,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             with model_role("creative_reviewer",exclude=set(polish_role["accepted"]),allow_reuse=True) as polish_editor:
                                 polished=assess(studio.llm,topic,settings.language,revised[0],evidence,audience_first=True)
                             fits_word_budget=(word_budget is None or sum(len(re.findall(r"\b[\w'-]+\b",str(s.narration))) for s in revised[0].scenes)<=word_budget)
-                            if polished["state"]=="passed" and polished.get("combined_claim_review") and fits_word_budget and audience_rank(polished)>audience_rank(quality):
+                            regressions=priority_regressions(quality,polished)
+                            if regressions:
+                                quality["audience_rescue_rejected_regressions"]=regressions
+                            if polished["state"]=="passed" and polished.get("combined_claim_review") and fits_word_budget and not regressions and audience_rank(polished)>audience_rank(quality):
                                 screenplay,pick,writer=revised
                                 quality=polished
                                 quality["audience_rescue_attempted"]=True
@@ -311,12 +315,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         from production_checkpoint import save_approved_story
                         save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts)
                 write_json(quality_path,{"state":"script_approved_pending_footage","attempts":quality_attempts+[dict(quality)],"selected_attempt":None})
-                if duration_quality is not None and audience_rank(quality)<audience_rank(duration_quality):
+                regressions=priority_regressions(duration_quality,quality) if audience_first and duration_quality is not None else []
+                if duration_quality is not None and (regressions or audience_rank(quality)<audience_rank(duration_quality)):
                     quality["duration_revision_quality_regression"]=True
+                    quality["duration_revision_regressed_dimensions"]=regressions
                     # One extra editorial attempt on a quality regression,
                     # when the existing bounded attempt budget permits it.
                     # Never overwrite the earlier approved story in this step.
-                    if attempt<max_attempts-1 and not quality.get("audience_rescue_attempted"):
+                    if attempt<max_attempts-1 and not duration_regression_repair_attempted:
+                        duration_regression_repair_attempted=True
                         quality.update(state="duration_revision_required",reason="Shorter draft lost audience quality; preserve the original hook and payoff.")
                         quality_attempts.append(quality)
                         write_json(quality_path,{"state":quality["state"],"attempts":quality_attempts,"selected_attempt":None})
@@ -338,7 +345,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     duration_error = (f"coverage_actual_voice_too_long: {measured['duration']:.2f}s; "
                                       f"shorten the existing narration toward {word_budget} words")
                     quality.update(state="duration_revision_required", reason=duration_error)
-                    if duration_quality is None or audience_rank(quality)>=audience_rank(duration_quality):
+                    if duration_quality is None or (not regressions and audience_rank(quality)>=audience_rank(duration_quality)):
                         duration_candidate=(screenplay,pick,writer)
                         duration_quality=dict(quality)
             quality_attempts.append(quality)

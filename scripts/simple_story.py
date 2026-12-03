@@ -54,6 +54,8 @@ COMPACT_SYSTEM=(
     "Do not introduce a technical term when a plain-language description communicates the same fact. Scientific precision in terminology is secondary to an accurate, memorable explanation. "
     "Write only what a narrator would actually say aloud; no scene labels, headline fragments or meta-commentary. Read the opening and final sentence together: the ending must resolve the opening and reward the viewer, not simply repeat it. "
     "Do not confuse a recent narrow research finding with the main reason the viewer asked about. No need to cover every source or every detail. "
+    "When the question asks WHY an animal does something, emphasize what the behavior achieves, not the physical anatomy that makes it possible, unless that is essential to the answer. "
+    "Choose the strongest relevant detail as the hook. The last line should make the viewer see that detail differently: reveal what it means, rather than reciting a list of functions. "
     "Usually 35–55 total words; use 2–4 connected, complete spoken blocks, each ending at a natural sentence boundary. "
     "Keep the whole story consistent. No unsupported cause, invented number, sweeping claim, empty block, generic praise or repeated ending. "
     "If the cause is uncertain, make the supported observation and limitation clear. "

@@ -399,7 +399,8 @@ def use_prepared_voice(studio,prepared):
     if prepared is None:
         yield
         return
-    from purffle_shorts import pipeline
+    from importlib import import_module
+    pipeline=import_module("purffle_shorts.pipeline")
     original=studio._speak
     original_pad=pipeline.END_PAD
     # The pinned renderer computes its actual timeline from this constant.

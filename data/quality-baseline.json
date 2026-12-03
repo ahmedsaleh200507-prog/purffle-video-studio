@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "reference": {
+    "workflow_run": 70,
+    "workflow_run_id": 47157656116,
+    "producer_commit": "1313f7582255ba41ffc8ef12451c26636384710a",
+    "topic": "Why do lions roar?",
+    "language": "en",
+    "duration_seconds": 22.666667,
+    "worker_seconds": 306.8,
+    "mp4_validated": true,
+    "verified_clip_count": 3
+  },
+  "review": {
+    "kind": "assistant_output_review",
+    "scope": "Actual sampled MP4 frames, narration and technical reports; audio naturalness not listening-reviewed; not audience metrics",
+    "scores": {
+      "technical_quality": 10,
+      "visual_quality": 8,
+      "visual_variety": 6,
+      "hook": 7,
+      "curiosity": 8,
+      "natural_spoken_language": 7,
+      "memorable_payoff": 7,
+      "captions": 9
+    },
+    "overall": 7
+  },
+  "target": {
+    "each_dimension": 10,
+    "technical_success_rate": 1
+  },
+  "policy": "Compare actual-output reviews only, never model scores. Baseline is a minimum reference for the same topic and language, not an accepted final-quality target. Missing external review is pending. A technical MP4 remains available even when quality is below reference."
+}

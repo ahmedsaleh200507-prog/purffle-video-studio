@@ -90,6 +90,15 @@ def audience_structure_feedback(texts):
         issues["memorable_payoff"]="Final sentence repeats the opening instead of revealing a new implication."
     return issues
 
+def priority_regressions(previous,candidate):
+    """No aggregate gain can conceal a lower priority dimension.
+    Ratings are still model judgments; never compare them to output reviews.
+    """
+    before=previous.get("scores",{})
+    after=candidate.get("scores",{})
+    return [k for k in PRIORITY_DIMENSIONS if type(before.get(k)) is int
+            and (type(after.get(k)) is not int or after[k]<before[k])]
+
 def audience_rank(quality):
     scores=quality.get("scores",{})
     audience=[scores.get(k,0) for k in PRIORITY_DIMENSIONS]
@@ -147,6 +156,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "Give the four priority dimensions independent scrutiny: first THREE seconds (roughly first six to eight spoken words), curiosity about the exact question, natural spoken storytelling, and a final line worth retelling. "
             "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The final line must resolve the opening with an actual supported insight, not a repeated observation, headline fragment, unanswered question or generic praise. "
             "A peripheral surprise cannot substitute for answering the exact question. If the hook promises one answer but the explanation focuses on a different phenomenon, both hook and payoff are at most 6. "
+            "For a WHY question about an animal's behavior, distinguish its purpose or benefit from the anatomy that makes it possible. Only include anatomy if essential to the requested explanation. A list of functions is not an outstanding final reveal. Reward a concrete implication of the behavior that directly resolves the hook. "
             "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. Penalize lists of specialized terms, gene symbols, chemical names and abstract research jargon unrelated to the question; natural_spoken_language and curiosity must be at most 5 if a lay viewer cannot understand the answer on first hearing. A novel finding is not automatically an interesting hook. Judge the final sentence as a memorable takeaway, not an academic conclusion.  This is entertainment grounded in real facts, not an academic lecture. Judge pacing across the entire answer: a simple mechanism padded to nearly a minute with repeated images, unnecessary lists or praise does not have excellent rhythm or payoff. A shorter complete answer is better than an inflated one. "
             "The story must answer the question honestly; a relevant observed pattern plus a plainly stated limit is enough when the exact cause is not established. "
             "Check every block, including the final summary, against the actual source: keep causal relationships distinct, never merge different mechanisms, generalize a single example or turn a measurement into an unsupported ability. Reject invented facts and misleading certainty. "
