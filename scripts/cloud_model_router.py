@@ -135,6 +135,7 @@ class Router:
     def __init__(self,env=None,post=None,clock=None):
         env=os.environ if env is None else env
         self.local_only=env.get("PURFFLE_LOCAL_ONLY")=="1"
+        self.ranked_local=self.local_only and env.get("PURFFLE_LOCAL_PROFILE")=="ranked"
         self.keys={provider:("" if self.local_only else env.get(name,"").strip()) for provider,name in KEYS.items()}
         self.models=model_order(env)
         self.allowed_experimental={pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair)}
@@ -260,10 +261,10 @@ class Router:
             from local_llm import complete_adaptive
             # A bounded stage with at most two models. Never switch on a
             # valid negative review, or send a request to an external API.
-            budget=600 if max_tokens>1600 else 360
+            budget=900 if self.ranked_local else (600 if max_tokens>1600 else 360)
             text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                 temperature=temperature,prefer="quality",budget_seconds=budget,max_tiers=2,
-                routing_profile="quota_free",role=role["role"] if role else "",excluded=excluded,
+                routing_profile="ranked" if self.ranked_local else "quota_free",role=role["role"] if role else "",excluded=excluded,
                 allow_reuse=bool(role and role["allow_reuse"]),return_model=True)
             validate_json(text,schema)
             if role and (model in excluded or "local-qwen" in excluded):

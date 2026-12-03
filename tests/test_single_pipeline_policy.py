@@ -24,7 +24,12 @@ def test_production_default_disables_second_recovery():
     assert "scripts/emergency_result.py" not in workflow
     assert "Restore larger Qwen model cache" not in workflow
     assert "Save larger Qwen files" not in workflow
-    assert "PURFFLE_LOCAL_QUALITY: '0'" in workflow
+    assert "PURFFLE_LOCAL_ONLY: '1'" in workflow
+    assert "PURFFLE_LOCAL_QUALITY: '1'" in workflow
+    assert "PURFFLE_LOCAL_PROFILE: 'ranked'" in workflow
+    assert "GROQ_API_KEY: ''" in workflow
+    assert "GEMINI_API_KEY: ''" in workflow
+    assert "NVIDIA_API_KEY: ''" in workflow
     assert "scripts/provider_health.py" not in workflow
     assert "scripts/check_model.py" not in workflow
     assert "scripts/improve_upstream.py" not in workflow

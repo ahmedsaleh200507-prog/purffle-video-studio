@@ -104,7 +104,7 @@ class LocalLLMTests(unittest.TestCase):
 
     def test_quota_free_profile_excludes_failed_and_unverified(self):
         from local_llm import quota_free_order,MODELS
-        for tier in ("nanbeige3b","k2mova36b","gemma327b","glm47flash","muse30b"):
+        for tier in ("nanbeige3b","k2mova36b","glm47flash","muse30b"):
             self.assertNotIn(tier,quota_free_order([],300,role="writer",warm=tier,cached=MODELS,primary=tier))
         self.assertEqual(quota_free_order([],300,role="writer")[:2],["quality","gemma4e4b"])
         self.assertEqual(quota_free_order([],300,role="fact_reviewer",warm="quality",excluded={"local:quality"})[0],"gemma4e4b")
@@ -114,6 +114,31 @@ class LocalLLMTests(unittest.TestCase):
         self.assertNotIn("gemma412b_q5",quota_free_order([],300,role="fact_reviewer",cached={"gemma412b_q5"},excluded={"local:gemma412b"}))
         self.assertEqual(quota_free_order([],300,role="fact_reviewer",excluded={"local-qwen"}),[])
         self.assertTrue(quota_free_order([],300,role="fact_reviewer",excluded={"local-qwen"},allow_reuse=True))
+
+    def test_ranked_profile_downloads_top_models_and_preserves_independence(self):
+        from local_llm import ranked_order,TOP100_ROUTINE,ranked_context_size
+        self.assertEqual(len(TOP100_ROUTINE),10)
+        self.assertEqual(ranked_order([],300,role="writer")[0],"qwen35_35b")
+        self.assertEqual(ranked_order([],300,role="creative_reviewer",warm="qwen35_35b",excluded={"local:qwen35_35b"})[0],"gemma426b")
+        self.assertEqual(ranked_order([],300,role="writer",warm="qwen3_30b_instruct")[0],"qwen3_30b_instruct")
+        self.assertEqual(ranked_order([],300,warm="fast")[0],"fast")
+        self.assertEqual(ranked_order([{"content":"x"*20000}],300,role="writer"),[])
+        self.assertEqual(ranked_context_size("qwen35_35b"),8192)
+        self.assertNotIn("fast",ranked_order([],300,role="writer"))
+        self.assertIn("gemma327b",ranked_order([],300,role="writer"))
+        self.assertNotIn("glm47flash",ranked_order([],300,role="writer"))
+
+    def test_ranked_disk_does_not_evict_user_cache(self):
+        from local_llm import prepare_ranked_disk,MODELS
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/(MODELS["gemma426b"][0]+".gguf")
+            path.write_bytes(b"test")
+            with patch.dict("os.environ",{"GITHUB_ACTIONS":"false","PURFFLE_EVICT_RUNNER_WEIGHTS":"1"},clear=True),patch("shutil.disk_usage",return_value=SimpleNamespace(free=0)):
+                with self.assertRaisesRegex(RuntimeError,"Insufficient free disk"):
+                    prepare_ranked_disk(Path(root),"qwen35_35b")
+            self.assertTrue(path.exists())
 
     def test_efficient_profile_is_opt_in(self):
         from local_llm import complete_adaptive

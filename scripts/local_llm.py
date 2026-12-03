@@ -261,6 +261,7 @@ def prepare_local_request(tier,messages,temperature):
 class LocalQwen:
     def __init__(self,tier="fast"):
         self.tier=tier
+        self.context=context_size(tier)
         self.model,self.model_url,self.model_sha,self.max_bytes=MODELS[tier]
         self.lock=threading.RLock()
         self.process=None
@@ -327,7 +328,7 @@ class LocalQwen:
             threads=max(1,min(4,cpus-reserve))
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
-                "--port",str(self.port),"--alias",self.model,"-ngl","0","-c",str(context_size(self.tier)),"-t",str(threads),
+                "--port",str(self.port),"--alias",self.model,"-ngl","0","-c",str(self.context),"-t",str(threads),
                 "-np","1","--no-webui"]+model_server_args(self.tier),stdout=self.log,stderr=subprocess.STDOUT,env=env)
             end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
@@ -437,7 +438,7 @@ def efficient_order(prefer, max_tokens, *, warm=None, cached=()):
 
 # Admission requires at least one real bilingual CPU smoke pass. This is
 # not a production quality benchmark; editorial/source gates remain mandatory.
-VERIFIED_LOCAL_TIERS=frozenset(MODELS)-{"nanbeige3b","k2mova36b","gemma327b"}
+VERIFIED_LOCAL_TIERS=frozenset(MODELS)-{"nanbeige3b","k2mova36b"}
 # GLM had intermittent startup failures; Muse is too slow for routine use.
 ROUTINE_EXCLUDED={"glm47flash","muse30b"}
 QUALITY_CACHED=("qwen35_35b","qwen3_30b_instruct","qwen38_27b","qwen36_27b",
@@ -446,6 +447,71 @@ QUALITY_CACHED=("qwen35_35b","qwen3_30b_instruct","qwen38_27b","qwen36_27b",
                 "gemma412b","gemma412b_q5","gptoss20b","lfm25_24b",
                 "bonsai25_27b","bonsai27b","k2horizon7b")
 COMPACT_TIERS=("fast","gemma4e4b","spark26_4b","granite","smollm")
+# LLMBenchmark overall index snapshot 2026-12-03; not GGUF quality scores.
+# https://llmbenchmark.ai/leaderboard and /leaderboard/2
+TOP100_RANKS={"qwen35_35b":49,"qwen3_30b_instruct":77,"qwen3_32b":81,
+              "qwen38_27b":82,"qwen36_27b":83,"glm47flash":86,"gemma426b":87,
+              "qwen3_30b":89,"gptoss20b":91,"inkling2mini":95,"gemma327b":100}
+TOP100_ROUTINE=tuple(t for t in TOP100_RANKS if t not in ROUTINE_EXCLUDED)
+
+def ranked_context_size(tier):
+    # Larger production context requires live validation; smoke tests stay 2k.
+    return 8192 if tier in TOP100_ROUTINE else context_size(tier)
+
+def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse=False,cached=()):
+    critical=bool(role in ("writer","research_planner","editor") or "review" in role or int(max_tokens)>512)
+    if not critical:
+        return quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
+                                excluded=excluded,allow_reuse=allow_reuse)
+    estimate=sum(len(str(m.get("content","")).encode("utf-8")) for m in messages)//2+256+int(max_tokens)
+    order=[t for t in TOP100_ROUTINE if estimate<=ranked_context_size(t)]
+    # Ranked cold candidates can be downloaded on demand; reuse a warm
+    # suitable ranked model, never silently demote a writer to a small model.
+    if "review" in role:
+        order=sorted(order,key=lambda t:t not in ("gemma426b","gptoss20b","inkling2mini","gemma327b"))
+    if warm in order:
+        order=[warm]+[t for t in order if t!=warm]
+    excluded=set(excluded)
+    independent=[t for t in order if local_model_id(t) not in excluded and "local-qwen" not in excluded]
+    return independent+([t for t in order if t not in independent] if allow_reuse else [])
+
+def prepare_ranked_disk(root,tier):
+    import shutil
+    root=Path(root).resolve()
+    model,_,_,max_bytes=MODELS[tier]
+    target=root/(model+".gguf")
+    needed=2*1024**3+(0 if target.is_file() else max_bytes)
+    workspace=os.getenv("GITHUB_WORKSPACE","")
+    # Only disposable hosted runner workspace; never delete user cache.
+    disposable=(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("PURFFLE_EVICT_RUNNER_WEIGHTS")=="1"
+                and workspace and root==(Path(workspace)/".cache/local-llm").resolve())
+    if disposable and shutil.disk_usage(root).free<needed:
+        for other in sorted(HEAVY_TIERS):
+            if other==tier:
+                continue
+            path=root/(MODELS[other][0]+".gguf")
+            if path.is_file() and not path.is_symlink():
+                path.unlink()
+                print("[LOCAL CACHE EVICT]",other,flush=True)
+            if shutil.disk_usage(root).free>=needed:
+                break
+    if shutil.disk_usage(root).free<needed:
+        raise RuntimeError("Insufficient free disk for ranked model")
+
+def check_ranked_memory(tier):
+    try:
+        available=int(next(line.split()[1] for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")))*1024
+    except (OSError,ValueError,StopIteration,IndexError):
+        return
+    try:
+        limit=Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        if limit!="max":
+            available=min(available,int(limit)-int(Path("/sys/fs/cgroup/memory.current").read_text()))
+    except (OSError,ValueError):
+        pass
+    if available<MODELS[tier][3]+2*1024**3:
+        raise RuntimeError("Insufficient available RAM for ranked model")
+
 def local_model_id(tier):
     # Quantizations of the same model cannot count as independent reviewers.
     return "local:"+("gemma412b" if tier=="gemma412b_q5" else tier)
@@ -507,14 +573,19 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                   and _INSTANCE.process.poll() is None else None)
             order=efficient_order(prefer,max_tokens,warm=warm,cached=cached)
         primary=os.getenv("PURFFLE_LOCAL_PRIMARY","")
-        quota_free=routing_profile=="quota_free" or os.getenv("PURFFLE_LOCAL_ONLY")=="1"
+        ranked=routing_profile=="ranked" or os.getenv("PURFFLE_LOCAL_PROFILE")=="ranked"
+        quota_free=ranked or routing_profile=="quota_free" or os.getenv("PURFFLE_LOCAL_ONLY")=="1"
         if quota_free:
             root=Path(os.getenv("PURFFLE_LOCAL_LLM_CACHE",".cache/local-llm")).resolve()
             cached={tier for tier in VERIFIED_LOCAL_TIERS if (root/(MODELS[tier][0]+".gguf")).is_file()}
             warm=(_INSTANCE.tier if _INSTANCE is not None and _INSTANCE.process
                   and _INSTANCE.process.poll() is None else None)
-            order=quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
-                                   excluded=excluded,allow_reuse=allow_reuse,primary=primary)
+            if ranked:
+                order=ranked_order(messages,max_tokens,role=role,warm=warm,cached=cached,
+                                   excluded=excluded,allow_reuse=allow_reuse)
+            else:
+                order=quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
+                                       excluded=excluded,allow_reuse=allow_reuse,primary=primary)
         elif primary in MODELS and primary not in ("fast","quality"):
             order=[primary]+[tier for tier in order if tier!=primary]
         order=[tier for tier in order if tier not in _FAILED]
@@ -528,7 +599,13 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 worker=instance(tier)
                 if quota_free:
                     worker.root.mkdir(parents=True,exist_ok=True)
-                    check_heavy_disk(worker.root,worker.root/(worker.model+".gguf"),worker.max_bytes)
+                    if ranked and tier in TOP100_ROUTINE:
+                        if not worker.process or worker.process.poll() is not None:
+                            check_ranked_memory(tier)
+                            prepare_ranked_disk(worker.root,tier)
+                            worker.context=ranked_context_size(tier)
+                    else:
+                        check_heavy_disk(worker.root,worker.root/(worker.model+".gguf"),worker.max_bytes)
                 if (not quota_free and deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
                         and not worker.process
                         and not all((worker.root/name).is_file() for name in
@@ -539,7 +616,8 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     worker.start(cold_started+180)
                     deadline+=time.monotonic()-cold_started
                     print("[LOCAL COLD SETUP] seconds=",round(time.monotonic()-cold_started,2),flush=True)
-                kwargs={"deadline":deadline} if deadline is not None else {}
+                attempt_deadline=min(deadline,started+600) if ranked and deadline is not None else deadline
+                kwargs={"deadline":attempt_deadline} if attempt_deadline is not None else {}
                 answer=worker.complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature,**kwargs)
                 if schema is not None:
                     from jsonschema import Draft202012Validator
