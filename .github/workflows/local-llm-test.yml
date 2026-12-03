@@ -1,6 +1,12 @@
 name: '04 - Test Keyless Local CPU Models'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/local_llm.py'
+      - 'tests/test_local_llm.py'
+      - '.github/workflows/local-llm-test.yml'
   push:
     branches: [main]
     paths:
@@ -13,12 +19,12 @@ permissions:
 jobs:
   bilingual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        tier: [fast, quality, smollm, granite]
+        tier: [fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b]
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       PURFFLE_LOCAL_LLM: '1'
