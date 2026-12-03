@@ -356,3 +356,16 @@ def test_small_picture_gap_keeps_exact_piper_voice_and_adjusts_only_end_padding(
     assert result["state"]=="fits" and prepared.speech is original
     assert prepared.total<=27.26 and .25<=prepared.end_pad<.6
     assert studio._speak.call_count==1
+
+def test_running_uses_visible_people_and_independent_search_aliases():
+    from topic_footage import deterministic_stock_shots,related_to_topic,human_running_topic,camera_only_subject
+    from media_first import _grounded_candidates
+    topic="Why do you get a side stitch when running?"
+    shots=_grounded_candidates(topic)
+    assert len(shots)>=5 and all(p["object"]=="runner" for p in shots)
+    assert len({p["visual_search_query"] for p in shots})==len(shots)
+    assert not related_to_topic(topic,"side view","profile running silhouette")
+    assert not related_to_topic("Why does water freeze?","close up","ice close up")
+    assert not human_running_topic("Why do horses sweat when running?")
+    assert not human_running_topic("Why does running water make noise?")
+    assert camera_only_subject("side view")

@@ -197,6 +197,22 @@ def soccer_curve_topic(topic):
     return bool(re.search(r"\b(?:soccer|football|fußball|fussball)\b",str(topic),re.I) and
                 re.search(r"\b(?:curv\w*|bend\w*|swerv\w*|spin\w*|freistoß|kurv\w*|effet)\b",str(topic),re.I))
 
+def human_running_topic(topic):
+    """Distinguish a human activity from running water/machines/animals."""
+    text=str(topic).casefold()
+    return (not named_animal_terms(text) and
+            bool(re.search(r"\b(?:running|jogging|runners?|joggers?|laufen|joggen|läufer\w*)\b",text)) and
+            (bool(re.search(r"\b(?:you|we|people|human\w*|runners?|joggers?|exercise|workout|marathon|sprint\w*|pain|stitch|cramp\w*|breath\w*|sweat\w*|heart|seitenstech\w*|schmerz\w*|menschen|sport|training|läufer\w*)\b",text))
+             or text.strip(" ?!.") in {"running","jogging","laufen","joggen"}) and
+            not bool(re.search(r"\b(?:running water|running engine|running computer|running out|running nose)\b",text)))
+
+def camera_only_subject(obj):
+    text=re.sub(r"[^\w]+"," ",str(obj).casefold()).strip()
+    return text in {"side","side view","front view","rear view","back view","top view","aerial view","close up","wide shot","silhouette","profile","camera angle","slow motion","detail shot","background","view","footage","video","scene","topic"}
+
+def running_query(value):
+    return bool(re.search(r"\b(?:running|runner[s]?|jogging|jogger[s]?|marathon|sprint\w*)\b",str(value),re.I))
+
 def related_to_topic(topic, obj, query, existing_subjects=()):
     """The *visible object* must be related, not just a word in the query.
 
@@ -204,6 +220,10 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     the subject lightning is unrelated to how volcanic islands emerge.
     Avoid treating that textual coincidence as visual-topic evidence.
     """
+    if camera_only_subject(obj):
+        return False
+    if human_running_topic(topic):
+        return running_query(obj) and running_query(query)
     from question_grounding import research_family
     if research_family(topic)=="autumn_leaf_color":
         # The visible subject must be foliage, not a generic green landscape.
@@ -285,7 +305,10 @@ def bioluminescence_visible_in_metadata(metadata: str) -> bool:
 
 def specific_stock_queries(topic, queries):
     """Avoid spending free provider quota on known inadmissible generic searches."""
-    if polar_bear_topic(topic):
+    if human_running_topic(topic):
+        filtered=[q for q in queries if running_query(q)]
+        filtered.extend(("runner","person running","jogging outdoors"))
+    elif polar_bear_topic(topic):
         filtered=[q for q in queries if {"polar","bear"}<=words(q)]
         filtered.extend(("polar bear","polar bear walking","polar bear close up","polar bear swimming"))
     elif is_glowing_ocean_topic(topic):
@@ -516,7 +539,11 @@ def deterministic_stock_shots(topic: str):
     t = words(topic)
     from question_grounding import research_family
     family = research_family(topic)
-    if soccer_curve_topic(topic):
+    if human_running_topic(topic):
+        choices=[("runner",q) for q in (
+            "person running outdoors","runner jogging","athlete running track",
+            "runner close up","runner in park","marathon runner","runner","jogging")]
+    elif soccer_curve_topic(topic):
         choices=[("soccer ball",q) for q in (
             "soccer free kick","soccer player kicking ball","soccer ball goal shot",
             "soccer ball close up","soccer training kicking ball","soccer goalkeeper saving shot","soccer ball")]

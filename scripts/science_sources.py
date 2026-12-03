@@ -33,6 +33,11 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "side_stitch": (
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4281377/",
+        "https://pubmed.ncbi.nlm.nih.gov/25178498/",
+        "https://bjsm.bmj.com/content/37/4/287",
+    ),
     "lion_roaring": (
         "https://animals.sandiegozoo.org/animals/lion",
         "https://nationalzoo.si.edu/animals/news/do-lions-actually-purr-and-other-questions-answered",
@@ -343,6 +348,9 @@ def _fallback_search_queries(topic: str, language: str) -> tuple[str, ...]:
 
 
 def _official_kind(topic):
+    from question_grounding import side_stitch_topic
+    if side_stitch_topic(topic):
+        return "side_stitch"
     from topic_footage import soccer_curve_topic
     if re.search(r"\b(?:lions?|löwen?)\b",topic,re.I) and re.search(r"\b(?:roar\w*|brüll\w*)\b",topic,re.I):
         return "lion_roaring"

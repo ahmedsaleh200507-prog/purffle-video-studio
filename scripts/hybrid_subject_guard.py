@@ -162,6 +162,14 @@ def profile_for(topic, *, opening=False,theme_only=False):
     normalized = str(topic).casefold()
     from question_grounding import research_family
     family = research_family(topic)
+    from topic_footage import human_running_topic
+    if human_running_topic(topic):
+        return {"positive":("Real camera footage of a human runner jogging or running on a path or track.",
+                            "A real athlete actively running, with visible running motion or stride."),
+                "negative":("A person standing still or sitting.","A person walking casually, not running.",
+                            "An empty road or landscape.","An animated runner, illustration or graphic."),
+                "caption_positive":r"\b(?:running|runners?|jogging|joggers?|sprinting|marathon)\b",
+                "caption_negative":r"\b(?:standing still|sitting|empty road|empty track|cartoon|animation)\b"}
     if (re.search(r"\b(?:autumn|fall|herbst)\b",normalized) and
             re.search(r"\b(?:leaves|leaf|foliage|blätter|laub)\b",normalized)):
         return PROFILES["autumn_leaf_color"]

@@ -159,7 +159,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "For a WHY question about an animal's behavior, distinguish its purpose or benefit from the anatomy that makes it possible. Only include anatomy if essential to the requested explanation. A list of functions is not an outstanding final reveal. Reward a concrete implication of the behavior that directly resolves the hook. "
             "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. Penalize lists of specialized terms, gene symbols, chemical names and abstract research jargon unrelated to the question; natural_spoken_language and curiosity must be at most 5 if a lay viewer cannot understand the answer on first hearing. A novel finding is not automatically an interesting hook. Judge the final sentence as a memorable takeaway, not an academic conclusion.  This is entertainment grounded in real facts, not an academic lecture. Judge pacing across the entire answer: a simple mechanism padded to nearly a minute with repeated images, unnecessary lists or praise does not have excellent rhythm or payoff. A shorter complete answer is better than an inflated one. "
             "The story must answer the question honestly; a relevant observed pattern plus a plainly stated limit is enough when the exact cause is not established. "
-            "Check every block, including the final summary, against the actual source: keep causal relationships distinct, never merge different mechanisms, generalize a single example or turn a measurement into an unsupported ability. Reject invented facts and misleading certainty. "
+            "Check every block, including the final summary, against the actual source: when a source presents competing hypotheses or an unclear cause, require explicit uncertainty and do not accept a later unqualified causal or treatment explanation. Keep causal relationships distinct, never merge different mechanisms, generalize a single example or turn a measurement into an unsupported ability. Reject invented facts and misleading certainty. "
             "Read the entire script for contradictions between blocks, especially greater versus equal quantities, direction of a force or process, transient versus equilibrium states, and causal versus conditional claims. A correct final sentence never excuses a wrong earlier one. Reject any such material conflict. "
             "Score 9 only for a distinctly compelling spoken short, not mere correctness: penalize sentence fragments, repeated explanations and endings that just restate the mechanism. Do not give uniformly high scores without actual strengths. "
             "Accept faithful simplification, ordinary analogies clearly used as analogies, and omission of academic detail that does not change the meaning. "
@@ -228,6 +228,15 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             for dimension,reason in structure.items():
                 scores[dimension]=min(scores[dimension],5)
             result["revision"]=(result["revision"]+" "+" ".join(structure.values())).strip()
+        from question_grounding import side_stitch_topic
+        if audience_first and side_stitch_topic(topic):
+            narration=" ".join(texts)
+            # Known uncertain mechanism. Require explicit uncertainty, not
+            # a single 'likely' followed by an invented definite mechanism.
+            uncertainty=re.search(r"\b(?:not (?:yet )?(?:known|clear|certain|settled|proven|fully understood)|nobody knows|no one knows|unclear|uncertain|still a mystery|still don't know|still do not know|not sure|nicht (?:geklärt|bekannt|sicher|eindeutig)|unklar|ungeklärt)\b",narration,re.I)
+            if not uncertainty:
+                result["no_unsupported_or_misleading_claims"]=False
+                result["revision"]=(result["revision"]+" The exact cause of side stitches is not established. Say this explicitly and describe proposed mechanisms only as possibilities, not confirmed causes or treatment mechanisms.").strip()
         raw_anchors=result.get("anchors")
         if passages and isinstance(raw_anchors,list):
             mapped=[]

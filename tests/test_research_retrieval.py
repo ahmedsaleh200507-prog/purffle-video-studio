@@ -294,3 +294,13 @@ def test_soccer_curve_research_and_visual_queries_are_grounded():
     shots=deterministic_stock_shots(topic)
     assert len(shots)>=4 and all(related_to_topic(topic,p["object"],p["visual_search_query"]) for p in shots)
     assert not related_to_topic(topic,"stadium","stadium aerial")
+
+def test_running_side_stitch_research_excludes_disney_and_camera_angle():
+    from question_grounding import reference_relevant
+    from science_sources import _official_kind
+    from research_fallback import mechanism_queries
+    topic="Why do you get a side stitch when running?"
+    assert not reference_relevant(topic,"Leroy & Stitch","Leroy & Stitch is a 2006 American animated science fiction comedy television film.")
+    assert reference_relevant(topic,"Exercise-related transient abdominal pain","Exercise-related transient abdominal pain is common in running and its exact cause is unclear.")
+    assert _official_kind(topic)=="side_stitch"
+    assert mechanism_queries(topic)[0]=="exercise related transient abdominal pain"

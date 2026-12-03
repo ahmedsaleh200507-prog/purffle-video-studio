@@ -53,6 +53,9 @@ def use_palette(palette):
 
 def _grounded_candidates(topic, llm=None):
     """Prepare a *palette*, not a fake storyboard of unfilmable events."""
+    from topic_footage import human_running_topic,camera_only_subject
+    if human_running_topic(topic):
+        return deterministic_stock_shots(topic)
     from studio_runtime import thematic_scene_plans
     template = dict(main_character="", object="topic",
                     action="ambient", location="", time="",
@@ -83,7 +86,8 @@ def _grounded_candidates(topic, llm=None):
     curated = [plan for plan in prioritized
                if not (plan["visual_search_query"].lower() in seen_seed
                        or seen_seed.add(plan["visual_search_query"].lower()))]
-    curated = [p for p in curated if not synthetic_metadata(p["visual_search_query"] + " " + p["object"])]
+    curated = [p for p in curated if not camera_only_subject(p["object"])
+               and not synthetic_metadata(p["visual_search_query"] + " " + p["object"])]
     if seeds:
         # Prevent unrelated pre-curated B-roll from being mistaken for an
         # authoritative causal event. #71 selected 'lightning storm' for
@@ -140,7 +144,7 @@ def _grounded_candidates(topic, llm=None):
               "titles on screens or artificial footage. Reply only with JSON.")
     prompt = (f"VIDEO TOPIC: {topic}\n"
               "List 7-9 diverse, directly filmable B-roll possibilities. "
-              "Each object must be a visible noun of one or two words. "
+              "Each object must be a concrete visible entity, not a camera angle, a direction, an abstract symptom or a framing instruction. For human activities identify the person doing the activity. "
               "Query must be 2-5 ordinary English stock-video search words. "
               "All imagery must plausibly support the topic without implying "
               "it literally shows an event or an invisible scientific process.")

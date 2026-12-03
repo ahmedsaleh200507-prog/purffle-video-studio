@@ -222,7 +222,7 @@ def extend_verified_take(topic, visuals, item, row, requested):
 
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None, measured_target=lambda:None):
     from media_first import _grounded_candidates
-    from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans,soccer_curve_topic
+    from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans,soccer_curve_topic,human_running_topic,camera_only_subject
     from studio_runtime import StrictVisuals, _scene_data
     from hybrid_visual import synthetic_metadata
     from question_grounding import research_family, animal_subjects
@@ -236,7 +236,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     animals = animal_subjects(topic)
     from geography_policy import primary_region
     region=primary_region(topic)
-    if soccer_curve_topic(topic):
+    if soccer_curve_topic(topic) or human_running_topic(topic):
         common=list(seeds)
     elif region and not animals:
         # The named place itself is the observable subject. A climate label
@@ -296,7 +296,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         from geography_policy import named_regions
         place_match=bool(region and not animals and region in named_regions(obj) and region in named_regions(query))
-        if (not obj.strip() or not query.strip() or query.casefold() in seen or
+        if (not obj.strip() or camera_only_subject(obj) or not query.strip() or query.casefold() in seen or
                 not (place_match or related_to_topic(topic, obj, query)) or synthetic_metadata(obj + " " + query)):
             continue
         seen.add(query.casefold())
@@ -362,6 +362,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
 
     def collect(target, *, final=False, allow_partial=False, measured=False):
         nonlocal pending
+        # A long candidate search must not consume the entire budget while
+        # other grounded queries remain untried. No validated clip is lost.
+        # Track the current worker's strategy decisions in the actual report.
+        strategy=visuals.report.setdefault("search_strategy",[])
+        attempted_here=set()
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
@@ -434,7 +439,15 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # an explicitly recorded quality shortfall, never false variety.
             visuals._prefer_visual_diversity=bool(coverage_first and idx>0 and
                 (not measured or usable_picture_pool(capacities,target)))
-            visuals._shot_deadline = min(deadline, time.monotonic() + (COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45),
+            fresh_queries={p["visual_search_query"] for p in candidates}-attempted_here
+            # Give initial alternative searches a real opportunity before
+            # revisiting a failed alias. Retain the full budget if footage is
+            # already available or there is no remaining distinct strategy.
+            shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
+            if coverage_first and not items and len(fresh_queries-{query})>=2:
+                shot_budget=min(shot_budget,95)
+            attempted_here.add(query)
+            visuals._shot_deadline = min(deadline, time.monotonic() + shot_budget,
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
                                          variety_until if variety_until is not None else float("inf"))
             start = len(visuals.report["scenes"])
@@ -451,6 +464,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                  "opening":idx==0,"reason":str(exc)[:220]})
                 if coverage_first:
                     pending=rotate_failed_query(pending,query)
+                    strategy.append({"action":"rotate_grounded_search","failed_query":query,
+                                     "visible_subject":plan["object"],"verified_seconds":round(sum(capacities),3)})
                 continue
             selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
             if len(selected) != 1:

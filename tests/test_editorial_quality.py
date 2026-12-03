@@ -488,3 +488,20 @@ def test_actual_output_quality_baseline_does_not_accept_model_ratings():
     assert compare_actual_review(baseline,candidate)["state"]=="pending_comparable_actual_review"
     candidate["mp4_validated"]=False
     assert compare_actual_review(baseline,candidate)["state"]=="technical_failure"
+
+def test_side_stitch_uncertain_cause_cannot_be_approved_as_established(monkeypatch):
+    from unittest.mock import patch
+    monkeypatch.setenv("PURFFLE_EVIDENCE_ANCHORS","1")
+    monkeypatch.setenv("PURFFLE_ANSWER_FIRST_RESEARCH","1")
+    topic="Why do you get a side stitch when running?"
+    quote="Exercise-related transient abdominal pain is common during running. The cause is unclear."
+    evidence=Evidence(topic,({"id":"s1","title":"Exercise-related transient abdominal pain","url":"https://example.test","excerpt":quote},),"test")
+    result=good()
+    result["anchors"]=[{"scene":1,"passage_id":"p1","role":"mechanism"}]
+    result["scene_checks"]=[{"scene":1,"material_claims_supported":True,"reason":"Supported"}]
+    llm=Mock()
+    llm.complete_json.return_value=result
+    with patch("science_sources.literal_source_passages",return_value={"p1":("s1",quote)}):
+        review=assess(llm,topic,"en",story("Running causes your organs to pull on the lining."),evidence,audience_first=True)
+    assert review["state"]=="revision_required"
+    assert not review["no_unsupported_or_misleading_claims"]

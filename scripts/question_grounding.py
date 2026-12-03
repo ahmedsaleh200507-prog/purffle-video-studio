@@ -2,7 +2,7 @@
 import re
 from topic_footage import words, ANIMAL_SUBJECTS, named_animal_terms
 
-_ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|motorcycle club|video game|computer game|television series|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
+_ENTERTAINMENT = re.compile(r"\b(?:rock band|music group|musical group|motorcycle club|video game|computer game|television series|animated(?: science fiction| comedy| television)* film|television film|animated feature|sitcom|studio album|fictional character|film series|rockband|computerspiel|fernsehserie|musikalbum)\b", re.I)
 _ENTERTAINMENT_TITLE = re.compile(r"\((?:[^)]*\b(?:band|album|song|film|video game|game|TV series|Fernsehserie|Lied|Computerspiel)\b[^)]*)\)", re.I)
 _ENTERTAINMENT_TOPIC = re.compile(r"\b(?:band|album|song|film|movie|game|music|musik|lied|spiel|motorcycle|motorrad)\b", re.I)
 _ANIMALS = ANIMAL_SUBJECTS
@@ -33,7 +33,12 @@ def research_family(topic):
         return "dolphin_leap"
     return None
 
+def side_stitch_topic(topic):
+    return bool(re.search(r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",str(topic),re.I))
+
 def research_subject_matches(topic, text):
+    if side_stitch_topic(topic):
+        return bool(re.search(r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain|side cramp|side ache)\b",str(text),re.I))
     family = research_family(topic)
     text = str(text).casefold()
     if family == "elephant_bees":
@@ -61,6 +66,8 @@ def research_subject_matches(topic, text):
     return True
 
 _INTENT = (
+    (re.compile(r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",re.I),
+     re.compile(r"\b(?:exercise|abdominal|peritone\w*|diaphragm|irritat\w*|cause|ursache|bauchfell|belastung)\b",re.I)),
     (re.compile(r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",re.I),
      re.compile(r"\b(?:communicat\w*|territor\w*|pride|warn\w*|rival\w*|rudel|revier\w*)\b",re.I)),
     (re.compile(r"\b(?:soccer|football|fußball|fussball)\b.*\b(?:curv\w*|bend\w*|swerv\w*|spin\w*|freistoß|kurv\w*|effet)\b",re.I),
