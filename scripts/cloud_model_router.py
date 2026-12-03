@@ -182,6 +182,17 @@ class Router:
             # Inspect but never output account/provider error details.
             detail=""
             retry_after=None
+            if status==400:
+                try:
+                    body=str(response.json().get("error",{})).lower()
+                    if any(x in body for x in ("schema","response_format","json_validate","json validation")):
+                        detail="schema_rejected"
+                    elif any(x in body for x in ("token","context length","context_length")):
+                        detail="token_request_rejected"
+                    else:
+                        detail="bad_request"
+                except Exception:
+                    detail="bad_request"
             if status==429:
                 try:
                     body=str(response.json().get("error",{})).lower()
@@ -262,6 +273,9 @@ class Router:
         # documentaries. Lower reservation also reduces free-tier TPM pressure.
         if self.reliable and role and role["role"] in {"writer","creative_reviewer","fact_reviewer","source_reviewer","research_planner"}:
             max_tokens=min(max_tokens,512 if role["role"]=="research_planner" else 1600)
+        properties=(schema or {}).get("properties",{})
+        if production_text and properties and (set(properties) in ({"narration"},{"hook"},{"supported","theme_match","passage_id","reason"},{"hook_supported","scores","revision"})):
+            max_tokens=min(max_tokens,320 if "scores" not in properties else 512)
         for provider,model in candidates:
             remaining=deadline-self.clock() if deadline is not None else None
             if remaining is not None and remaining<=1 and not (production_text and provider=="local"):
@@ -331,7 +345,8 @@ class Router:
                 self.explicit_rate_limits.discard(model)
                 status=exc.status_code
                 self._event(model,"network_unavailable" if exc.detail=="network" else
-                            "output_"+exc.detail if exc.detail in ("truncated","incomplete") else "http_or_json_"+str(status))
+                            "output_"+exc.detail if exc.detail in ("truncated","incomplete") else
+                            "http_400_"+exc.detail if status==400 and exc.detail else "http_or_json_"+str(status))
                 if status==401:
                     self.blocked.add(provider)
                 elif status in (403,404,402,410) or (status==429 and exc.detail=="daily"):

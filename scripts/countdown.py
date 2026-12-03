@@ -124,7 +124,8 @@ def prepare_countdown(studio,settings,topic,report_dir):
     else:
         if os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1":
             raise CoverageInputError("checkpoint_recovery_unavailable: no reviewed countdown")
-        payload,quality,review,attempts=write_and_review(studio,topic,settings.language,plan,refs)
+        payload,quality,review,attempts=write_and_review(studio,topic,settings.language,plan,refs,
+            store=store,report_path=root/"editorial-quality-report.json")
         safe_put(store,"countdown-approved",identity,{"payload":payload,"quality":quality,"review":review,"attempts":attempts})
     lines=validated_narration(payload,plan,settings.language)
     scenes=[Scene(narration=line,search_query=p["subject"]) for line,p in zip(lines,plan)]

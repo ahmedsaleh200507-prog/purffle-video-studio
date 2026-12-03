@@ -57,3 +57,17 @@ def test_report_scope_restores_and_preserves_prior_entry(tmp_path,monkeypatch):
             raise RuntimeError("fixture rejection")
     assert (tmp_path/"rank-5"/"footage-report.json").read_text()=="approved"
     assert os.environ["FOOTAGE_REPORT"]==str(tmp_path/"combined.json")
+
+
+def test_entry_checkpoint_requires_exact_same_rank_and_literal_excerpt():
+    from countdown_story import entry_valid,compact_passages
+    source={"id":"5-a","excerpt":"Geckos can climb vertical walls using their specialised toes. This remarkable ability is well documented."}
+    refs=[source]
+    passages=compact_passages(refs,"Why do geckos stick to walls?")
+    assert passages and all(v["quote"] in source["excerpt"] for v in passages.values())
+    entry={"rank":5,"narration":"Geckos can climb vertical walls using their toes without needing to hold on with claws.",
+           "check":{"rank":5,"supported":True,"theme_match":True,"source_id":"5-a","quote":source["excerpt"]}}
+    assert entry_valid(entry,5,refs)
+    assert not entry_valid(entry,4,refs)
+    entry["check"]["quote"]="An invented quote that is not in the actual retrieved passage."
+    assert not entry_valid(entry,5,refs)

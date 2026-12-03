@@ -29,3 +29,10 @@ User decision (2026-12-03): use CritterClipzLOL as the editorial format benchmar
 ## First pilot
 - Explicit countdown titles starting with Top 5 or 5 route to the new experimental wildlife countdown adapter. Other topics keep the old single-topic mode.
 - Pilot: Top 5 animals with surprising abilities. Five selected research questions cover gecko, dolphin, chameleon, crow and hummingbird; no prewritten facts. Entry-specific source retrieval and review, native Piper word timing, separate verified footage pools and final cross-entry checks. Actual visual similarity and 50–59s pacing are not yet verified.
+
+## Text reliability revision after pilot #74
+- Split the five-fact writer/reviewer request into one short source-bound writer and one compact material-claim review per rank. Use literal passage IDs in place of generated quotations. Checkpoint each independently accepted fact and the exact pending draft on model outage; finish the hook and overall creative review separately.
+- Smaller completion budgets apply only to these narrow schemas. Keep local schema validation, source relevance, per-entry factual review, and visual gates. A model outage is distinguished from a genuine unsupported-fact verdict so the existing text-stage recovery can resume.
+- Log a safe category for HTTP 400 (schema, token request, other bad request) without account data or raw provider messages. No definitive cause for the original #74 400s is established.
+- No new production provider activated. OpenRouter Gemma 4 26B A4B free is an optional candidate if the smaller tasks still need a separate provider. It requires its own free-tier API key and live validation; published limit 50 free requests/day without credit purchase. Do not send requests to paid models or enable billing.
+- New tests and actual MP4 still require validation.
