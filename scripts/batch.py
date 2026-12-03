@@ -26,6 +26,19 @@ def write_json(path: Path, value):
     tmp.replace(path)
 
 
+def publish_progress(stage,phase=None):
+    """Report the live worker boundary, even if a timeout kills the process.
+    A progress record is never an approved result or an output package.
+    """
+    target=os.getenv("JOB_RESULT")
+    if target:
+        try:
+            write_json(Path(target),{"status":"running","mp4":None,"stage":stage,
+                                     "phase":phase or stage})
+        except OSError:
+            pass
+
+
 def parse_topic(raw: str):
     raw = raw.strip()
     if raw.lower().startswith(('de|', 'en|')):
@@ -148,7 +161,7 @@ def failure_details(target: Path):
     if job_file.is_file():
         try:
             worker = json.loads(job_file.read_text(encoding='utf-8'))
-            for field in ('stage', 'exception_type', 'error'):
+            for field in ('stage', 'phase', 'exception_type', 'error'):
                 if worker.get(field):
                     details[field] = worker[field]
         except (ValueError, OSError):
@@ -414,6 +427,8 @@ def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
                 details = failure_details(target)
                 result['failure_details'] = details
                 result['stage'] = details.get('stage', 'unknown')
+                if details.get('phase'):
+                    result['phase']=details['phase']
                 result['failure_category'] = classify_failure(
                     result.get('error', ''),
                     chr(10).join(lines) + chr(10) +
@@ -508,79 +523,142 @@ def write_consolidated_diagnostics(out: Path, results: list):
     print(f'[DIAGNOSTICS] {destination} ({destination.stat().st_size} bytes)', flush=True)
 
 
-def should_retry_approved_stages(result,target):
-    """One bounded stage-only retry; never launch another full production."""
-    if (not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok" or
-            result.get("producer_commit")!=_producer_revision()):
-        return False
-    # The first worker is bounded at 25 minutes and the workflow at 65.
-    # A slow first attempt is not a reason to discard a reviewed story.
-    # Leave room for setup, a single 10-minute rescue and artifact upload.
-    if float(result.get("seconds") or 0)>=1800:
-        return False
-    # This report is emitted only after the independent scientific and
-    # editorial review. The child will additionally verify the exact scoped
-    # checkpoint before any search or synthesis is permitted.
+# One controller owns inter-attempt recovery. The worker continues to own
+# source, editorial, voice, footage and final-media acceptance decisions.
+# The workflow allows 65 minutes including setup/cache/upload. Limit the
+# total worker budget to 45 minutes and never repeat an exhausted mode.
+MAX_WORKER_SECONDS=2700
+RECOVERY_BUDGETS={"text_stage":900,"approved_stages":600}
+
+def _recoverable_job(result):
+    return (bool(os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR")) and
+            result.get("status")!="ok" and
+            result.get("producer_commit")==_producer_revision())
+
+def _has_reviewed_story(result,target):
     from production_checkpoint import read
     approved=read(target/"reviewed-script.json") or {}
-    if (approved.get("reviewed") is not True or approved.get("topic")!=result.get("topic")
-            or approved.get("language")!=result.get("language")):
-        return False
+    return (approved.get("reviewed") is True and approved.get("topic")==result.get("topic")
+            and approved.get("language")==result.get("language"))
+
+def _approved_failure(result):
     error=str(result.get("error","")).lower()
     stage=result.get("stage")
-    return (any(marker in error for marker in ("coverage_insufficient","theme_montage_insufficient_verified_seconds",
-            "final_visual_subject_conflict","opening_quality_unverified","locked male narrator unavailable",
-            "video timed out after","output_package_missing_required_file")) or
-            stage in {"verified_picture_preflight","final_opening_qa","final_visual_qa",
+    # Explicit content/rights rejection is not a request for a lower gate.
+    if "checkpoint_recovery_unavailable" in error:
+        return False
+    return (any(marker in error for marker in (
+        "coverage_insufficient","theme_montage_insufficient_verified_seconds",
+        "final_visual_subject_conflict","opening_quality_unverified",
+        "locked male narrator unavailable","video timed out after",
+        "output_package_missing_required_file","coverage_actual_voice_too_long",
+        "coverage_story_unfit","coverage_voice_mismatch"))
+        or stage in {"verified_picture_preflight","final_opening_qa","final_visual_qa",
                       "production","output_validation","output_package","full_timeline_qa"})
 
-def should_retry_text_stage(result):
-    if (not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok"
-            or result.get("producer_commit")!=_producer_revision()
-            or float(result.get("seconds") or 0)>=1500):
-        return False
-    if result.get("stage")!="coverage_first_story":
+def _text_failure(result):
+    if result.get("stage") not in {"coverage_first_story","science_sources"}:
         return False
     error=str(result.get("error","")).lower()
-    return any(x in error for x in ("science_review_unavailable","editorial_quality_unavailable",
-                                   "all configured text models unavailable","all llm providers failed"))
+    if any(x in error for x in ("science_review_unavailable","editorial_quality_unavailable",
+                                "all configured text models unavailable","all llm providers failed")):
+        return True
+    # A timeout killed the worker before its normal exception report.
+    # Only the recorded text/research boundary justifies a text rescue.
+    return ("video timed out after" in error and
+            result.get("phase") in {"research","story","editorial_review"})
+
+def should_retry_approved_stages(result,target):
+    """Compatibility entry point; a matching reviewed story is mandatory."""
+    return (_recoverable_job(result) and float(result.get("seconds") or 0)<1800
+            and _has_reviewed_story(result,target) and _approved_failure(result))
+
+def should_retry_text_stage(result):
+    return (_recoverable_job(result) and float(result.get("seconds") or 0)<1500
+            and _text_failure(result))
+
+def recovery_decision(result,target,used=(),elapsed=None):
+    """Select the missing stage from measured results, not incidental logs.
+    A later *different* failure may be recovered once. No model vote shopping,
+    second renderer, reduced requirements or unlimited retry loop.
+    """
+    if result.get("status")=="ok":
+        return {"action":"complete","reason":"validated_worker_output"}
+    if not _recoverable_job(result):
+        return {"action":"stop","reason":"checkpoint_or_revision_unavailable"}
+    spent=float(result.get("seconds") or 0) if elapsed is None else float(elapsed)
+    remaining=MAX_WORKER_SECONDS-spent
+    if remaining<300:
+        return {"action":"stop","reason":"worker_budget_exhausted"}
+    # If the script was approved, a visual/voice/render failure must not
+    # trigger another writer. A genuine text outage is a different case.
+    modes=[]
+    if _has_reviewed_story(result,target) and _approved_failure(result):
+        modes.append("approved_stages")
+    if _text_failure(result):
+        modes.append("text_stage")
+    for mode in modes:
+        if mode in used:
+            continue
+        if not used and not (should_retry_approved_stages(result,target) if mode=="approved_stages"
+                            else should_retry_text_stage(result)):
+            continue
+        return {"action":"retry","mode":mode,"timeout":int(min(RECOVERY_BUDGETS[mode],remaining)),
+                "reason":str(result.get("stage","unknown")),
+                "preserve":"approved_story_voice_clips" if mode=="approved_stages"
+                else "retrieved_sources_pending_story_verified_clips"}
+    return {"action":"stop","reason":"recovery_mode_exhausted" if modes else "no_safe_recovery"}
 
 def retry_approved_stages(index,raw,out,result):
     target=out/f"video_{index:02d}"
-    text_retry=should_retry_text_stage(result)
-    if not text_retry and not should_retry_approved_stages(result,target):
-        return result
-    write_json(target/"first-attempt-report.json",result)
-    log=target/"purffle.log"
-    if log.is_file():
-        shutil.copy2(log,target/"first-attempt.log")
-    # Keep the approved artifacts even if retrying fails before restoration.
-    prior=target/"reviewed-script.json"
-    backup=prior.read_bytes() if prior.is_file() else None
-    flag="PURFFLE_TEXT_RECOVERY" if text_retry else "PURFFLE_CHECKPOINT_ONLY_RETRY"
-    old=os.environ.get(flag)
-    os.environ[flag]="1"
-    print(f"[STAGE RECOVERY] video={index} "+("one bounded text-stage retry with retained evidence" if text_retry
-          else "one bounded checkpoint-only retry"),flush=True)
-    try:
-        retry=run_job(index,raw,out,timeout=900 if text_retry else 600)
-    finally:
-        if old is None:
-            os.environ.pop(flag,None)
-        else:
-            os.environ[flag]=old
-        if backup is not None and not prior.is_file():
-            prior.write_bytes(backup)
-    retry["stage_recovery"]={"attempted":True,"mode":"text_stage" if text_retry else "approved_stages","first_error":result.get("error"),
-                             "first_seconds":result.get("seconds"),
-                             "retry_seconds":retry.get("seconds")}
-    retry["seconds"]=round(float(result.get("seconds") or 0)+float(retry.get("seconds") or 0),1)
-    if result.get("resources") and retry.get("resources"):
-        before,after=result["resources"],retry["resources"]
-        after["child_cpu_seconds"]=round(before["child_cpu_seconds"]+after["child_cpu_seconds"],2)
-        after["largest_child_peak_rss_mib"]=max(before["largest_child_peak_rss_mib"],after["largest_child_peak_rss_mib"])
-    write_json(target/"report.json",retry)
-    return retry
+    used=[]
+    history=[]
+    elapsed=float(result.get("seconds") or 0)
+    first=result
+    decision=recovery_decision(result,target)
+    while decision["action"]=="retry":
+        mode=decision["mode"]
+        attempt=len(used)+1
+        used.append(mode)
+        # Preserve evidence from every failure, not just the first one.
+        prefix="first-attempt" if attempt==1 else f"recovery-attempt-{attempt-1}"
+        write_json(target/(prefix+"-report.json"),result)
+        log=target/"purffle.log"
+        if log.is_file():
+            shutil.copy2(log,target/(prefix+".log"))
+        prior=target/"reviewed-script.json"
+        backup=prior.read_bytes() if prior.is_file() else None
+        flag="PURFFLE_TEXT_RECOVERY" if mode=="text_stage" else "PURFFLE_CHECKPOINT_ONLY_RETRY"
+        old=os.environ.get(flag)
+        os.environ[flag]="1"
+        print(f"[PRODUCTION MANAGER] video={index} mode={mode} seconds={decision['timeout']} preserve={decision['preserve']}",flush=True)
+        try:
+            retry=run_job(index,raw,out,timeout=decision["timeout"])
+        finally:
+            if old is None:
+                os.environ.pop(flag,None)
+            else:
+                os.environ[flag]=old
+            if backup is not None and not prior.is_file():
+                prior.write_bytes(backup)
+        seconds=float(retry.get("seconds") or 0)
+        history.append({**decision,"outcome":retry.get("status"),"seconds":seconds,
+                        "next_stage":retry.get("stage"),"next_error":retry.get("error")})
+        elapsed+=seconds
+        if result.get("resources") and retry.get("resources"):
+            before,after=result["resources"],retry["resources"]
+            after["child_cpu_seconds"]=round(before["child_cpu_seconds"]+after["child_cpu_seconds"],2)
+            after["largest_child_peak_rss_mib"]=max(before["largest_child_peak_rss_mib"],after["largest_child_peak_rss_mib"])
+        retry["seconds"]=round(elapsed,1)
+        result=retry
+        decision=recovery_decision(result,target,used,elapsed)
+    if history:
+        result["stage_recovery"]={"attempted":True,"mode":used[0],"first_error":first.get("error"),
+            "first_seconds":first.get("seconds"),"retry_seconds":round(sum(x["seconds"] for x in history),1)}
+    result["production_manager"]={"decisions":history,"final_decision":decision,
+                                  "worker_seconds":round(elapsed,1),"max_worker_seconds":MAX_WORKER_SECONDS}
+    write_json(target/"report.json",result)
+    return result
 
 def main():
     out = ROOT / 'finished'

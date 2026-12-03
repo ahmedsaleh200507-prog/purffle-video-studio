@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import threading
 import time
-from batch import write_json
+from batch import write_json,publish_progress
 
 MIN_COVERAGE=12.0
 VISUAL_BUDGET=480
@@ -32,6 +32,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     from question_grounding import animal_subjects,research_family
     from topic_footage import related_to_topic
     from production_checkpoint import production_store,evidence_from,evidence_data,safe_put,load_approved_story
+    publish_progress("coverage_first_story","research")
     stage_cache=production_store(topic,settings)
     cached=stage_cache.get("research",str(topic)) if stage_cache else None
     evidence=None
@@ -131,6 +132,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 _report(Path(os.environ["SCIENCE_REPORT"]),evidence,"retrieved_sources_pending_narration_review")
             print("[STAGE TIMING] research_and_source_review_seconds=",round(time.monotonic()-research_started,2),flush=True)
             if story_callback is not None:
+                publish_progress("coverage_first_story","story")
                 return story_callback(evidence,actual_plan,get_palette,(stage_cache,approved,saved_voice))
             return evidence,actual_plan,get_palette()
         finally:
@@ -272,6 +274,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             release_engines()
     def check(screenplay):
         nonlocal prepared,first_approved_seconds,shortening_requested,shortening_rounds
+        publish_progress("coverage_first_story","voice_and_picture_fit")
         if first_approved_seconds is None:
             first_approved_seconds=round(time.monotonic()-story_started,3)
         trial=directory/str(len(measured)+1)
@@ -308,6 +311,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                       "word target",result["next_word_budget"],"; original WAV retained until fit",flush=True)
             else:
                 raise CoverageInputError("coverage_insufficient: verified footage cannot cover the approved voice after recovery")
+        if result["state"]!="fits":
+            publish_progress("coverage_first_story","story")
         return result
     try:
         if resumed:

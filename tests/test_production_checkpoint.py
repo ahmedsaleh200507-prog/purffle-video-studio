@@ -210,3 +210,58 @@ def test_text_outage_can_recover_without_claiming_unapproved_story_is_approved(t
         recovered=retry_approved_stages(1,"en|question",tmp_path,result)
     assert run.call_count==1 and recovered["status"]=="failed" and recovered["seconds"]==380
     assert not (target/"reviewed-script.json").exists()
+
+
+def test_manager_recovers_different_stage_without_repeating_exhausted_mode(tmp_path,monkeypatch):
+    from batch import retry_approved_stages
+    from production_checkpoint import write
+    from unittest.mock import patch
+    import os
+    monkeypatch.setenv("PURFFLE_STAGE_CHECKPOINT_DIR",str(tmp_path/"checkpoints"))
+    monkeypatch.setenv("GITHUB_SHA","revision")
+    target=tmp_path/"video_01"
+    target.mkdir()
+    first={"status":"failed","producer_commit":"revision","topic":"question","language":"en",
+           "seconds":500,"stage":"coverage_first_story","error":"science_review_unavailable"}
+    def worker(*args,**kwargs):
+        if os.getenv("PURFFLE_TEXT_RECOVERY")=="1":
+            write(target/"reviewed-script.json",{"reviewed":True,"topic":"question","language":"en"})
+            assert kwargs["timeout"]==900
+            return {**first,"seconds":100,"stage":"verified_picture_preflight","error":"coverage_insufficient"}
+        assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"
+        assert os.getenv("PURFFLE_TEXT_RECOVERY") is None
+        assert kwargs["timeout"]==600
+        return {**first,"seconds":90,"stage":"verified_picture_preflight","error":"coverage_insufficient"}
+    with patch("batch.run_job",side_effect=worker) as run:
+        result=retry_approved_stages(1,"en|question",tmp_path,first)
+    assert run.call_count==2
+    assert result["status"]=="failed" and result["seconds"]==690
+    assert [x["mode"] for x in result["production_manager"]["decisions"]]==["text_stage","approved_stages"]
+    assert result["production_manager"]["final_decision"]["reason"]=="recovery_mode_exhausted"
+    assert (target/"recovery-attempt-1-report.json").is_file()
+    assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY") is None
+
+def test_manager_timeout_uses_live_stage_not_incidental_log(tmp_path,monkeypatch):
+    from batch import publish_progress,failure_details,recovery_decision
+    target=tmp_path/"video_01"
+    target.mkdir()
+    monkeypatch.setenv("JOB_RESULT",str(target/"job-result.json"))
+    monkeypatch.setenv("GITHUB_SHA","revision")
+    monkeypatch.setenv("PURFFLE_STAGE_CHECKPOINT_DIR",str(tmp_path/"checkpoints"))
+    publish_progress("coverage_first_story","story")
+    details=failure_details(target)
+    result={**details,"status":"failed","producer_commit":"revision","topic":"question",
+            "language":"en","seconds":500,"error":"Video timed out after 500s"}
+    assert recovery_decision(result,target)["mode"]=="text_stage"
+    assert recovery_decision({**result,"error":"editorial_quality_rejected"},target)["action"]=="stop"
+    assert recovery_decision(result,target,elapsed=2500)["reason"]=="worker_budget_exhausted"
+    assert recovery_decision({**result,"status":"ok"},target)["action"]=="complete"
+
+def test_black_output_invalidates_only_overlapping_source_clips():
+    from render_job import black_interval_clip_hashes
+    report={"visual_timeline":[{"index":1,"start":0,"end":8},{"index":2,"start":8,"end":16},
+                              {"index":3,"start":16,"end":24}],
+            "scenes":[{"index":1,"sha256":"a"},{"index":2,"sha256":"b"},{"index":3,"sha256":"c"}]}
+    assert black_interval_clip_hashes(report,"output_qa_black_or_empty_scene: [('8.1','8.83')]")=={"b"}
+    assert black_interval_clip_hashes(report,"output_qa_black_or_empty_scene: [('7.9','8.5')]")=={"a","b"}
+    assert not black_interval_clip_hashes(report,"output_qa_long_silence_detected")

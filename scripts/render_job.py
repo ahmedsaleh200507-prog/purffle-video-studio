@@ -7,7 +7,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from batch import write_json
+from batch import write_json,publish_progress
 
 
 def validate_result(video: Path, metadata: dict, captions: Path, footage_report: Path, voice_report: Path | None = None):
@@ -107,17 +107,36 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
     return info, report
 
 
+def black_interval_clip_hashes(report,error):
+    import ast
+    if not error.startswith("output_qa_black_or_empty_scene:"):
+        return set()
+    try:
+        intervals=ast.literal_eval(error.split(":",1)[1].strip())
+        indices={row["index"] for row in report.get("visual_timeline",[])
+                 if any(float(row["start"])<float(end) and float(row["end"])>float(start)
+                        for start,end in intervals if float(end)>float(start))}
+        return {row["sha256"] for row in report.get("scenes",[]) if row.get("index") in indices}
+    except (ValueError,TypeError,KeyError,SyntaxError):
+        return set()
+
+
 def main(*, script_only=False):
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
     target = Path(os.environ['JOB_RESULT'])
     result = {'status': 'failed', 'mp4': None}
     stage = 'setup'
+    def enter(next_stage):
+        nonlocal stage
+        stage=next_stage
+        publish_progress(stage)
+    enter(stage)
     try:
         # The real Piper model, license and word alignment are validated
         # at synthesis and final acceptance, not by the retired voice stub.
         if os.environ.get('LANGUAGE') not in ('en','de'):
             raise RuntimeError('Only EN/DE production is supported')
-        stage = 'setup'
+        enter('setup')
         from studio_runtime import install
         install()
         from purffle_shorts.config import Settings
@@ -160,14 +179,14 @@ def main(*, script_only=False):
                     workers=1, crf=18, preset='medium', target_seconds=24)  # Bootstrap only; topic-adaptive duration set after footage/evidence
         from short_caption_style import lock_settings
         s=lock_settings(s)
-        stage = 'production'
+        enter('production')
         studio = Studio(s)
         topic=os.environ['VIDEO_TOPIC']
         from coverage_first import prepare_inputs,draft_for_coverage,CoverageInputError,use_prepared_voice
         from theme_story import draft_theme_story
         from simple_story import draft_story
         from science_sources import discover_answer_evidence,write_source_failure
-        stage='science_sources'
+        enter('science_sources')
         try:
             if script_only:
                 # The editorial audit uses the same source-to-story writer
@@ -179,7 +198,7 @@ def main(*, script_only=False):
                 result.update(status='script_review_passed',mp4=None,publication_ready=False,
                               stage='editorial_preflight',narration=[str(x.narration) for x in screenplay.scenes])
                 return 0
-            stage='coverage_first_story'
+            enter('coverage_first_story')
             palette,screenplay,pick,writer,evidence,prepared_voice=prepare_inputs(
                 studio,s,topic,story_callback=lambda evidence,plan,get_palette,checkpoint_context:draft_for_coverage(
                     studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context))
@@ -207,7 +226,7 @@ def main(*, script_only=False):
             str(target.with_name('retention-report.json'))),storyboard_audit)
         logging.info('Approved narration: %d speech blocks; %d verified clips, measured=%ds',
                      len(screenplay.scenes),len(palette.items),planned_seconds)
-        stage='production'
+        enter('production')
         from theme_montage import use_independent_montage
         media_map=palette.media_map
         with use_independent_montage(palette,media_map),use_prepared_voice(studio,prepared_voice):
@@ -219,11 +238,11 @@ def main(*, script_only=False):
         folder = video.parent
         metadata = json.loads((folder / 'metadata.json').read_text(encoding='utf-8'))
         voice_report = Path(os.environ['VOICE_REPORT'])
-        stage = 'output_validation'
+        enter('output_validation')
         info, footage = validate_result(video, metadata, folder / 'captions.srt', Path(os.environ['FOOTAGE_REPORT']), voice_report)
         if footage.get("strategy")!="theme_montage":
             raise RuntimeError("Unexpected non-production footage strategy")
-        stage='final_opening_qa'
+        enter('final_opening_qa')
         if footage.get('opening_review',{}).get('state')!='selected':
             raise RuntimeError('opening_quality_unverified: real opening selection proof missing')
         from shorts_final_qa import audit_rendered_opening
@@ -233,13 +252,13 @@ def main(*, script_only=False):
             {**storyboard_audit,'final_opening_qa':final_opening,
              'verified_source_opening':footage['opening_review']},
             duration_seconds=info['duration'])
-        stage="final_visual_qa"
+        enter("final_visual_qa")
         from staged_visual_review import audit_rendered
         final_visual=audit_rendered(video,footage.get("visual_topic",topic),footage)
         write_json(target.with_name("final-visual-review.json"),final_visual)
         if final_visual["state"]=="rejected":
             raise RuntimeError("final_visual_subject_conflict: rendered clip has corroborated visual contradiction")
-        stage = 'full_timeline_qa'
+        enter('full_timeline_qa')
         from output_qa import validate_timeline
         from purffle_shorts.pipeline import END_PAD
         voice_data = json.loads(voice_report.read_text(encoding='utf8'))
@@ -255,7 +274,7 @@ def main(*, script_only=False):
                       "policy": "narration_only"}
         full_qa['soundtrack'] = soundtrack
         write_json(target.with_name('output-qa.json'), full_qa)
-        stage = 'output_package'
+        enter('output_package')
         transcript=folder/'narration.txt'
         transcript.write_text(expected_text+'\n',encoding='utf-8')
         required_files=[video,transcript,folder/'script.json',folder/'captions.srt',
@@ -279,7 +298,8 @@ def main(*, script_only=False):
     except Exception as exc:
         # A failed final picture check must not be trusted on a later resume.
         # Keep the independent story/voice and all unaffected verified shots.
-        if stage in ("final_opening_qa","final_visual_qa"):
+        if (stage in ("final_opening_qa","final_visual_qa") or
+                (stage=="full_timeline_qa" and str(exc).startswith("output_qa_black_or_empty_scene:"))):
             try:
                 from production_checkpoint import production_store,invalidate_clips
                 store=production_store(os.environ["VIDEO_TOPIC"],s)
@@ -288,6 +308,10 @@ def main(*, script_only=False):
                 rejected=set()
                 if stage=="final_opening_qa" and rows:
                     rejected={rows[0].get("sha256")}
+                elif stage=="full_timeline_qa":
+                    # Map the observed black output interval to only the
+                    # overlapping source clips. Keep the rest of the pool.
+                    rejected=black_interval_clip_hashes(report,str(exc))
                 else:
                     audit=json.loads(target.with_name("final-visual-review.json").read_text())
                     indices={x.get("index") for x in audit.get("shots",[]) if x.get("state")=="rejected"}
