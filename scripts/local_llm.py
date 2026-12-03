@@ -21,6 +21,21 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "qwen35_35b": ("Qwen3.5-35B-A3B-UD-IQ2_XXS",
+        "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/5837636277e91f2c8684016ac8dfd300a6306b9c/Qwen3.5-35B-A3B-UD-IQ2_XXS.gguf",
+        "825747f70172241fc150a61ffcfa4aa201c413651a0998d8ee678c06c899b4bb",11*1024**3),
+    "qwen3_30b_instruct": ("Qwen3-30B-A3B-Instruct-2507-IQ2_M",
+        "https://huggingface.co/bartowski/Qwen_Qwen3-30B-A3B-Instruct-2507-GGUF/resolve/30c7f4d/Qwen_Qwen3-30B-A3B-Instruct-2507-IQ2_M.gguf",
+        "f2dc78edd3ec0171904f1945d8c05a948131b1103172b1710b763db2eb65f52a",10*1024**3),
+    "qwen3_32b": ("Qwen3-32B-IQ2_XS",
+        "https://huggingface.co/bartowski/Qwen_Qwen3-32B-GGUF/resolve/bf5d1ea/Qwen_Qwen3-32B-IQ2_XS.gguf",
+        "1b21985cab8a78875b03f73990f8ccb5ec7a722aa540e133ad9f2186156a8d67",10*1024**3),
+    "qwen36_27b": ("Qwen3.6-27B-IQ2_M",
+        "https://huggingface.co/bartowski/Qwen_Qwen3.6-27B-GGUF/resolve/0e74d08/Qwen_Qwen3.6-27B-IQ2_M.gguf",
+        "df70ee8d55f6fa6e3e12ebbd5752657540d187b507883904a351379b217748ee",11*1024**3),
+    "qwen3_30b": ("Qwen3-30B-A3B-IQ2_M",
+        "https://huggingface.co/bartowski/Qwen_Qwen3-30B-A3B-GGUF/resolve/462403e/Qwen_Qwen3-30B-A3B-IQ2_M.gguf",
+        "e7d57fde076cb1b74d3cc4a73a5e11d87de39ef161cd2a519d68a8cb1f83adfc",10*1024**3),
     "gemma431b": ("Gemma-4-31B-it-IQ2_XXS",
         "https://huggingface.co/bartowski/google_gemma-4-31B-it-GGUF/resolve/619aca7/google_gemma-4-31B-it-IQ2_XXS.gguf",
         "3023b2dc6f8719ada9536c22a5b57408ddb1f18d4377de8efa7997237329ec3f",11*1024**3),
@@ -97,10 +112,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -166,7 +181,7 @@ REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","l
 def model_read_timeout(tier):
     # Slow experimental dense CPU models may require longer for a short scene.
     # An explicit caller deadline always takes precedence.
-    return 600 if tier in ("muse30b","gemma431b") else 360 if tier in ("k2horizon32b","nanbeige43_33b") else 235
+    return 600 if tier in ("muse30b","gemma431b") else 360 if tier in ("k2horizon32b","nanbeige43_33b","qwen3_32b","qwen36_27b") else 235
 
 
 def model_server_args(tier):
@@ -321,7 +336,7 @@ class LocalQwen:
         with self.lock:
             self.start(deadline)
             messages,temperature=prepare_local_request(self.tier,messages,temperature)
-            if self.tier=="quality":
+            if self.tier in ("quality","qwen3_32b","qwen3_30b"):
                 # Qwen3-8B supports the documented soft /no_think switch.
                 # Avoid hidden reasoning consuming the CPU/token budget.
                 for m in reversed(messages):
@@ -336,7 +351,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b","gemma431b"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b","gemma431b","qwen35_35b","qwen3_32b","qwen36_27b","qwen3_30b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             payload.update(model_generation_options(self.tier,max_tokens))
             if self.tier in LANGUAGE_SENSITIVE_TIERS:
