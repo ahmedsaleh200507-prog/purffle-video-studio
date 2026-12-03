@@ -1,0 +1,16 @@
+name: 'Validation - ranked lion context fix'
+run-name: 'Lion Short | actual tokenizer and ranked local inference'
+on:
+  push:
+    branches: ['validation/lion-ranked-context-fix']
+    paths: ['.github/workflows/lion-ranked-context-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lion:
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why do lions roar?'
+      artifact_group: lion-ranked-context
