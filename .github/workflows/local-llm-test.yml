@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        tier: [fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b]
+        tier: [fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b, gemma412b_q5, gptoss20b, gemma426b]
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       PURFFLE_LOCAL_LLM: '1'
@@ -45,11 +45,16 @@ jobs:
           python -m compileall -q scripts
           python -m unittest discover -s tests -p test_local_llm.py
       - uses: actions/cache@v4
+        if: ${{ !contains(fromJSON('["gptoss20b","gemma426b","gemma412b_q5"]'), matrix.tier) }}
         with:
           path: |
             .cache/local-llm/*.gguf
             .cache/local-llm/*.tar.gz
           key: purffle-local-${{ matrix.tier }}-v1-${{ runner.os }}
+      - name: Show available CPU memory and disk
+        run: |
+          free -h
+          df -h .
       - name: Run actual English and German structured inference with no API keys
         run: python scripts/local_llm.py
       - name: Preserve local startup diagnostics
