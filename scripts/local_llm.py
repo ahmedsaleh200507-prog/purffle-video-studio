@@ -21,6 +21,10 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    # Gemma 3 weights are subject to https://ai.google.dev/gemma/terms.
+    "gemma327b": ("Gemma-3-27B-it-IQ3_XXS",
+        "https://huggingface.co/bartowski/google_gemma-3-27b-it-GGUF/resolve/892507b/google_gemma-3-27b-it-IQ3_XXS.gguf",
+        "194f643e0d6acdd471f2a52f3eef2617aa84b39c23b596ac1619f8fa4fc71606",11*1024**3),
     "qwen35_35b": ("Qwen3.5-35B-A3B-UD-IQ2_XXS",
         "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/5837636277e91f2c8684016ac8dfd300a6306b9c/Qwen3.5-35B-A3B-UD-IQ2_XXS.gguf",
         "825747f70172241fc150a61ffcfa4aa201c413651a0998d8ee678c06c899b4bb",11*1024**3),
@@ -112,10 +116,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b","gemma327b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b","gemma327b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -181,7 +185,7 @@ REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","l
 def model_read_timeout(tier):
     # Slow experimental dense CPU models may require longer for a short scene.
     # An explicit caller deadline always takes precedence.
-    return 600 if tier in ("muse30b","gemma431b") else 360 if tier in ("k2horizon32b","nanbeige43_33b","qwen3_32b","qwen36_27b") else 235
+    return 600 if tier in ("muse30b","gemma431b","gemma327b") else 360 if tier in ("k2horizon32b","nanbeige43_33b","qwen3_32b","qwen36_27b") else 235
 
 
 def model_server_args(tier):
