@@ -21,6 +21,9 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "qwen38_27b": ("Qwen3.8-27B-UD-IQ3_XXS",
+        "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/313447f/Qwen3.8-27B-UD-IQ3_XXS.gguf",
+        "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",11*1024**3),
     "gptoss20b": ("GPT-OSS-20B-Q4_K_M",
         "https://huggingface.co/unsloth/gpt-oss-20b-GGUF/resolve/ce6ba61/gpt-oss-20b-Q4_K_M.gguf",
         "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f",11*1024**3),
@@ -51,10 +54,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b") else 4096 if tier=="gemma412b_q5" else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b") else 4096 if tier=="gemma412b_q5" else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -241,7 +244,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             if self.tier in LANGUAGE_SENSITIVE_TIERS:
                 payload["seed"]=42
