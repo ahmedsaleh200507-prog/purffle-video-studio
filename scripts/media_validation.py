@@ -287,7 +287,7 @@ def transient_media_failure(reason):
     text=str(reason).casefold()
     return any(marker in text for marker in ("budget_exhausted","timed out",
         "timeout","unavailable","connectionerror","network","finalist_frame_decode_failed",
-        "portrait_crop_frames_missing"))
+        "portrait_crop_frames_missing","near_duplicate_visual_composition"))
 
 def _run(cmd: list[str], timeout=30, *, raw=False):
     try:

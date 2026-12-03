@@ -180,7 +180,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # A confirmed 5/10 story needs a real editorial rescue even
                     # when the local model wrote it. Preserve its factual proof
                     # until a better draft passes the very same review.
-                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and (severe or (independent_style and not local_used)):
+                    priority_weak=any(quality.get("scores",{}).get(k,10)<9 for k in
+                                      ("hook","curiosity","natural_spoken_language","memorable_payoff"))
+                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and (severe or priority_weak or (independent_style and not local_used)):
                         quality["audience_rescue_attempted"]=True
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
@@ -202,10 +204,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                     revised=draft_writer(studio,topic,settings.language,evidence,
                                         "AUDIENCE RESCUE: Write a fresh, simple spoken story around the central answer, not the paper's technical novelty. "
                                         "Start with a striking everyday contrast, explain ONE idea in words a child understands, end with a satisfying realization. "
-                                        "Remove all irrelevant technical terms. Do not copy the failed draft. Weaknesses: "+", ".join(weak))
+                                        "Remove irrelevant technical terms. The first six to eight words must earn attention. Resolve the exact question; finish with a complete memorable new insight, not a repeated hook or heading. "
+                                        "Do not copy the failed draft. Weaknesses: "+", ".join(weak)+"; editor notes: "+str(quality.get("revision",""))[:500])
                                 else:
                                     revised=revise_scenes(studio.llm,topic,settings.language,evidence,
-                                        (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer.",target_scenes=sorted(target) or None)
+                                        (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer. "
+                                        "Editor notes: "+str(quality.get("revision",""))[:500],target_scenes=sorted(target) or None)
                             validate_unsourced_quantities(revised[0],topic,evidence=evidence)
                             audit_storyboard(topic,revised[0],settings.language,editorial_reviewed_path=True)
                             with model_role("creative_reviewer",exclude=set(polish_role["accepted"]),allow_reuse=True) as polish_editor:

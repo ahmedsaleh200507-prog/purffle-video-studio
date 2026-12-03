@@ -71,7 +71,7 @@ FILMABLE_SUBJECTS = frozenset("""
     train tram bus airplane aircraft helicopter rocket spacecraft ship boat
     bicycle motorcycle car factory robot computer laptop smartphone
     telescope microscope bridge building dam castle pyramid monument
-    mirror bathroom shower
+    mirror bathroom shower soccer football
 """.split()) | ANIMAL_SUBJECTS
 
 
@@ -193,6 +193,10 @@ def subject_terms(topic: str) -> set[str]:
 def polar_bear_topic(topic):
     return bool(re.search(r"\b(?:polar bears?|eisbär(?:en)?|eisbaer(?:en)?)\b",str(topic),re.I))
 
+def soccer_curve_topic(topic):
+    return bool(re.search(r"\b(?:soccer|football|fußball|fussball)\b",str(topic),re.I) and
+                re.search(r"\b(?:curv\w*|bend\w*|swerv\w*|spin\w*|freistoß|kurv\w*|effet)\b",str(topic),re.I))
+
 def related_to_topic(topic, obj, query, existing_subjects=()):
     """The *visible object* must be related, not just a word in the query.
 
@@ -210,6 +214,9 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     wanted = subject_terms(topic)
     object_words = words(obj)
     query_words = words(query)
+    if soccer_curve_topic(topic):
+        return bool({"soccer","football","fußball","fussball"} & object_words and
+                    {"soccer","football","fußball","fussball"} & query_words)
     if polar_bear_topic(topic):
         return {"polar","bear"}<=object_words and {"polar","bear"}<=query_words
     animals=named_animal_terms(topic)
@@ -509,7 +516,11 @@ def deterministic_stock_shots(topic: str):
     t = words(topic)
     from question_grounding import research_family
     family = research_family(topic)
-    if polar_bear_topic(topic):
+    if soccer_curve_topic(topic):
+        choices=[("soccer ball",q) for q in (
+            "soccer free kick","soccer player kicking ball","soccer ball goal shot",
+            "soccer ball close up","soccer training kicking ball","soccer goalkeeper saving shot","soccer ball")]
+    elif polar_bear_topic(topic):
         choices=[("polar bear",q) for q in ("polar bear","polar bear walking","polar bear close up","polar bear swimming")]
     elif family == "autumn_leaf_color":
         choices = [("autumn leaves",q) for q in ("autumn leaves","colorful autumn foliage","red maple leaves","yellow autumn leaves","fall leaves falling","autumn trees orange foliage")]

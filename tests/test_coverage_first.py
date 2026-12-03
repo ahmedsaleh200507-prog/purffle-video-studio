@@ -124,7 +124,7 @@ def test_initial_coverage_recovery_keeps_verified_clips_and_tries_fresh_query(mo
         palette=theme_montage.prepare_theme_pool("Why do horses sleep standing up?",SimpleNamespace(language="en"),None,None,visuals=Visuals(),coverage_first=True,budget_seconds=30)
     assert [item.id for item in palette.items]==["0","1","2"]
     assert sum(palette.capacities)==pytest.approx(16.64)
-    assert queries[:3]==["horse","horse","horse close up"]
+    assert queries[:3]==["horse","horse close up","horse wildlife"]
     assert json.loads((tmp_path/"plan.json").read_text())["initial_coverage_recovery"] is True
 
 

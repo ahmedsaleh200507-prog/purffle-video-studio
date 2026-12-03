@@ -449,3 +449,11 @@ def test_audience_rescue_prioritizes_weakest_viewer_dimension():
     assert severe_style_weakness(base)
     assert not severe_style_weakness(better)
     assert audience_rank(better)>audience_rank(base)
+
+
+def test_audience_structure_catches_heading_final_and_generic_opening():
+    from editorial_quality import audience_structure_feedback
+    issues=audience_structure_feedback(["Dip a peacock feather in water and its shimmer disappears.","Why a feather's color can vanish and reappear just by submersion."])
+    assert "memorable_payoff" in issues
+    assert "hook" in audience_structure_feedback(["Did you know that a ball can curve?","Air pushes the spinning ball sideways."])
+    assert not audience_structure_feedback(["A spinning ball can turn in midair.","The spin pushes the air one way, and the ball curves the other."])

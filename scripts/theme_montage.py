@@ -222,7 +222,7 @@ def extend_verified_take(topic, visuals, item, row, requested):
 
 def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_seconds=520, defer_until_voice=False, coverage_first=False, candidate_plans=(), stop=lambda:False, allow_incomplete=False, stage_cache=None, resume_total=None, measured_target=lambda:None):
     from media_first import _grounded_candidates
-    from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans
+    from topic_footage import deterministic_stock_shots, related_to_topic, fallback_subject_plans,soccer_curve_topic
     from studio_runtime import StrictVisuals, _scene_data
     from hybrid_visual import synthetic_metadata
     from question_grounding import research_family, animal_subjects
@@ -236,7 +236,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     animals = animal_subjects(topic)
     from geography_policy import primary_region
     region=primary_region(topic)
-    if region and not animals:
+    if soccer_curve_topic(topic):
+        common=list(seeds)
+    elif region and not animals:
         # The named place itself is the observable subject. A climate label
         # (desert etc.) must not replace it with an unrelated landform.
         common=[dict(object=region,visual_search_query=q,action="ambient")

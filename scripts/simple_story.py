@@ -44,11 +44,15 @@ COMPACT_SCHEMA={"type":"object","properties":{
     "required":["title","narration"],"additionalProperties":False}
 COMPACT_SYSTEM=(
     "Write one compelling spoken discovery in the requested language, using only the supplied reference text. "
-    "Start with a specific surprising observation, contrast or question that the evidence answers, not a greeting or definition. "
+    "Your four top priorities are the first three seconds, curiosity, natural storytelling and a memorable final reveal. "
+    "Privately compare three distinct truthful hooks and choose the strongest. The first six to eight spoken words must already create a specific reason to keep listening. "
+    "Choose a concrete observation, contradiction or mystery that the EXACT answer resolves. Do not use a more sensational side fact as a substitute for the requested answer. "
+    "Build each sentence toward that reveal; the final spoken sentence must complete the thought with a fresh implication, never a title, question fragment, repeat of the opening, or summary label. "
     "Choose ONE central surprising idea that answers the question. Imagine explaining it to a curious twelve-year-old who knows nothing about the subject. "
     "Show the surprising contrast first, then explain it using short everyday words, then end with a vivid supported realization. "
     "Never recite a research abstract. Omit gene symbols, chemical names, laboratory methods, scientific classifications and technical names unless they ARE the question. "
     "Do not introduce a technical term when a plain-language description communicates the same fact. Scientific precision in terminology is secondary to an accurate, memorable explanation. "
+    "Write only what a narrator would actually say aloud; no scene labels, headline fragments or meta-commentary. Read the opening and final sentence together: the ending must resolve the opening and reward the viewer, not simply repeat it. "
     "Do not confuse a recent narrow research finding with the main reason the viewer asked about. No need to cover every source or every detail. "
     "Usually 35–55 total words; use 2–4 connected, complete spoken blocks, each ending at a natural sentence boundary. "
     "Keep the whole story consistent. No unsupported cause, invented number, sweeping claim, empty block, generic praise or repeated ending. "

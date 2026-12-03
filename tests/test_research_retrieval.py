@@ -283,3 +283,14 @@ def test_audience_source_priority_removes_unasked_technology_papers():
     imitation={"title":"Peacock-inspired materials for encryption","excerpt":"Peacock feathers inspired materials."}
     assert audience_reference_priority("Why do peacock feathers shimmer?",[imitation,direct])==[direct]
     assert audience_reference_priority("How do peacock-inspired materials work?",[imitation,direct])==[imitation,direct]
+
+
+def test_soccer_curve_research_and_visual_queries_are_grounded():
+    from science_sources import _official_kind,_OFFICIAL
+    from topic_footage import deterministic_stock_shots,related_to_topic
+    topic="Why does a soccer ball curve in midair?"
+    assert _official_kind(topic)=="soccer_ball_curve"
+    assert len(_OFFICIAL["soccer_ball_curve"])>=2
+    shots=deterministic_stock_shots(topic)
+    assert len(shots)>=4 and all(related_to_topic(topic,p["object"],p["visual_search_query"]) for p in shots)
+    assert not related_to_topic(topic,"stadium","stadium aerial")

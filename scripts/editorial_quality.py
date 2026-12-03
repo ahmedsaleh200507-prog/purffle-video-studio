@@ -66,11 +66,35 @@ def validate_claim_anchors(anchors,texts,sources,*,topic=""):
     return valid if any(row["role"]=="mechanism" for row in valid) else []
 
 
+PRIORITY_DIMENSIONS=("hook","curiosity","natural_spoken_language","memorable_payoff")
+
+def audience_structure_feedback(texts):
+    """Conservative, observable defects independent of a model's style score."""
+    if not texts:
+        return {}
+    first=str(texts[0]).strip()
+    last=str(texts[-1]).strip()
+    issues={}
+    if re.match(r"^(?:did you know(?: that)?|have you ever wondered|wusstest du|hast du dich jemals gefragt)\b",first,re.I):
+        issues["hook"]="Generic preamble consumes the first three seconds."
+        issues["curiosity"]="Open directly on the specific surprising observation."
+    # A standalone subordinate question heading is not a spoken payoff.
+    # Do not reject short intentional fragments or genuine spoken questions.
+    if len(texts)>1 and re.match(r"^(?:why|how|warum|wie)\b",last,re.I) and not last.endswith("?") and len(last.split())<=18 and not re.search(r"\b(?:is that|was that|depends on|lies in|ist,? dass|liegt daran)\b",last,re.I):
+        issues["memorable_payoff"]="Final block reads like a question heading rather than a completed reveal."
+    from difflib import SequenceMatcher
+    clean=lambda x:re.findall(r"[\w'-]+",x.casefold())
+    opening=re.split(r"(?<=[.!?])\s+",first,maxsplit=1)[0]
+    ending=re.split(r"(?<=[.!?])\s+",last)[-1]
+    if len(clean(opening))>=5 and SequenceMatcher(None,clean(opening),clean(ending)).ratio()>=.72:
+        issues["memorable_payoff"]="Final sentence repeats the opening instead of revealing a new implication."
+    return issues
+
 def audience_rank(quality):
     scores=quality.get("scores",{})
-    audience=[scores.get(k,0) for k in ("hook","curiosity","natural_spoken_language","coherent_story","memorable_payoff")]
+    audience=[scores.get(k,0) for k in PRIORITY_DIMENSIONS]
     return (min(audience),sum(audience),scores.get("complete_exact_answer",0),
-            bool(quality.get("has_concrete_supported_surprise")))
+            scores.get("coherent_story",0),bool(quality.get("has_concrete_supported_surprise")))
 
 def severe_style_weakness(quality):
     scores=quality.get("scores",{})
@@ -120,7 +144,9 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         system = (
             "Edit this spoken science short, not its title. Would an ordinary listener stop scrolling at the opening, before any scientific explanation? "
             "Score each dimension independently: 8 strong, 9 excellent, 10 outstanding. A technical or encyclopedia-like opening, a generic Did you know, or a repeated title is ordinary (hook and curiosity at most 6), even when the subsequent explanation is accurate. "
-            "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The ending should deliver a new supported insight worth retelling, not repeat the opening or merely praise the phenomenon. "
+            "Give the four priority dimensions independent scrutiny: first THREE seconds (roughly first six to eight spoken words), curiosity about the exact question, natural spoken storytelling, and a final line worth retelling. "
+            "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The final line must resolve the opening with an actual supported insight, not a repeated observation, headline fragment, unanswered question or generic praise. "
+            "A peripheral surprise cannot substitute for answering the exact question. If the hook promises one answer but the explanation focuses on a different phenomenon, both hook and payoff are at most 6. "
             "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. Penalize lists of specialized terms, gene symbols, chemical names and abstract research jargon unrelated to the question; natural_spoken_language and curiosity must be at most 5 if a lay viewer cannot understand the answer on first hearing. A novel finding is not automatically an interesting hook. Judge the final sentence as a memorable takeaway, not an academic conclusion.  This is entertainment grounded in real facts, not an academic lecture. Judge pacing across the entire answer: a simple mechanism padded to nearly a minute with repeated images, unnecessary lists or praise does not have excellent rhythm or payoff. A shorter complete answer is better than an inflated one. "
             "The story must answer the question honestly; a relevant observed pattern plus a plainly stated limit is enough when the exact cause is not established. "
             "Check every block, including the final summary, against the actual source: keep causal relationships distinct, never merge different mechanisms, generalize a single example or turn a measurement into an unsupported ability. Reject invented facts and misleading certainty. "
@@ -186,6 +212,12 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
                 or any(type(result[k]) is not bool for k in flags)
                 or not isinstance(result["revision"],str)):
             raise ValueError("invalid editorial result")
+        structure=audience_structure_feedback(texts) if audience_first else {}
+        if structure:
+            # Observable narration defects may lower, never raise, a model rating.
+            for dimension,reason in structure.items():
+                scores[dimension]=min(scores[dimension],5)
+            result["revision"]=(result["revision"]+" "+" ".join(structure.values())).strip()
         raw_anchors=result.get("anchors")
         if passages and isinstance(raw_anchors,list):
             mapped=[]
@@ -244,6 +276,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
         passed=bool(combined and claim_review) or (
             all(result[k] for k in flags) and min(scores.values())>=minimum)
         return {"state":"passed" if passed else "revision_required","scores":scores,
+                **({"audience_structure_issues":structure} if structure else {}),
                 **({"style_advisory":advisory,"editorial_target_met":False} if advisory else
                    {"editorial_target_met":all(v>=9 for v in scores.values()) and result["has_concrete_supported_surprise"]}),
                 **({"combined_claim_review":claim_review} if claim_review else {}),

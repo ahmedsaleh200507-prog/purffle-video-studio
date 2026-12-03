@@ -33,6 +33,11 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "soccer_ball_curve": (
+        "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/bending-a-soccer-ball/",
+        "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/forces-on-a-soccer-ball/",
+        "https://news.mit.edu/2014/explained-how-does-soccer-ball-swerve-0617",
+    ),
     "immortal_jellyfish": (
         "https://www.nhm.ac.uk/discover/immortal-jellyfish-secret-to-cheating-death.html",
         "https://pmc.ncbi.nlm.nih.gov/articles/PMC6893190/",
@@ -334,6 +339,9 @@ def _fallback_search_queries(topic: str, language: str) -> tuple[str, ...]:
 
 
 def _official_kind(topic):
+    from topic_footage import soccer_curve_topic
+    if soccer_curve_topic(topic):
+        return "soccer_ball_curve"
     from fact_checked_topics import _lightning_repeated_topic, verified_documentary_kind
     if _lightning_repeated_topic(topic):
         return "lightning_repeated"
