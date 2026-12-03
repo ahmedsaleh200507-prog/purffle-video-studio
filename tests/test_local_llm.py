@@ -102,6 +102,19 @@ class LocalLLMTests(unittest.TestCase):
                          ["fast","quality","granite"])
         self.assertEqual(efficient_order("quality",1200,warm="qwen35"),["qwen35","quality","fast"])
 
+    def test_quota_free_profile_excludes_failed_and_unverified(self):
+        from local_llm import quota_free_order,MODELS
+        for tier in ("nanbeige3b","k2mova36b","gemma327b","glm47flash","muse30b"):
+            self.assertNotIn(tier,quota_free_order([],300,role="writer",warm=tier,cached=MODELS,primary=tier))
+        self.assertEqual(quota_free_order([],300,role="writer")[:2],["quality","gemma4e4b"])
+        self.assertEqual(quota_free_order([],300,role="fact_reviewer",warm="quality",excluded={"local:quality"})[0],"gemma4e4b")
+        self.assertEqual(quota_free_order([],300,warm="fast")[0],"fast")
+        self.assertEqual(quota_free_order([],300,role="writer",cached={"qwen35_35b"})[0],"qwen35_35b")
+        self.assertNotIn("qwen35_35b",quota_free_order([{"content":"x"*4000}],300,role="writer",cached={"qwen35_35b"}))
+        self.assertNotIn("gemma412b_q5",quota_free_order([],300,role="fact_reviewer",cached={"gemma412b_q5"},excluded={"local:gemma412b"}))
+        self.assertEqual(quota_free_order([],300,role="fact_reviewer",excluded={"local-qwen"}),[])
+        self.assertTrue(quota_free_order([],300,role="fact_reviewer",excluded={"local-qwen"},allow_reuse=True))
+
     def test_efficient_profile_is_opt_in(self):
         from local_llm import complete_adaptive
         with patch.dict("os.environ",{"PURFFLE_LOCAL_PROFILE":"efficient"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:

@@ -161,6 +161,27 @@ class RouterTests(unittest.TestCase):
             with self.assertRaises(ModelError):
                 bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
 
+    def test_local_only_blocks_all_external_inference_even_with_keys(self):
+        from cloud_model_router import enabled,model_role
+        env={"PURFFLE_LOCAL_ONLY":"1","GROQ_API_KEY":"test","GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test"}
+        self.assertTrue(enabled(env))
+        r=Router(env,lambda *a,**k:self.fail("external request"))
+        self.assertFalse(any(r.keys.values()))
+        for provider in ("groq","gemini","nvidia"):
+            with self.assertRaises(ModelError) as err:
+                r.request(provider,"anything",messages=MESSAGES)
+            self.assertEqual(err.exception.status_code,403)
+        with patch("local_llm.complete_adaptive",side_effect=[('{"answer":"ok"}',"local:quality"),('{"answer":"ok"}',"local:gemma4e4b")]) as local:
+            with model_role("writer") as writer:
+                r.complete(MESSAGES,schema=SCHEMA)
+            with model_role("fact_reviewer",exclude=writer["accepted"]) as reviewer:
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertEqual(writer["accepted"],["local:quality"])
+            self.assertEqual(reviewer["accepted"],["local:gemma4e4b"])
+            self.assertEqual(local.call_args.kwargs["excluded"],{"local:quality"})
+            self.assertEqual(local.call_args.kwargs["max_tiers"],2)
+            self.assertEqual(local.call_args.kwargs["routing_profile"],"quota_free")
+
     def test_candidate_audit_retries_only_temporary_errors(self):
         from cloud_candidate_audit import request_candidate
         for status in (503,410,429,422):

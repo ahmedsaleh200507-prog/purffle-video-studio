@@ -67,6 +67,8 @@ RETIRED_CLOUD_CANDIDATES={("nvidia","z-ai/glm-5.3")}
 
 
 def model_order(env):
+    if env.get("PURFFLE_LOCAL_ONLY")=="1":
+        return (("local","local-qwen"),)
     # Candidate profile is explicitly opt-in until live schema and editorial
     # tests pass. Do not remove baseline models based on one bad draft.
     if env.get("PURFFLE_RELIABLE_MODEL_PROFILE")!="1":
@@ -95,7 +97,8 @@ class ModelError(RuntimeError):
         super().__init__(f"model response unavailable ({status})")
 
 def enabled(env=None):
-    return (os.environ if env is None else env).get("PURFFLE_CLOUD_MODEL_ROUTER","0")=="1"
+    env=os.environ if env is None else env
+    return env.get("PURFFLE_LOCAL_ONLY")=="1" or env.get("PURFFLE_CLOUD_MODEL_ROUTER","0")=="1"
 
 def validate_json(content,schema=None):
     if not isinstance(content,str):
@@ -131,10 +134,11 @@ def validate_json(content,schema=None):
 class Router:
     def __init__(self,env=None,post=None,clock=None):
         env=os.environ if env is None else env
-        self.keys={provider:env.get(name,"").strip() for provider,name in KEYS.items()}
+        self.local_only=env.get("PURFFLE_LOCAL_ONLY")=="1"
+        self.keys={provider:("" if self.local_only else env.get(name,"").strip()) for provider,name in KEYS.items()}
         self.models=model_order(env)
         self.allowed_experimental={pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair)}
-        self.local=env.get("PURFFLE_LOCAL_LLM","0")=="1"
+        self.local=self.local_only or env.get("PURFFLE_LOCAL_LLM","0")=="1"
         self.reliable=env.get("PURFFLE_RELIABLE_MODEL_PROFILE")=="1"
         if not nvidia_allowed(env) or not self.reliable:
             self.keys["nvidia"]=""
@@ -156,6 +160,8 @@ class Router:
 
     def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2,remaining=None):
         import requests
+        if self.local_only:
+            raise ModelError(403,"local_only_no_external_inference")
         if (provider,model) in EXPERIMENTAL_CLOUD_MODELS and (provider,model) not in self.allowed_experimental:
             raise ModelError(403,"experimental_access_not_confirmed")
         if not self.keys[provider]:
@@ -250,6 +256,20 @@ class Router:
     def complete(self,messages,*,schema=None,max_tokens=4000,temperature=.2):
         role=_ROLE.get()
         excluded=role["exclude"] if role else set()
+        if self.local_only:
+            from local_llm import complete_adaptive
+            # A bounded stage with at most two models. Never switch on a
+            # valid negative review, or send a request to an external API.
+            budget=600 if max_tokens>1600 else 360
+            text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
+                temperature=temperature,prefer="quality",budget_seconds=budget,max_tiers=2,
+                routing_profile="quota_free",role=role["role"] if role else "",excluded=excluded,
+                allow_reuse=bool(role and role["allow_reuse"]),return_model=True)
+            validate_json(text,schema)
+            if role and (model in excluded or "local-qwen" in excluded):
+                role["reused"].append(model)
+            self._event(model,"accepted_json")
+            return text
         ordered=sorted(self.models,key=lambda pair:role["prefer"] not in pair) if role and role["prefer"] else self.models
         # When an experimental role prefers an unavailable endpoint family,
         # preserve the same model exclusions. Never override independence.

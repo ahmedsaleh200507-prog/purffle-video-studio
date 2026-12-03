@@ -130,7 +130,8 @@ def check_heavy_disk(root,model_path,max_bytes):
         raise RuntimeError("Insufficient free disk for optional large local model")
 
 def enabled(env=None):
-    return (os.environ if env is None else env).get("PURFFLE_LOCAL_LLM","0")=="1"
+    env=os.environ if env is None else env
+    return env.get("PURFFLE_LOCAL_ONLY")=="1" or env.get("PURFFLE_LOCAL_LLM","0")=="1"
 
 def _remaining(deadline):
     if deadline is None:
@@ -434,8 +435,56 @@ def efficient_order(prefer, max_tokens, *, warm=None, cached=()):
         order=["quality","fast"] if quality_task else ["fast","quality"]
     return list(dict.fromkeys(order+[t for t in ("granite","smollm","qwen35") if t in cached]))
 
+# Admission requires at least one real bilingual CPU smoke pass. This is
+# not a production quality benchmark; editorial/source gates remain mandatory.
+VERIFIED_LOCAL_TIERS=frozenset(MODELS)-{"nanbeige3b","k2mova36b","gemma327b"}
+# GLM had intermittent startup failures; Muse is too slow for routine use.
+ROUTINE_EXCLUDED={"glm47flash","muse30b"}
+QUALITY_CACHED=("qwen35_35b","qwen3_30b_instruct","qwen38_27b","qwen36_27b",
+                "gemma426b","nanbeige43_33b","k2horizon32b","inkling2mini",
+                "qwen35","qwen3_32b","qwen3_30b","gemma431b","ornith9b",
+                "gemma412b","gemma412b_q5","gptoss20b","lfm25_24b",
+                "bonsai25_27b","bonsai27b","k2horizon7b")
+COMPACT_TIERS=("fast","gemma4e4b","spark26_4b","granite","smollm")
+def local_model_id(tier):
+    # Quantizations of the same model cannot count as independent reviewers.
+    return "local:"+("gemma412b" if tier=="gemma412b_q5" else tier)
+
+def quota_free_order(messages, max_tokens, *, role="", warm=None, cached=(),
+                     excluded=(), allow_reuse=False, primary=""):
+    cached=set(cached)
+    excluded=set(excluded)
+    critical=(role in ("writer","research_planner","editor") or "review" in role)
+    compact=not critical and int(max_tokens)<=512
+    # Conservative admission for small-context heavy weights. The runtime
+    # still enforces the real tokenizer/context limit.
+    input_estimate=sum(len(str(m.get("content","")).encode("utf-8")) for m in messages)//2+256
+    def eligible(tier):
+        if tier not in VERIFIED_LOCAL_TIERS or tier in ROUTINE_EXCLUDED:
+            return False
+        if tier in HEAVY_TIERS:
+            return (tier in cached or tier==warm) and input_estimate+int(max_tokens)<=context_size(tier)
+        return True
+    if compact:
+        order=([warm] if warm and eligible(warm) and warm not in HEAVY_TIERS else [])
+        order+=["fast"]+[t for t in COMPACT_TIERS if t in cached]+["quality"]
+    else:
+        # Keep a suitable warm author/editor, then reuse downloaded stronger
+        # weights. On a clean runner use the proven 8B baseline, and a
+        # different compact Gemma reviewer when the writer is excluded.
+        quality_set=set(QUALITY_CACHED)|{"quality","gemma4e4b"}
+        order=([warm] if warm in quality_set and eligible(warm) else [])
+        order+=[t for t in QUALITY_CACHED if t in cached]+["quality","gemma4e4b","qwen35"]
+    if primary and eligible(primary) and (compact or primary not in COMPACT_TIERS or primary=="gemma4e4b"):
+        order=[primary]+order
+    order=list(dict.fromkeys(t for t in order if eligible(t)))
+    independent=[t for t in order if local_model_id(t) not in excluded and "local-qwen" not in excluded]
+    reused=[t for t in order if t not in independent]
+    return independent+(reused if allow_reuse else [])
+
 def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality",
-                      budget_seconds=None,max_tiers=None):
+                      budget_seconds=None,max_tiers=None,routing_profile="",role="",
+                      excluded=(),allow_reuse=False,return_model=False):
     """One loaded model at a time. Switch only for infrastructure or invalid JSON.
     Substantive negative scientific reviews are returned as-is, never voted away.
     """
@@ -458,7 +507,15 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                   and _INSTANCE.process.poll() is None else None)
             order=efficient_order(prefer,max_tokens,warm=warm,cached=cached)
         primary=os.getenv("PURFFLE_LOCAL_PRIMARY","")
-        if primary in MODELS and primary not in ("fast","quality"):
+        quota_free=routing_profile=="quota_free" or os.getenv("PURFFLE_LOCAL_ONLY")=="1"
+        if quota_free:
+            root=Path(os.getenv("PURFFLE_LOCAL_LLM_CACHE",".cache/local-llm")).resolve()
+            cached={tier for tier in VERIFIED_LOCAL_TIERS if (root/(MODELS[tier][0]+".gguf")).is_file()}
+            warm=(_INSTANCE.tier if _INSTANCE is not None and _INSTANCE.process
+                  and _INSTANCE.process.poll() is None else None)
+            order=quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
+                                   excluded=excluded,allow_reuse=allow_reuse,primary=primary)
+        elif primary in MODELS and primary not in ("fast","quality"):
             order=[primary]+[tier for tier in order if tier!=primary]
         order=[tier for tier in order if tier not in _FAILED]
         if max_tiers is not None:
@@ -469,7 +526,10 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             _GENERATING.set()
             try:
                 worker=instance(tier)
-                if (deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
+                if quota_free:
+                    worker.root.mkdir(parents=True,exist_ok=True)
+                    check_heavy_disk(worker.root,worker.root/(worker.model+".gguf"),worker.max_bytes)
+                if (not quota_free and deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
                         and not worker.process
                         and not all((worker.root/name).is_file() for name in
                                     (worker.model+".gguf","llama-b12644.tar.gz"))):
@@ -485,7 +545,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     from jsonschema import Draft202012Validator
                     if not Draft202012Validator(schema).is_valid(json.loads(answer)):
                         raise ValueError("Local response failed requested schema")
-                return answer
+                return (answer,local_model_id(tier)) if return_model else answer
             except Exception as exc:
                 detail=str(exc)
                 category=(detail if detail in {"Local model stage budget exhausted","Local Qwen startup timeout","Local response failed requested schema"}
