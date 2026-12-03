@@ -50,7 +50,7 @@ class LocalLLMTests(unittest.TestCase):
 
     def test_keyless_candidates_opt_in(self):
         from local_llm import complete_adaptive, MODELS
-        for tier in ("smollm", "granite"):
+        for tier in ("smollm", "granite", "qwen35", "gemma4e4b", "gemma412b"):
             with self.subTest(tier=tier), patch.dict("os.environ",{"PURFFLE_LOCAL_PRIMARY":tier,"PURFFLE_LOCAL_QUALITY":"0"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:
                 q.return_value.complete.return_value='{"ok":true}'
                 self.assertEqual(complete_adaptive([],prefer="fast",max_tiers=1),'{"ok":true}')
