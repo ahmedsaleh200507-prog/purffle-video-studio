@@ -1,0 +1,67 @@
+name: 'Validation - blind bilingual writer comparison'
+run-name: '31 local model writers | same four evidence-based scripts'
+on:
+  push:
+    branches: ['validation/bilingual-writer-comparison']
+    paths: ['.github/workflows/writer-comparison.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  writers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        tier: [qwen35_35b, qwen3_30b_instruct, gemma426b, qwen38_27b, qwen36_27b, qwen3_32b, qwen3_30b, gptoss20b, inkling2mini, gemma327b, glm47flash, fast, quality, gemma4e4b, qwen35, smollm, granite, gemma412b, gemma412b_q5, ornith9b, spark26_4b, k2horizon7b, k2horizon32b, nanbeige43_33b, gemma431b, lfm25_24b, bonsai27b, bonsai25_27b, muse30b, nanbeige3b, k2mova36b]
+    env:
+      PYTHONPATH: ${{ github.workspace }}/scripts
+      PURFFLE_LOCAL_ONLY: '1'
+      GROQ_API_KEY: ''
+      GEMINI_API_KEY: ''
+      NVIDIA_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'requests>=2.31,<3' 'jsonschema>=4.20,<5'
+      - name: Verify fixed comparison
+        run: |
+          python -m py_compile scripts/writer_comparison.py
+          python -c "from writer_comparison import CASES,MODELS,RUBRIC; assert len(CASES)==4 and len(MODELS)==31 and sum(RUBRIC.values())==100"
+      - name: Generate the same four scripts with the selected model
+        run: python scripts/writer_comparison.py --tier "${{ matrix.tier }}" --out writer-result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: writer-${{ matrix.tier }}
+          path: writer-result/
+          if-no-files-found: warn
+          retention-days: 7
+  collect:
+    needs: writers
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'jsonschema>=4.20,<5'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: writer-*
+          path: writer-results
+      - run: python scripts/writer_comparison.py --aggregate writer-results --out comparison
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blind-writer-comparison
+          path: comparison/
+          retention-days: 14
