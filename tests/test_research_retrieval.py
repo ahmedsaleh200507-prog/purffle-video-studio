@@ -275,3 +275,11 @@ def test_general_question_avoids_unasked_application_when_direct_article_exists(
     assert scope_general_references("How do solar panels generate electricity?",[tangent])==[tangent]
     assert not reference_relevant("How do landslides happen?","Landslide (disambiguation)","Landslide may refer to a geological process.")
     assert not reference_relevant("How do landslides happen?","Landslide","Landslide may also refer to: music and films.")
+
+
+def test_audience_source_priority_removes_unasked_technology_papers():
+    from science_sources import audience_reference_priority
+    direct={"title":"Peafowl feather coloration","excerpt":"Peacock feathers show structural color."}
+    imitation={"title":"Peacock-inspired materials for encryption","excerpt":"Peacock feathers inspired materials."}
+    assert audience_reference_priority("Why do peacock feathers shimmer?",[imitation,direct])==[direct]
+    assert audience_reference_priority("How do peacock-inspired materials work?",[imitation,direct])==[imitation,direct]

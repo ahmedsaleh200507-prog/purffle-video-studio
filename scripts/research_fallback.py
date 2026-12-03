@@ -11,7 +11,7 @@ def mechanism_queries(topic):
         (r"\b(?:beavers?|biber)\b.*\b(?:dams?|dämme|damm)\b",
          ("beaver dam building","beaver dam protection predators","beaver pond shelter behavior")),
         (r"\b(?:peacocks?|peafowl|pfau\w*)\b.*\b(?:feather\w*|feder\w*|colou?r\w*|farbe\w*)\b",
-         ("peacock feather structural color","peacock feather iridescence","peafowl photonic structure")),
+         ("peacock feather iridescence viewing angle","peafowl feather structural coloration","peacock feather color light reflection")),
         (r"\b(?:hedgehogs?|igel)\b.*\b(?:curl\w*|roll\w*|ball|kugel)\b",
          ("hedgehog defensive curling","hedgehog spines predators","hedgehog defense ball")),
         (r"\b(?:waterfalls?|wasserf\w*)\b.*\b(?:rainbows?|regenbogen)\b",

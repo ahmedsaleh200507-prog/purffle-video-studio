@@ -329,3 +329,14 @@ def test_source_black_interval_rejected_before_render(monkeypatch):
         output_qa.validate_source_black_interval("real-source.mp4",8.5,.5)
     monkeypatch.setattr(output_qa.subprocess,"run",Mock(return_value=SimpleNamespace(stderr="")))
     assert output_qa.validate_source_black_interval("real-source.mp4",8.5,.5)["state"]=="passed"
+
+
+def test_perceptual_comparison_detects_reencoded_composition_not_just_file_hash():
+    from PIL import Image
+    from visual_diversity import visual_signature,compare_signatures
+    one=Image.new("RGB",(120,200),(30,70,100))
+    similar=Image.new("RGB",(240,400),(33,73,104))
+    different=Image.new("RGB",(120,200),(180,140,20))
+    signature=visual_signature([one,one,one])
+    assert compare_signatures(visual_signature([similar,similar]),[signature])["state"]=="similar"
+    assert compare_signatures(visual_signature([different,different]),[signature])["state"]=="distinct"

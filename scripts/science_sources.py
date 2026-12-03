@@ -1491,6 +1491,27 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
     return sources
 
 
+def audience_reference_priority(topic,sources):
+    """Favor explanations of the actual subject over papers about imitations.
+    Retain real excerpts; never generate scientific facts or discard all sources."""
+    import re
+    from question_grounding import animal_subjects
+    from topic_footage import words,STOP
+    wanted=words(topic)-STOP
+    animals=animal_subjects(topic)
+    if not animals or re.search(r"\b(?:inspir\w*|mimic\w*|material\w*|robot\w*|technolog\w*|display\w*|technik)\b",topic,re.I):
+        return list(sources)
+    application=re.compile(r"\b(?:bio.?inspir\w*|inspired|mimic\w*|anti.counterfeit\w*|encryption|electrophoretic|colloidal|display[s]?|robot\w*|synthetic material\w*)\b",re.I)
+    direct=[s for s in sources if not application.search(str(s.get("title",""))) and
+            animals & animal_subjects(str(s.get("title",""))+" "+str(s.get("excerpt","")))]
+    if not direct:
+        return list(sources)
+    retained=[s for s in sources if not application.search(str(s.get("title","")))]
+    return sorted(retained,key=lambda s:(
+        bool(animals & animal_subjects(str(s.get("title","")))),
+        len(wanted & words(str(s.get("title","")))),
+        len(wanted & words(str(s.get("excerpt",""))))),reverse=True)
+
 def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None,screen=True):
     plan=search_plan
     if plan is None:
@@ -1520,6 +1541,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if kind in {"northern_lights_glow","northern_lights_dance"}:
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
+        sources=audience_reference_priority(target,sources)
         if len(sources)>4:
             terms=words(target)-STOP
             subjects=animal_subjects(target)

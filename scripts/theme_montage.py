@@ -253,6 +253,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         common = [dict(object=animal, visual_search_query=q, action="ambient")
                   for q in (animal, animal+" close up", animal+" wildlife", animal+" moving")]
         seeds = [row for row in seeds if row.get("object") == animal]
+        if animal=="peacock" and re.search(r"feather|shimmer|colou?r|feder|farbe",topic,re.I):
+            common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
+                "peacock displaying feathers","peacock feathers close up","peacock spreading tail",
+                "peacock iridescent plumage","peacock walking")]+common
         if animal=="firefly":
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
                 "firefly","firefly at night","lightning bug","lampyridae","firefly macro","fireflies glowing","glowworm")]+common[1:]
@@ -419,6 +423,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 # subsequent asset. Short real footage adds useful coverage.
                 need = min(7.,max(need,target-sum(capacities)+.25))
             idx = len(items)
+            # First give different compositions a fair chance; when even
+            # verified duration is missing, permit similar genuine shots as
+            # an explicitly recorded quality shortfall, never false variety.
+            visuals._prefer_visual_diversity=bool(coverage_first and idx>0 and
+                (not measured or usable_picture_pool(capacities,target)))
             visuals._shot_deadline = min(deadline, time.monotonic() + (COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45),
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
                                          variety_until if variety_until is not None else float("inf"))
@@ -457,6 +466,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             rows.append(row)
             attempts.append({"query":query,"status":"selected","requested_seconds":need,
                              "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
+            if coverage_first:
+                pending=rotate_failed_query(pending,query)
             if stage_cache is not None:
                 from production_checkpoint import save_clip
                 save_clip(stage_cache,topic,item,plans[-1],row,cap,visuals.report.get("opening_review",{}))
@@ -597,6 +608,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # The estimate is not the final cut. Discard low-ranked surplus shots
         # only when the exact measured voice still has enough verified seconds.
         scores = [float(row.get("match",{}).get("editorial_rank",{}).get("score",0))
+                  - (25 if row.get("match",{}).get("visual_diversity",{}).get("state")=="similar" else 0)
                   for row in rows]
         keep = choose_montage_indices(total, capacities, scores)
         for group in (items,plans,capacities,rows):

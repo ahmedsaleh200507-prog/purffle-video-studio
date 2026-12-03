@@ -440,3 +440,12 @@ def test_weak_style_with_missing_anchor_needs_same_draft_fact_review(monkeypatch
         result["scene_checks"][0]["material_claims_supported"]=False
         review=assess(llm,evidence.topic,"en",story("A ship floats by displacing water."),evidence,audience_first=True)
         assert review["state"]=="revision_required" and not review.get("fact_review_pending")
+
+
+def test_audience_rescue_prioritizes_weakest_viewer_dimension():
+    from editorial_quality import audience_rank,severe_style_weakness
+    base={"scores":dict(hook=5,curiosity=5,natural_spoken_language=7,coherent_story=5,memorable_payoff=5,complete_exact_answer=7)}
+    better={"scores":dict(hook=8,curiosity=8,natural_spoken_language=9,coherent_story=8,memorable_payoff=8,complete_exact_answer=7)}
+    assert severe_style_weakness(base)
+    assert not severe_style_weakness(better)
+    assert audience_rank(better)>audience_rank(base)

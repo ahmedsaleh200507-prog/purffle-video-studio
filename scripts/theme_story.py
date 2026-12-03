@@ -175,7 +175,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # factual verification first and report the unmet target.
                     independent_style=not (set(writer_role["accepted"]) & set(editor_role["accepted"]))
                     local_used="local-qwen" in writer_role["accepted"]+editor_role["accepted"]
-                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and independent_style and not local_used:
+                    from editorial_quality import severe_style_weakness,audience_rank
+                    severe=severe_style_weakness(quality)
+                    # A confirmed 5/10 story needs a real editorial rescue even
+                    # when the local model wrote it. Preserve its factual proof
+                    # until a better draft passes the very same review.
+                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and (severe or (independent_style and not local_used)):
+                        quality["audience_rescue_attempted"]=True
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
                         # the revision is independently supported and ranks higher.
@@ -189,24 +195,30 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         if set(weak)&{"natural_spoken_language","coherent_story","complete_exact_answer"}:
                             target.update(range(1,len(screenplay.scenes)+1))
                         try:
-                            with model_role("writer",prefer="gemini-3.1-flash-lite") as polish_role:
-                                revised=revise_scenes(studio.llm,topic,settings.language,evidence,
-                                    (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer.",target_scenes=sorted(target) or None)
+                            with model_role("writer",prefer="gemini-3.1-flash-lite",exclude=set(writer_role["accepted"]),allow_reuse=True) as polish_role:
+                                if severe and draft_writer is not None:
+                                    # Do not keep the academic story's premise,
+                                    # vocabulary or sentence structure as a constraint.
+                                    revised=draft_writer(studio,topic,settings.language,evidence,
+                                        "AUDIENCE RESCUE: Write a fresh, simple spoken story around the central answer, not the paper's technical novelty. "
+                                        "Start with a striking everyday contrast, explain ONE idea in words a child understands, end with a satisfying realization. "
+                                        "Remove all irrelevant technical terms. Do not copy the failed draft. Weaknesses: "+", ".join(weak))
+                                else:
+                                    revised=revise_scenes(studio.llm,topic,settings.language,evidence,
+                                        (screenplay,pick,writer),"Improve only "+", ".join(weak)+"; preserve the supported exact answer.",target_scenes=sorted(target) or None)
                             validate_unsourced_quantities(revised[0],topic,evidence=evidence)
                             audit_storyboard(topic,revised[0],settings.language,editorial_reviewed_path=True)
                             with model_role("creative_reviewer",exclude=set(polish_role["accepted"]),allow_reuse=True) as polish_editor:
                                 polished=assess(studio.llm,topic,settings.language,revised[0],evidence,audience_first=True)
-                            def rank(q):
-                                scores=q["scores"]
-                                return (q.get("has_concrete_supported_surprise") is True,
-                                        scores["hook"]+scores["curiosity"],sum(scores.values()))
-                            if polished["state"]=="passed" and polished.get("combined_claim_review") and rank(polished)>rank(quality):
+                            if polished["state"]=="passed" and polished.get("combined_claim_review") and audience_rank(polished)>audience_rank(quality):
                                 screenplay,pick,writer=revised
                                 quality=polished
+                                quality["audience_rescue_attempted"]=True
+                                quality["audience_rescue_improved"]=True
                                 writer_role["accepted"]=polish_role["accepted"]
                                 editor_role["accepted"]=polish_editor["accepted"]
-                        except (RuntimeError,ValueError,TypeError,KeyError,AttributeError):
-                            pass
+                        except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
+                            quality["audience_rescue_error"]=type(exc).__name__
                     if (quality["state"]=="passed" or quality.get("fact_review_pending")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
                         verdict=quality.pop("combined_claim_review",None)

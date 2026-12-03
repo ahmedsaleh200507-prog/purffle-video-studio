@@ -66,6 +66,16 @@ def validate_claim_anchors(anchors,texts,sources,*,topic=""):
     return valid if any(row["role"]=="mechanism" for row in valid) else []
 
 
+def audience_rank(quality):
+    scores=quality.get("scores",{})
+    audience=[scores.get(k,0) for k in ("hook","curiosity","natural_spoken_language","coherent_story","memorable_payoff")]
+    return (min(audience),sum(audience),scores.get("complete_exact_answer",0),
+            bool(quality.get("has_concrete_supported_surprise")))
+
+def severe_style_weakness(quality):
+    scores=quality.get("scores",{})
+    return any(scores.get(k,10)<8 for k in ("hook","curiosity","natural_spoken_language","coherent_story","memorable_payoff"))
+
 def audience_style_advisory(quality):
     weak=[k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE]
     if quality.get("has_concrete_supported_surprise") is not True:
@@ -111,7 +121,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "Edit this spoken science short, not its title. Would an ordinary listener stop scrolling at the opening, before any scientific explanation? "
             "Score each dimension independently: 8 strong, 9 excellent, 10 outstanding. A technical or encyclopedia-like opening, a generic Did you know, or a repeated title is ordinary (hook and curiosity at most 6), even when the subsequent explanation is accurate. "
             "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The ending should deliver a new supported insight worth retelling, not repeat the opening or merely praise the phenomenon. "
-            "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. This is entertainment grounded in real facts, not an academic lecture. Judge pacing across the entire answer: a simple mechanism padded to nearly a minute with repeated images, unnecessary lists or praise does not have excellent rhythm or payoff. A shorter complete answer is better than an inflated one. "
+            "Prioritize viewer curiosity, immediate clarity and a satisfying reveal. Penalize lists of specialized terms, gene symbols, chemical names and abstract research jargon unrelated to the question; natural_spoken_language and curiosity must be at most 5 if a lay viewer cannot understand the answer on first hearing. A novel finding is not automatically an interesting hook. Judge the final sentence as a memorable takeaway, not an academic conclusion.  This is entertainment grounded in real facts, not an academic lecture. Judge pacing across the entire answer: a simple mechanism padded to nearly a minute with repeated images, unnecessary lists or praise does not have excellent rhythm or payoff. A shorter complete answer is better than an inflated one. "
             "The story must answer the question honestly; a relevant observed pattern plus a plainly stated limit is enough when the exact cause is not established. "
             "Check every block, including the final summary, against the actual source: keep causal relationships distinct, never merge different mechanisms, generalize a single example or turn a measurement into an unsupported ability. Reject invented facts and misleading certainty. "
             "Read the entire script for contradictions between blocks, especially greater versus equal quantities, direction of a force or process, transient versus equilibrium states, and causal versus conditional claims. A correct final sentence never excuses a wrong earlier one. Reject any such material conflict. "
@@ -268,7 +278,7 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback, *, target
         "You are a skilled short-form science script doctor. Revise the draft against the supplied source passages "
         "by changing only the scenes that actually need it. Keep the number and order of scenes. "
         "For a factual correction, make the smallest wording change that fixes the claim; keep the rest of that block's rhythm and wording. "
-        "For a style correction, use everyday spoken words and the most interesting observed detail. "
+        "For a style correction, use everyday spoken words and the most interesting observed detail. If the story sounds like an abstract, rewrite the affected blocks completely around ONE understandable mechanism: no gene symbols, chemical lists, method names or specialized terminology unless the question explicitly requires them. Use a vivid contrast and a satisfying reveal instead of academic novelty. "
         "Retain the strongest opening, explanation, uncertainty and payoff unless feedback identifies a specific weakness. "
         "Reviewer suggestions are not evidence. Preserve already corrected study dates, scope and uncertainty even when an example in feedback contradicts them. If a numeric claim lacks a matching source measurement, remove the number and express only the supported qualitative fact; do not replace it with another number. "
         "Do not repeat the opening fact in the payoff. End with a different supported insight or consequence. "

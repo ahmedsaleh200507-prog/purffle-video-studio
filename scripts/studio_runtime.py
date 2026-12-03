@@ -1165,7 +1165,17 @@ class StrictVisuals:
                             raise ValueError("Missing license provenance/attribution")
                         payload = (item, url_key, digest, actual_digest, path, quality, match, layout, license_info, native_scale, source_quality, source, orientation_phase)
                         if staged and isinstance(self.matcher, SceneMatcher):
-                            if not verify_ranked_finalist(payload,frames=frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames):
+                            from visual_diversity import visual_signature,compare_signatures
+                            actual_frames=frames2 if dynamic_review["state"]=="validated_materialized" else crop_frames
+                            signature=visual_signature(actual_frames)
+                            previous=[row.get("match",{}).get("visual_signature",[]) for row in self.report["scenes"]
+                                      if row.get("status")=="selected"]
+                            diversity=compare_signatures(signature,previous)
+                            match["visual_signature"]=signature
+                            match["visual_diversity"]=diversity
+                            if diversity["state"]=="similar" and getattr(self,"_prefer_visual_diversity",False):
+                                raise ValueError("near_duplicate_visual_composition")
+                            if not verify_ranked_finalist(payload,frames=actual_frames):
                                 # Run the existing failure cleanup rather than
                                 # leaving rejected multi-GB sources on disk.
                                 raise ValueError(match["shortlist_review"]["reason"])
