@@ -50,7 +50,7 @@ class LocalLLMTests(unittest.TestCase):
 
     def test_keyless_candidates_opt_in(self):
         from local_llm import complete_adaptive, MODELS
-        for tier in ("smollm", "granite", "qwen35", "gemma4e4b", "gemma412b", "gptoss20b", "gemma426b", "gemma412b_q5", "qwen38_27b"):
+        for tier in ("smollm", "granite", "qwen35", "gemma4e4b", "gemma412b", "gptoss20b", "gemma426b", "gemma412b_q5", "qwen38_27b", "bonsai27b", "ornith9b", "muse30b", "glm47flash", "nanbeige3b"):
             with self.subTest(tier=tier), patch.dict("os.environ",{"PURFFLE_LOCAL_PRIMARY":tier,"PURFFLE_LOCAL_QUALITY":"0"},clear=True), patch("local_llm._FAILED",set()), patch("local_llm._INSTANCE",None), patch("local_llm.instance") as q:
                 q.return_value.complete.return_value='{"ok":true}'
                 self.assertEqual(complete_adaptive([],prefer="fast",max_tiers=1),'{"ok":true}')
@@ -69,6 +69,10 @@ class LocalLLMTests(unittest.TestCase):
         self.assertEqual(context_size("gptoss20b"),2048)
         self.assertEqual(context_size("gemma426b"),2048)
         self.assertEqual(context_size("qwen38_27b"),2048)
+        for tier in ("bonsai27b","muse30b","glm47flash"):
+            self.assertEqual(context_size(tier),2048)
+        for tier in ("ornith9b","nanbeige3b"):
+            self.assertEqual(context_size(tier),4096)
         self.assertEqual(context_size("gemma412b_q5"),4096)
         self.assertEqual(context_size("fast"),8192)
 

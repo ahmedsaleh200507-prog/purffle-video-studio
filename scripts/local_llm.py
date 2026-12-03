@@ -21,6 +21,21 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "bonsai27b": ("Ternary-Bonsai-2-27B-Q2_0",
+        "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/3266299/Ternary-Bonsai-2-27B-Q2_0.gguf",
+        "4f99aed01b8a877e153f9aa6569a4440fe17c59701cc0953e36d7f460549e70e",8*1024**3),
+    "ornith9b": ("Ornith-1.5-9B-Q5_K_M",
+        "https://huggingface.co/bartowski/Ornith-1.5-9B-GGUF/resolve/f59ea92/Ornith-1.5-9B-Q5_K_M.gguf",
+        "b50e44fd4e4dc2a14e5b864cbc296885d111e772c07286efbac9a20c1f1c63ab",7*1024**3),
+    "muse30b": ("Muse-Glimmer-30B-IQ3_XS",
+        "https://huggingface.co/NANI-Nithin/Muse-Glimmer-30B-GGUF/resolve/e4417ce/Muse-Glimmer-30B-IQ3_XS.gguf",
+        "cdbcd05cfa9079315d7333286c76c3dbdacea220c8939455a11a53b005fd4815",12*1024**3),
+    "glm47flash": ("GLM-4.7-Flash-UD-IQ2_M",
+        "https://huggingface.co/unsloth/GLM-4.7-Flash-GGUF/resolve/ce6587cd62ee6243b8fa1f7557685f5a99636171/GLM-4.7-Flash-UD-IQ2_M.gguf",
+        "7c330f3fa5791c15f39925190851cc2594529c7da582956c4baff1e903772e4d",11*1024**3),
+    "nanbeige3b": ("Nanbeige4.2-3B-Q5_K_M",
+        "https://huggingface.co/nicolasembleton/Nanbeige4.2-3B-GGUF/resolve/acd048a/Nanbeige4.2-3B-Q5_K_M.gguf",
+        "d94a15763c159efd69929097a26511b4b90f26ffcf895147d63218fe86eee0d8",3*1024**3),
     "qwen38_27b": ("Qwen3.8-27B-UD-IQ3_XXS",
         "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/313447f/Qwen3.8-27B-UD-IQ3_XXS.gguf",
         "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",11*1024**3),
@@ -54,10 +69,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b") else 4096 if tier=="gemma412b_q5" else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -244,7 +259,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             if self.tier in LANGUAGE_SENSITIVE_TIERS:
                 payload["seed"]=42
