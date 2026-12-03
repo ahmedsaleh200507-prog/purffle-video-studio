@@ -21,6 +21,9 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "gemma431b": ("Gemma-4-31B-it-IQ2_XXS",
+        "https://huggingface.co/bartowski/google_gemma-4-31B-it-GGUF/resolve/619aca7/google_gemma-4-31B-it-IQ2_XXS.gguf",
+        "3023b2dc6f8719ada9536c22a5b57408ddb1f18d4377de8efa7997237329ec3f",11*1024**3),
     "k2horizon7b": ("K2-Horizon-7B-Q4_K_M",
         "https://huggingface.co/IFM/K2-Horizon-7B-GGUF/resolve/29b1cde/K2-Horizon-7B-Q4_K_M.gguf",
         "eb89c15a0ae9712be2ee462bf43802de14200f20f93b73da6eb68c2ebdd28e4e",6*1024**3),
@@ -94,10 +97,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -163,7 +166,7 @@ REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","l
 def model_read_timeout(tier):
     # Slow experimental dense CPU models may require longer for a short scene.
     # An explicit caller deadline always takes precedence.
-    return 600 if tier=="muse30b" else 360 if tier in ("k2horizon32b","nanbeige43_33b") else 235
+    return 600 if tier in ("muse30b","gemma431b") else 360 if tier in ("k2horizon32b","nanbeige43_33b") else 235
 
 
 def model_server_args(tier):
@@ -333,7 +336,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b","gemma431b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             payload.update(model_generation_options(self.tier,max_tokens))
             if self.tier in LANGUAGE_SENSITIVE_TIERS:

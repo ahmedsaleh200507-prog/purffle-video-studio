@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        tier: [muse30b, nanbeige3b, nanbeige43_33b, spark26_4b, lfm25_24b, k2horizon7b, k2horizon32b, k2mova36b, bonsai27b, inkling2mini, fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b, gemma412b_q5, gptoss20b, gemma426b, qwen38_27b, ornith9b, glm47flash, bonsai25_27b]
+        tier: [gemma431b, muse30b, nanbeige3b, nanbeige43_33b, spark26_4b, lfm25_24b, k2horizon7b, k2horizon32b, k2mova36b, bonsai27b, inkling2mini, fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b, gemma412b_q5, gptoss20b, gemma426b, qwen38_27b, ornith9b, glm47flash, bonsai25_27b]
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       PURFFLE_LOCAL_LLM: '1'
@@ -45,7 +45,7 @@ jobs:
           python -m compileall -q scripts
           python -m unittest discover -s tests -p test_local_llm.py
       - uses: actions/cache@v4
-        if: ${{ !contains(fromJSON('["gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","ornith9b","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b"]'), matrix.tier) }}
+        if: ${{ !contains(fromJSON('["gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","ornith9b","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b"]'), matrix.tier) }}
         with:
           path: |
             .cache/local-llm/*.gguf
