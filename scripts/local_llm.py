@@ -21,6 +21,15 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "gptoss20b": ("GPT-OSS-20B-Q4_K_M",
+        "https://huggingface.co/unsloth/gpt-oss-20b-GGUF/resolve/ce6ba61/gpt-oss-20b-Q4_K_M.gguf",
+        "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f",11*1024**3),
+    "gemma426b": ("Gemma-4-26B-A4B-it-UD-IQ3_S",
+        "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/c099eb4/gemma-4-26B-A4B-it-UD-IQ3_S.gguf",
+        "878be93f9c238ea853b3fd1eb602637ce3cf1cddea56dc345d9a7bf2d6093e29",11*1024**3),
+    "gemma412b_q5": ("Gemma-4-12B-it-Q5_K_M",
+        "https://huggingface.co/bartowski/gemma-4-12B-it-GGUF/resolve/2ae7d41/gemma-4-12B-it-Q5_K_M.gguf",
+        "24fe88d9e6bba6a1805629a09e40d4d837a894d559c7708055f7a03211e2a25e",9*1024**3),
     "qwen35": ("Qwen3.5-9B-Q4_K_M",
         "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
         "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",6*1024**3),
@@ -39,6 +48,21 @@ MODELS.update({
 })
 ENGINE_URL="https://github.com/ggml-org/llama.cpp/releases/download/b12644/llama-b12644-bin-ubuntu-x64.tar.gz"
 ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
+
+# Larger models are explicit opt-in experiments. Smaller contexts limit
+# KV-cache memory on a standard CPU runner. No paid runner is requested.
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5"}
+
+def context_size(tier):
+    return 2048 if tier in ("gptoss20b","gemma426b") else 4096 if tier=="gemma412b_q5" else 8192
+
+def check_heavy_disk(root,model_path,max_bytes):
+    import shutil
+    # Leave room for extraction and ordinary runtime files. A verified cached
+    # weight file is reused rather than reserving space for it a second time.
+    needed=1024**3+(0 if model_path.is_file() else max_bytes)
+    if shutil.disk_usage(root).free<needed:
+        raise RuntimeError("Insufficient free disk for optional large local model")
 
 def enabled(env=None):
     return (os.environ if env is None else env).get("PURFFLE_LOCAL_LLM","0")=="1"
@@ -123,7 +147,10 @@ class LocalQwen:
                 raise RuntimeError("Local model runtime requires Linux x64")
             self.root.mkdir(parents=True,exist_ok=True)
             archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2,deadline)
-            model=download(self.model_url,self.root/(self.model+".gguf"),self.model_sha,self.max_bytes,deadline)
+            model_path=self.root/(self.model+".gguf")
+            if self.tier in HEAVY_TIERS:
+                check_heavy_disk(self.root,model_path,self.max_bytes)
+            model=download(self.model_url,model_path,self.model_sha,self.max_bytes,deadline)
             # Always extract from the verified release; never run an unverified
             # executable restored from a cache.
             runtime=self.root/"runtime"
@@ -154,7 +181,7 @@ class LocalQwen:
             threads=max(1,min(4,cpus-reserve))
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
-                "--port",str(self.port),"--alias",self.model,"-ngl","0","-c","8192","-t",str(threads),
+                "--port",str(self.port),"--alias",self.model,"-ngl","0","-c",str(context_size(self.tier)),"-t",str(threads),
                 "-np","1","--no-webui"],stdout=self.log,stderr=subprocess.STDOUT,env=env)
             end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
@@ -194,8 +221,10 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
+            if self.tier=="gptoss20b":
+                payload["reasoning_effort"]="low"
             if schema:
                 payload["response_format"]={"type":"json_schema","json_schema":{"name":"purffle","schema":schema,"strict":True}}
             else:
