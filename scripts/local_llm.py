@@ -155,7 +155,28 @@ def download(url,path,expected,max_bytes,deadline=None):
     finally:
         tmp.unlink(missing_ok=True)
 
-LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b"}
+LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b","nanbeige3b"}
+
+
+def model_server_args(tier):
+    """Keep model-specific workarounds isolated from the working defaults."""
+    if tier=="nanbeige3b":
+        # Bypass the Jinja grammar-trigger failure; keep JSON schema decoding.
+        return ["--no-jinja","--chat-template","chatml"]
+    if tier=="muse30b":
+        # Muse always opens a reasoning channel; bound it on the CPU runner.
+        return ["--reasoning-budget","32"]
+    return []
+
+
+def model_generation_options(tier,max_tokens):
+    if tier in ("bonsai27b","bonsai25_27b"):
+        return {"reasoning_effort":"none","chat_template_kwargs":{"enable_thinking":False}}
+    if tier=="muse30b":
+        # Reserve extra tokens for the mandatory, bounded reasoning channel.
+        return {"chat_template_kwargs":{"reasoning_strength":"low"},
+                "max_tokens":min(4500,max(64,int(max_tokens))+64)}
+    return {}
 
 def prepare_local_request(tier,messages,temperature):
     """Stabilize structured multilingual output without altering source text."""
@@ -245,7 +266,7 @@ class LocalQwen:
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
                 "--port",str(self.port),"--alias",self.model,"-ngl","0","-c",str(context_size(self.tier)),"-t",str(threads),
-                "-np","1","--no-webui"],stdout=self.log,stderr=subprocess.STDOUT,env=env)
+                "-np","1","--no-webui"]+model_server_args(self.tier),stdout=self.log,stderr=subprocess.STDOUT,env=env)
             end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
                 session.trust_env=False
@@ -286,6 +307,7 @@ class LocalQwen:
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
             if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
+            payload.update(model_generation_options(self.tier,max_tokens))
             if self.tier in LANGUAGE_SENSITIVE_TIERS:
                 payload["seed"]=42
             if self.tier=="gptoss20b":
@@ -302,10 +324,15 @@ class LocalQwen:
                     response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
                                           timeout=(connect,min(235,remaining-connect)))
                     _remaining(deadline)
+                    if not response.ok:
+                        print("[LOCAL HTTP FAIL]",self.tier,"status=",response.status_code,flush=True)
                     response.raise_for_status()
                     choice=response.json()["choices"][0]
                 content=choice["message"]["content"]
                 if choice.get("finish_reason")!="stop" or not isinstance(json.loads(content),dict):
+                    reason=choice.get("finish_reason")
+                    # Only allowlisted metadata; do not log generated text or prompts.
+                    print("[LOCAL OUTPUT FAIL]",self.tier,"finish=",reason if reason in ("length","stop","tool_calls","content_filter") else "other",flush=True)
                     raise RuntimeError("Local model returned incomplete/nonobject JSON")
                 print("[LOCAL LLM]",self.model,"JSON candidate generated; normal validators still required",flush=True)
                 return content

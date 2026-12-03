@@ -113,7 +113,7 @@ class LocalLLMTests(unittest.TestCase):
         from local_llm import prepare_local_request
         original=[{"role":"system","content":"Write German narration and English queries."},
                   {"role":"user","content":"Quote this exact source: Ocean waves."}]
-        for tier in ("granite","gemma4e4b"):
+        for tier in ("granite","gemma4e4b","nanbeige3b"):
             with self.subTest(tier=tier):
                 messages,temp=prepare_local_request(tier,original,.3)
                 self.assertEqual(temp,0.)
@@ -128,6 +128,19 @@ class LocalLLMTests(unittest.TestCase):
         self.assertEqual(messages[0]["role"],"system")
         self.assertEqual(messages[1]["content"],"Deutsch")
         self.assertEqual(temp,0.)
+
+    def test_model_specific_structured_generation_workarounds(self):
+        from local_llm import model_server_args,model_generation_options
+        self.assertEqual(model_server_args("nanbeige3b"),["--no-jinja","--chat-template","chatml"])
+        self.assertEqual(model_server_args("muse30b"),["--reasoning-budget","32"])
+        for tier in ("bonsai27b","bonsai25_27b"):
+            self.assertEqual(model_generation_options(tier,64)["reasoning_effort"],"none")
+            self.assertFalse(model_generation_options(tier,64)["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(model_generation_options("muse30b",64),{"chat_template_kwargs":{"reasoning_strength":"low"},"max_tokens":128})
+        self.assertEqual(model_generation_options("muse30b",4500)["max_tokens"],4500)
+        for tier in ("fast","quality","qwen38_27b","gptoss20b"):
+            self.assertEqual(model_server_args(tier),[])
+            self.assertEqual(model_generation_options(tier,64),{})
 
     def test_other_models_keep_temperature_and_instructions(self):
         from local_llm import prepare_local_request
