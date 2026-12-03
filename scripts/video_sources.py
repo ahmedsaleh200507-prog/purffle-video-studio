@@ -854,14 +854,29 @@ class ProviderRegistry:
         data = self.client.get("https://images-api.nasa.gov/search", params={
             "q": query, "media_type": "video", "page_size": 12})
         result = []
-        for rank, entry in enumerate(data.get("collection", {}).get("items", [])):
+        from topic_footage import subject_terms
+        wanted=subject_terms(query)
+        def title_rank(entry):
+            meta=(entry.get("data") or [{}])[0]
+            title=clean(meta.get("title"))
+            return -len(wanted & subject_terms(title))
+        # Prefer instrument/event titles to descriptions that merely mention
+        # the topic in a long weekly programme. Metadata remains only a rank.
+        entries=sorted(data.get("collection", {}).get("items", []),key=title_rank)
+        for rank, entry in enumerate(entries):
             meta = (entry.get("data") or [{}])[0]
             identifier = meta.get("nasa_id")
             if not identifier or meta.get("media_type") != "video":
                 continue
             from scene_relevance import non_scene_metadata
             # Reject the actual conference/title before a manifest API request.
-            if non_scene_metadata(query,clean(meta.get("title"))):
+            title=clean(meta.get("title"))
+            if non_scene_metadata(query,title):
+                continue
+            # Explicit recurring news programmes are not raw documentary
+            # footage. Reject before fetching their multi-gigabyte manifests.
+            programme=r"\b(?:this week\s*(?:@|at)\s*nasa|what['’]?s up\s*[:–—-]?\s*(?:january|february|march|april|may|june|july|august|september|october|november|december))\b"
+            if re.search(programme,title,re.I) and not re.search(programme,query,re.I):
                 continue
             rights_text = clean([meta.get("description"), meta.get("secondary_creator"), meta.get("photographer"), meta.get("copyright")])
             # NASA's collection includes partner material. Reject explicit outside credits rather

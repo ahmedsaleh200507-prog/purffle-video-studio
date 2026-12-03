@@ -162,3 +162,14 @@ def test_transient_candidate_can_retry_once_without_clearing_real_rejections():
     c.attempted_scopes.add(timed)
     c.transient_scopes.add(timed)
     assert c.begin_recovery()==0 and timed in c.attempted_scopes
+
+
+def test_missing_specific_caption_due_to_time_is_transient_not_semantic():
+    from staged_visual_review import stable_visual_evidence
+    from media_validation import transient_media_failure
+    positive={"state":"observed","agrees":True,"sampled_frames":3,"matching_frames":3}
+    match={"crop_subject_proof":{"siglip_shadow_review":positive},"theme_review":positive}
+    verdict=stable_visual_evidence("How does a space telescope work?","space telescope",match,
+        {"models":{"florence":{"state":"budget_exhausted"},"qwen":{"state":"budget_exhausted"}}})
+    assert verdict["state"]=="rejected"
+    assert transient_media_failure(verdict["reason"])

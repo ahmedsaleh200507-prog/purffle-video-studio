@@ -449,3 +449,11 @@ def test_nasa_rejects_conference_without_requesting_asset_manifest():
     reg=registry({"collection":{"items":[{"data":[{"nasa_id":"webb-conference",
         "media_type":"video","title":"News Conference on the Engineering of the James Webb Space Telescope"}]}]}})
     assert reg.search("nasa-video","James Webb Space Telescope")==[]
+
+
+def test_nasa_skips_weekly_news_before_manifest_lookup():
+    reg=registry({"collection":{"items":[{"data":[{"nasa_id":"weekly","media_type":"video",
+        "title":"Launching a Satellite on This Week @NASA – March 4, 2022"}]},
+        {"data":[{"nasa_id":"monthly","media_type":"video","title":"What's Up October 2026"}]}]}})
+    assert reg.search("nasa-video","space telescope")==[]
+    assert reg.client.get.call_count==1

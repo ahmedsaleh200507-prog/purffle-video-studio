@@ -102,6 +102,13 @@ def interval_requests(candidates, normal_need):
                 yield row, need
 
 
+def rotate_failed_query(requests, failed_query):
+    """Try another grounded subject alias before repeating a failed one."""
+    rows=list(requests)
+    return iter([r for r in rows if r[0]["visual_search_query"]!=failed_query]+
+                [r for r in rows if r[0]["visual_search_query"]==failed_query])
+
+
 def usable_picture_pool(capacities, minimum=12.):
     """Actual verified seconds, not the number of cuts, determine coverage.
 
@@ -341,6 +348,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             visuals._save()
 
     def collect(target, *, final=False, allow_partial=False, measured=False):
+        nonlocal pending
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
@@ -423,6 +431,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     raise
                 attempts.append({"query":query,"status":"rejected","requested_seconds":need,
                                  "opening":idx==0,"reason":str(exc)[:220]})
+                if coverage_first:
+                    pending=rotate_failed_query(pending,query)
                 continue
             selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
             if len(selected) != 1:
@@ -537,7 +547,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             retry_transient=catalog.begin_recovery() if catalog is not None else 0
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts
                        if a["status"]!="rejected" or not retry_transient}
-            used_queries={query for query,_ in attempted}
+            # Transient candidate retries do not make an already tried
+            # query fresh. Keep distinct alias history even after a timeout.
+            used_queries={a["query"] for a in attempts}
             fresh=[row for row in candidates if row["visual_search_query"] not in used_queries]
             # Ask for the missing measured interval before spending a search
             # window on another short cut. Each source is still probed and
@@ -550,6 +562,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             ordered=(*fresh,*used)
             regular=min(12.,gap)
             remaining=((row,regular) for row in ordered)
+            short_fallback=((row,min(5.5,regular)) for row in ordered)
             long_fallback=((row,gap) for row in ordered if gap>regular)
             # Never spend this bounded recovery on the exact same query and
             # requested interval. The catalog also retains candidate failures.
@@ -560,16 +573,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     if key not in seen:
                         seen.add(key)
                         yield row,need
-            # First give fresh ordinary-length candidates and already queued
-            # short alternatives a chance; a huge gap is not a shot length.
-            # A large deficit needs some longer genuine takes early, not
-            # after every short-query variant has exhausted the budget.
-            if gap>regular:
-                first_long=((row,gap) for row in ordered[:2])
-            else:
-                first_long=iter(())
-            pending=untried(chain(remaining if not ordered else ((ordered[0],regular),),
-                first_long,remaining,pending,interval_requests(candidates,normal_need),long_fallback))
+            # First establish a usable subject clip across distinct aliases.
+            # A 26-second missing pool must not demand a 26-second first clip.
+            # Long verified takes are still a fallback after ordinary cuts.
+            pending=untried(chain(remaining,short_fallback,pending,
+                long_fallback,interval_requests(candidates,normal_need)))
             with use_theme(), use_hybrid():
                 collect(total, final=True, allow_partial=True, measured=True)
             return

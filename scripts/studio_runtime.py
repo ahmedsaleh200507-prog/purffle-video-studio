@@ -755,6 +755,10 @@ class StrictVisuals:
             # Keep a bounded shortlist even if tags are sparse; all selected
             # candidates must still pass actual video and crop inference.
             subject_only_attempts = 0
+            # Skip attempted scopes before the shortlist cap, including
+            # aliases that entered through verified-library revalidation.
+            if catalog is not None:
+                ranked=[r for r in ranked if rejection_scope(r[1]) not in catalog.attempted_scopes]
             for score, item, url_key in ranked[:max_candidates]:
                 need=requested_need
                 if catalog is not None:

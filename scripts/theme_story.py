@@ -158,12 +158,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         with model_role("creative_reviewer",exclude=set(editor_role["accepted"]),allow_reuse=True) as alternate_editor:
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                         editor_role["accepted"].extend(alternate_editor["accepted"])
-                    if quality.get("style_advisory") and quality.get("combined_claim_review") and duration_candidate is None:
+                    weak_target=list(dict.fromkeys([*quality.get("style_advisory",[]),
+                        *(k for k,v in quality.get("scores",{}).items() if v<9)]))
+                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None:
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
                         # the revision is independently supported and ranks higher.
                         from editorial_quality import revise_scenes
-                        weak=quality["style_advisory"]
+                        weak=weak_target
                         target=set()
                         if set(weak)&{"hook","curiosity","surprising_true_fact"}:
                             target.add(1)
@@ -197,6 +199,19 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # The independent-of-writer editor already checked every
                             # spoken block and valid source anchors in this call.
                             fact_role={"accepted":list(editor_role["accepted"])}
+                            # In #61 the same writer/editor gave a conflicting
+                            # buoyancy explanation 9/10. Use the existing
+                            # fact-only reviewer when independence is lost.
+                            if set(writer_role["accepted"]) & set(editor_role["accepted"]):
+                                from editorial_quality import audit_claim_support
+                                with model_role("fact_reviewer",exclude=set(writer_role["accepted"]),allow_reuse=False) as independent:
+                                    checked=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
+                                if checked["state"] in {"passed","rejected"} and independent["accepted"]:
+                                    verdict=checked
+                                    fact_role=independent
+                                else:
+                                    quality["independent_recheck_unavailable"]=True
+                                    quality["editorial_target_met"]=False
                         else:
                             from editorial_quality import audit_claim_support
                             preference="qwen/qwen3.8-27b" if settings.language=="en" else None

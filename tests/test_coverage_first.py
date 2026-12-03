@@ -308,3 +308,14 @@ def test_extend_take_rejects_unverified_source_without_touching_proof():
     item=SimpleNamespace(duration=59.2,extra={"strict_validated":False})
     assert extend_verified_take("landslide",SimpleNamespace(),item,row,20.5) is None
     assert row==before
+
+
+def test_failed_query_rotates_to_other_grounded_aliases():
+    from theme_montage import interval_requests,rotate_failed_query
+    rows=[{"visual_search_query":x} for x in ("first","second","third")]
+    pending=iter(interval_requests(rows,8))
+    assert next(pending)[0]==rows[0]
+    pending=rotate_failed_query(pending,"first")
+    assert next(pending)[0]==rows[1]
+    pending=rotate_failed_query(pending,"second")
+    assert next(pending)[0]==rows[2]

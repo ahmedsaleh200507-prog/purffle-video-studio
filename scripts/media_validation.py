@@ -917,11 +917,26 @@ def download_hd_variant(item, downloader, validator, *, need=0, check=None,
                 return partial(url)
             except Exception as exc:
                 last=exc
+        full_path=None
+        # Only a NEW failed transfer may be removed here. Cached paths may
+        # already be held by the montage and must never be evicted blindly.
+        cache_dir=getattr(downloader,"cache_dir",None)
+        expected=(Path(cache_dir)/(hashlib.sha256(url.encode()).hexdigest()+".bin")
+                  if isinstance(cache_dir,(str,Path)) else None)
+        existed=expected is None or expected.exists()
         try:
-            return accept(downloader.download(url),{"mode":"full_download"})
+            full_path=downloader.download(url)
+            return accept(full_path,{"mode":"full_download"})
         except Exception as exc:
             last=exc
             reason=str(exc).lower()
+            if (not existed and full_path is not None and Path(full_path)==expected
+                    and not transient_media_failure(reason)):
+                try:
+                    expected.unlink(missing_ok=True)
+                    expected.with_suffix(".json").unlink(missing_ok=True)
+                except OSError:
+                    pass
             if (not prefer_range and segment_seconds>=1
                 and getattr(item,"source","")!="coverr-video"
                 and any(x in reason for x in ("exceeds byte budget","time budget exceeded","transport failure"))):

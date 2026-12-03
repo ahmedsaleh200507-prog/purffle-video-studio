@@ -125,7 +125,9 @@ def stable_visual_evidence(topic, subject, match, review):
     elif profile and profile.get("strict_caption") and not any(
             row.get("state")=="observed" and caption_state(profile,str(row.get("caption","")))=="corroborated"
             for row in review.get("models",{}).values()):
-        reason="missing_specific_subject_caption"
+        reason=("specific_subject_review_unavailable" if any(
+            row.get("state") in {"budget_exhausted","unavailable","incomplete_caption"}
+            for row in review.get("models",{}).values()) else "missing_specific_subject_caption")
     elif profile and profile.get("strict_caption") and any(
             row.get("state")=="observed" and caption_state(profile,str(row.get("caption","")))=="contradicted"
             for row in review.get("models",{}).values()):
@@ -239,7 +241,7 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
             if detailed.get("state")=="observed" and re.search(r"\b(?:sea[ -]?lions?|fur seals?|walrus(?:es)?)\b",str(detailed.get("caption","")),re.I):
                 return {"state":"rejected","reason":"seal_explicit_lookalike","visibility":visibility}
             if detailed.get("state")!="observed" or "seal" not in words(detailed.get("caption","")):
-                return {"state":"rejected","reason":"seal_identity_not_independently_confirmed","visibility":visibility}
+                return {"state":"rejected","reason":"seal_identity_review_unavailable" if detailed.get("state")!="observed" else "seal_identity_not_independently_confirmed","visibility":visibility}
         evidence=stable_visual_evidence(topic,spec.object,match,review)
         if evidence["state"]=="passed" and unlabeled:
             from scene_relevance import metadata_evidence
