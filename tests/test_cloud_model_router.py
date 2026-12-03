@@ -121,6 +121,44 @@ class RouterTests(unittest.TestCase):
         self.assertTrue(nvidia_allowed({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
         self.assertFalse(nvidia_allowed({"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
 
+    def test_new_cloud_candidates_are_opt_in_and_guard_direct_requests(self):
+        from cloud_model_router import EXPERIMENTAL_CLOUD_MODELS
+        env={"GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"}
+        for flags in ({},{"PURFFLE_EXPERIMENTAL_CLOUD_MODELS":"1"}):
+            with patch("requests.post") as send:
+                r=Router({**env,**flags})
+                for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+                    self.assertNotIn((provider,model),r.models)
+                    with self.assertRaises(ModelError) as err:
+                        r.request(provider,model,messages=MESSAGES,schema=SCHEMA)
+                    self.assertEqual(err.exception.status_code,403)
+                send.assert_not_called()
+
+    def test_new_cloud_candidates_preserve_default_and_validate_schema(self):
+        from cloud_model_router import EXPERIMENTAL_CLOUD_MODELS,model_order
+        env={"GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1",
+             "PURFFLE_EXPERIMENTAL_CLOUD_MODELS":"1","PURFFLE_GEMINI_FREE_CONFIRMED":"1",
+             "PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        self.assertEqual(model_order({}),MODELS)
+        self.assertIn(EXPERIMENTAL_CLOUD_MODELS[0],model_order(env))
+        self.assertNotIn(EXPERIMENTAL_CLOUD_MODELS[1],model_order(env))
+        trial={**env,"PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}
+        self.assertTrue(all(pair in model_order(trial) for pair in EXPERIMENTAL_CLOUD_MODELS))
+        self.assertTrue(all(pair in model_order({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}) for pair in EXPERIMENTAL_CLOUD_MODELS))
+        calls=[]
+        def send(url,**kw):
+            calls.append(kw)
+            return response()
+        router=Router(trial,send)
+        for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+            self.assertEqual(json.loads(router.request(provider,model,messages=MESSAGES,schema=SCHEMA)),{"answer":"ok"})
+        self.assertEqual([x["json"]["model"] for x in calls],[m for _,m in EXPERIMENTAL_CLOUD_MODELS])
+        self.assertTrue(all(not x["allow_redirects"] for x in calls))
+        bad=Router(trial,lambda *a,**kw:response(content='{"wrong":1}'))
+        for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+            with self.assertRaises(ModelError):
+                bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
+
 if __name__=="__main__":unittest.main()
 
 

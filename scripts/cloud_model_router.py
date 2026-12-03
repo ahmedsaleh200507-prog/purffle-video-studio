@@ -35,6 +35,9 @@ MODELS=(
     ("groq","openai/gpt-oss-20b"),
 )
 NVIDIA_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
+EXPERIMENTAL_CLOUD_MODELS=(("gemini","gemini-3.8-flash"),
+                           ("nvidia","z-ai/glm-5.3"),
+                           ("nvidia","z-ai/glm-5.3-flash"))
 URLS={"gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
       "groq":"https://api.groq.com/openai/v1/chat/completions",
       "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions"}
@@ -46,6 +49,17 @@ def nvidia_allowed(env):
     return (env.get("PURFFLE_NVIDIA_FREE_CONFIRMED")=="1" and
             (env.get("PURFFLE_NVIDIA_TRIAL_AUDIT")=="1" or
              env.get("PURFFLE_NVIDIA_PRODUCTION_CONFIRMED")=="1"))
+
+def experimental_cloud_allowed(env,provider,model):
+    if (provider,model) not in EXPERIMENTAL_CLOUD_MODELS:
+        return True
+    if env.get("PURFFLE_EXPERIMENTAL_CLOUD_MODELS")!="1" or env.get("PURFFLE_RELIABLE_MODEL_PROFILE")!="1":
+        return False
+    if provider=="gemini":
+        # A key alone cannot prove the account is on the free tier.
+        return env.get("PURFFLE_GEMINI_FREE_CONFIRMED")=="1"
+    return nvidia_allowed(env)
+
 
 def model_order(env):
     # Candidate profile is explicitly opt-in until live schema and editorial
@@ -60,6 +74,7 @@ def model_order(env):
     # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
     # details in the shared test. Exclude both from the experimental profile.
     models.append(("gemini","gemini-3.6-flash"))
+    models.extend(pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair))
     return tuple(models)
 
 def strict_role_active():
@@ -112,6 +127,7 @@ class Router:
         env=os.environ if env is None else env
         self.keys={provider:env.get(name,"").strip() for provider,name in KEYS.items()}
         self.models=model_order(env)
+        self.allowed_experimental={pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair)}
         self.local=env.get("PURFFLE_LOCAL_LLM","0")=="1"
         self.reliable=env.get("PURFFLE_RELIABLE_MODEL_PROFILE")=="1"
         if not nvidia_allowed(env) or not self.reliable:
@@ -134,6 +150,8 @@ class Router:
 
     def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2,remaining=None):
         import requests
+        if (provider,model) in EXPERIMENTAL_CLOUD_MODELS and (provider,model) not in self.allowed_experimental:
+            raise ModelError(403,"experimental_access_not_confirmed")
         if not self.keys[provider]:
             raise ModelError(401)
         payload={"model":model,"messages":messages,"temperature":float(temperature),
