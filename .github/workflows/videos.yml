@@ -106,6 +106,7 @@ jobs:
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
+      PURFFLE_STRICT_AUDIENCE_TEXT: '1'
       PURFFLE_LOCAL_QUALITY: '1'
       PURFFLE_LOCAL_PROFILE: 'efficient'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'

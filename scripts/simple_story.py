@@ -18,6 +18,9 @@ def reference_context(evidence):
 
 SYSTEM = (
     "Write an irresistible short discovery for a curious viewer, in native spoken English or German. Entertainment first, truthful facts always. Tell a story, not an encyclopedia entry. "
+    "Start inside the interesting event: a concrete subject plus an unexpected action or contrast. Give a real clue in the next sentence, not a promise to reveal it later. "
+    "Every sentence must add a new observation, reason or implication. Vary the length and rhythm naturally; no artificial cliffhangers, filler questions, or exaggerated promises. "
+    "A native German listener should hear idiomatic German, not word-for-word translated English. Use direct verbs and familiar vocabulary in both languages. "
     "Find the detail in the evidence that a friend would want to tell someone else. Open with that surprising observation or contrast in everyday words, not the scientific mechanism, a textbook definition or a stock Did you know introduction. "
     "Then reveal why it happens in natural spoken language. Introduce a scientific term only after the listener understands the idea. Resolve the actual question, including its conditions. "
     "Read all narration blocks together as one spoken story. Each sentence must be grammatically complete in context, and every comparison, direction, cause and condition must remain consistent from opening to ending. Do not mix the transient process with its balanced final state. "
@@ -45,6 +48,9 @@ COMPACT_SCHEMA={"type":"object","properties":{
 COMPACT_SYSTEM=(
     "Write one compelling spoken discovery in the requested language, using only the supplied reference text. "
     "Your four top priorities are the first three seconds, curiosity, natural storytelling and a memorable final reveal. "
+    "Start inside the interesting event: a concrete subject plus an unexpected action or contrast. Give a real clue in the next sentence, not a promise to reveal it later. "
+    "Every sentence must add a new observation, reason or implication. Vary the length and rhythm naturally; no artificial cliffhangers, filler questions, or exaggerated promises. "
+    "A native German listener should hear idiomatic German, not word-for-word translated English. Use direct verbs and familiar vocabulary in both languages. "
     "Privately compare three distinct truthful hooks and choose the strongest. The first six to eight spoken words must already create a specific reason to keep listening. "
     "Choose a concrete observation, contradiction or mystery that the EXACT answer resolves. Do not use a more sensational side fact as a substitute for the requested answer. "
     "Build each sentence toward that reveal; the final spoken sentence must complete the thought with a fresh implication, never a title, question fragment, repeat of the opening, or summary label. "

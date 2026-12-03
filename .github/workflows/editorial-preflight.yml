@@ -1,6 +1,15 @@
 name: 'Editorial preflight - bilingual production text'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/simple_story.py'
+      - 'scripts/editorial_quality.py'
+      - 'scripts/theme_story.py'
+      - 'scripts/long_script.py'
+      - 'tests/test_editorial_quality.py'
+      - '.github/workflows/editorial-preflight.yml'
   push:
     branches: [main]
     paths:
@@ -9,23 +18,37 @@ on:
 permissions:
   contents: read
 jobs:
+  text-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest requests jsonschema
+      - run: python -m pytest -q tests/test_editorial_quality.py -k 'audience_floor or empty_hype' && python -m pytest -q tests/test_long_script.py
   editorial-preflight:
     # A targeted end-to-end replay uses the same topics and free API quotas.
     # Keep the independent text-only diagnostic available on manual runs.
-    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[validate-production]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[validate-production]')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      GROQ_API_KEY: ''
+      GEMINI_API_KEY: ''
+      NVIDIA_API_KEY: ''
       PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
       PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
       PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_RELIABLE_MODEL_PROFILE: ${{ vars.PURFFLE_RELIABLE_MODEL_PROFILE || '1' }}
       PURFFLE_LOCAL_LLM: '1'
+      PURFFLE_LOCAL_ONLY: '1'
+      PURFFLE_STRICT_AUDIENCE_TEXT: '1'
       PURFFLE_LOCAL_QUALITY: '1'
       PURFFLE_API_INTERVAL_SECONDS: '1.6'
       PURFFLE_NARRATOR_LOCK: '1'

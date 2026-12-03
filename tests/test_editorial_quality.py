@@ -505,3 +505,26 @@ def test_side_stitch_uncertain_cause_cannot_be_approved_as_established(monkeypat
         review=assess(llm,topic,"en",story("Running causes your organs to pull on the lining."),evidence,audience_first=True)
     assert review["state"]=="revision_required"
     assert not review["no_unsupported_or_misleading_claims"]
+
+
+@pytest.mark.parametrize("opening",["You won't believe what comes next.","Das wird dich schockieren."])
+def test_empty_hype_cannot_be_a_strong_hook(opening):
+    from editorial_quality import audience_structure_feedback
+    issues=audience_structure_feedback([opening,"The actual explanation is supported by evidence."])
+    assert "hook" in issues and "curiosity" in issues
+
+@pytest.mark.parametrize("dimension",["hook","curiosity","natural_spoken_language","memorable_payoff","coherent_story"])
+def test_audience_floor_rejects_weak_style_even_with_factual_approval(dimension):
+    from editorial_quality import enforce_audience_floor
+    result={**good(),"state":"passed","combined_claim_review":{"state":"passed"}}
+    result["scores"][dimension]=7
+    assert enforce_audience_floor(result)["state"]=="revision_required"
+    assert dimension in result["audience_floor_failed"]
+    assert result["no_unsupported_or_misleading_claims"] is True
+
+def test_audience_floor_preserves_strong_or_already_rejected_stories():
+    from editorial_quality import enforce_audience_floor
+    assert enforce_audience_floor({**good(),"state":"passed"})["state"]=="passed"
+    assert enforce_audience_floor({"state":"science_review_unavailable"})["state"]=="science_review_unavailable"
+    result={**good(),"state":"passed","has_concrete_supported_surprise":False}
+    assert enforce_audience_floor(result)["state"]=="revision_required"

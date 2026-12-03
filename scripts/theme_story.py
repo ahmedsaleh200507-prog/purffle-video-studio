@@ -177,7 +177,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # the only available model is also its reviewer. Complete
                     # factual verification first and report the unmet target.
                     independent_style=not (set(writer_role["accepted"]) & set(editor_role["accepted"]))
-                    local_used="local-qwen" in writer_role["accepted"]+editor_role["accepted"]
+                    local_used=any(m=="local-qwen" or m.startswith("local:") for m in writer_role["accepted"]+editor_role["accepted"])
                     from editorial_quality import severe_style_weakness,audience_rank,priority_regressions
                     severe=severe_style_weakness(quality)
                     # A confirmed 5/10 story needs a real editorial rescue even
@@ -286,6 +286,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                     v>=9 for v in quality["scores"].values()) and not quality.get("reviewer_model_reused")
                         if verdict["state"]=="rejected":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
+                    if os.getenv("PURFFLE_STRICT_AUDIENCE_TEXT")=="1":
+                        from editorial_quality import enforce_audience_floor
+                        quality=enforce_audience_floor(quality)
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
                             error="" if quality["state"] == "passed" else str(quality.get("reason") or quality.get("revision") or quality.get("error_type") or "review rejected"),
