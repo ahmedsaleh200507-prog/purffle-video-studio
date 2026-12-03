@@ -143,8 +143,10 @@ class RouterTests(unittest.TestCase):
         self.assertIn(EXPERIMENTAL_CLOUD_MODELS[0],model_order(env))
         self.assertNotIn(EXPERIMENTAL_CLOUD_MODELS[1],model_order(env))
         trial={**env,"PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}
-        self.assertTrue(all(pair in model_order(trial) for pair in EXPERIMENTAL_CLOUD_MODELS))
-        self.assertTrue(all(pair in model_order({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}) for pair in EXPERIMENTAL_CLOUD_MODELS))
+        from cloud_model_router import RETIRED_CLOUD_CANDIDATES
+        for pair in EXPERIMENTAL_CLOUD_MODELS:
+            self.assertEqual(pair in model_order(trial),pair not in RETIRED_CLOUD_CANDIDATES)
+            self.assertEqual(pair in model_order({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}),pair not in RETIRED_CLOUD_CANDIDATES)
         calls=[]
         def send(url,**kw):
             calls.append(kw)
@@ -158,6 +160,21 @@ class RouterTests(unittest.TestCase):
         for provider,model in EXPERIMENTAL_CLOUD_MODELS:
             with self.assertRaises(ModelError):
                 bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
+
+    def test_candidate_audit_retries_only_temporary_errors(self):
+        from cloud_candidate_audit import request_candidate
+        for status in (503,410,429,422):
+            router=SimpleNamespace(request=__import__("unittest.mock",fromlist=["Mock"]).Mock(side_effect=[ModelError(status),'{"answer":"ok"}']))
+            with patch("cloud_candidate_audit.time.sleep") as sleep:
+                if status==503:
+                    self.assertEqual(request_candidate(router,"gemini","candidate",MESSAGES,SCHEMA),'{"answer":"ok"}')
+                    self.assertEqual(router.request.call_count,2)
+                    sleep.assert_called_once_with(2)
+                else:
+                    with self.assertRaises(ModelError):
+                        request_candidate(router,"gemini","candidate",MESSAGES,SCHEMA)
+                    self.assertEqual(router.request.call_count,1)
+                    sleep.assert_not_called()
 
 if __name__=="__main__":unittest.main()
 

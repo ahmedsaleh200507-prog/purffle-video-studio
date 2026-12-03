@@ -147,9 +147,14 @@ class LocalLLMTests(unittest.TestCase):
 
     def test_second_round_candidate_settings(self):
         from local_llm import model_server_args,model_generation_options,model_read_timeout,prepare_local_request
-        for tier in ("k2horizon7b","k2horizon32b","k2mova36b"):
+        for tier in ("k2horizon7b","k2horizon32b"):
             self.assertEqual(model_server_args(tier),["--reasoning-budget","96"])
             self.assertEqual(model_generation_options(tier,64),{"chat_template_kwargs":{"reasoning_effort":"low"},"max_tokens":192})
+        self.assertEqual(model_server_args("k2mova36b"),["--reasoning-budget","256"])
+        self.assertEqual(model_generation_options("k2mova36b",64),{"chat_template_kwargs":{"reasoning_effort":"medium"},"max_tokens":384})
+        self.assertEqual(model_server_args("qwen3_30b"),["--reasoning-budget","64"])
+        self.assertEqual(model_generation_options("qwen3_30b",64),{"chat_template_kwargs":{"enable_thinking":False},"max_tokens":320})
+        self.assertEqual(model_generation_options("qwen3_30b",4500)["max_tokens"],4500)
         self.assertEqual(model_server_args("lfm25_24b"),["--reasoning-budget","96"])
         self.assertEqual(model_generation_options("lfm25_24b",64),{"max_tokens":192,"top_k":50,"repeat_penalty":1.05})
         self.assertEqual(model_generation_options("spark26_4b",64),{"chat_template_kwargs":{"enable_thinking":False}})

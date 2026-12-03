@@ -1,8 +1,23 @@
 """Bounded bilingual API candidate audit; no paid-account activation or secret logging."""
 import json
 import os
+import time
 from pathlib import Path
 from cloud_model_router import Router, EXPERIMENTAL_CLOUD_MODELS, ModelError
+
+
+def request_candidate(router,provider,model,messages,schema):
+    # Retry only temporary upstream failures once, not retired endpoints,
+    # quotas, schema failures or authentication errors. Keep total bounded.
+    deadline=time.monotonic()+60
+    for attempt in range(2):
+        try:
+            return router.request(provider,model,messages=messages,schema=schema,
+                                  max_tokens=512,temperature=0,remaining=min(25,deadline-time.monotonic()))
+        except ModelError as exc:
+            if attempt or exc.status_code not in (502,503,504) or deadline-time.monotonic()<5:
+                raise
+            time.sleep(2)
 
 def main():
     env={**os.environ,"PURFFLE_RELIABLE_MODEL_PROFILE":"1",
@@ -21,8 +36,7 @@ def main():
             row["status"]="skipped_missing_key"
         else:
             try:
-                result=json.loads(router.request(provider,model,messages=messages,schema=schema,
-                                                  max_tokens=512,temperature=0,remaining=60))
+                result=json.loads(request_candidate(router,provider,model,messages,schema))
                 row["status"]="verified_bilingual_json" if (result["en"].strip().casefold()=="five"
                     and result["de"].strip().casefold()=="fünf") else "language_test_failed"
             except ModelError as exc:

@@ -61,6 +61,11 @@ def experimental_cloud_allowed(env,provider,model):
     return nvidia_allowed(env)
 
 
+# Observed HTTP 410 on repeated live audits. Keep the candidate in the
+# explicit audit inventory, but not in automatic author/reviewer selection.
+RETIRED_CLOUD_CANDIDATES={("nvidia","z-ai/glm-5.3")}
+
+
 def model_order(env):
     # Candidate profile is explicitly opt-in until live schema and editorial
     # tests pass. Do not remove baseline models based on one bad draft.
@@ -74,7 +79,8 @@ def model_order(env):
     # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
     # details in the shared test. Exclude both from the experimental profile.
     models.append(("gemini","gemini-3.6-flash"))
-    models.extend(pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair))
+    models.extend(pair for pair in EXPERIMENTAL_CLOUD_MODELS
+                  if pair not in RETIRED_CLOUD_CANDIDATES and experimental_cloud_allowed(env,*pair))
     return tuple(models)
 
 def strict_role_active():

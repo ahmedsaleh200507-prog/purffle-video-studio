@@ -80,9 +80,9 @@ MODELS.update({
     "glm47flash": ("GLM-4.7-Flash-UD-IQ2_M",
         "https://huggingface.co/unsloth/GLM-4.7-Flash-GGUF/resolve/ce6587cd62ee6243b8fa1f7557685f5a99636171/GLM-4.7-Flash-UD-IQ2_M.gguf",
         "7c330f3fa5791c15f39925190851cc2594529c7da582956c4baff1e903772e4d",11*1024**3),
-    "nanbeige3b": ("Nanbeige4.2-3B-Q5_K_M",
-        "https://huggingface.co/nicolasembleton/Nanbeige4.2-3B-GGUF/resolve/acd048a/Nanbeige4.2-3B-Q5_K_M.gguf",
-        "d94a15763c159efd69929097a26511b4b90f26ffcf895147d63218fe86eee0d8",3*1024**3),
+    "nanbeige3b": ("Nanbeige4.2-3B-Q8_0",
+        "https://huggingface.co/bartowski/Nanbeige_Nanbeige4.2-3B-GGUF/resolve/b4ba314/Nanbeige_Nanbeige4.2-3B-Q8_0.gguf",
+        "837ba713ef3a3b5c9aee82e5dcba07600ea7db36ae392419f982b3bfaec04ef2",5*1024**3),
     "qwen38_27b": ("Qwen3.8-27B-UD-IQ3_XXS",
         "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/313447f/Qwen3.8-27B-UD-IQ3_XXS.gguf",
         "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",11*1024**3),
@@ -177,7 +177,7 @@ def download(url,path,expected,max_bytes,deadline=None):
     finally:
         tmp.unlink(missing_ok=True)
 
-LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b","nanbeige3b"}
+LANGUAGE_SENSITIVE_TIERS={"granite","gemma4e4b","nanbeige3b","k2mova36b"}
 K2_TIERS={"k2horizon7b","k2horizon32b","k2mova36b"}
 REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","lfm25_24b"}
 
@@ -198,6 +198,10 @@ def model_server_args(tier):
         return ["--reasoning-budget","32"]
     if tier=="inkling2mini":
         return ["--reasoning-budget","96"]
+    if tier=="k2mova36b":
+        return ["--reasoning-budget","256"]
+    if tier=="qwen3_30b":
+        return ["--reasoning-budget","64"]
     if tier=="lfm25_24b" or tier in K2_TIERS:
         return ["--reasoning-budget","96"]
     return []
@@ -220,6 +224,13 @@ def model_generation_options(tier,max_tokens):
         # LiquidAI always reasons; preserve enough room for final JSON.
         return {"max_tokens":min(4500,max(64,int(max_tokens))+128),
                 "top_k":50,"repeat_penalty":1.05}
+    if tier=="qwen3_30b":
+        # Bound hidden thought, leave space for the complete structured scene.
+        return {"chat_template_kwargs":{"enable_thinking":False},
+                "max_tokens":min(4500,max(64,int(max_tokens))+256)}
+    if tier=="k2mova36b":
+        return {"chat_template_kwargs":{"reasoning_effort":"medium"},
+                "max_tokens":min(4500,max(64,int(max_tokens))+320)}
     if tier in K2_TIERS:
         # Older K2 templates accept only low/medium/high, not none.
         return {"chat_template_kwargs":{"reasoning_effort":"low"},
@@ -235,7 +246,7 @@ def prepare_local_request(tier,messages,temperature):
                      "If the answer must be spelled out as a word, do not substitute a digit. "
                      "Preserve requested JSON field names, literal source quotations and "
                      "explicitly requested search-query languages. Return only the requested JSON.")
-        if tier=="nanbeige3b":
+        if tier in ("nanbeige3b","k2mova36b"):
             instruction+=" Check arithmetic carefully before converting the result to words. Verify factual claims against supplied evidence before answering."
         if copied and copied[0].get("role")=="system":
             copied[0]["content"]=str(copied[0]["content"])+"\n"+instruction
