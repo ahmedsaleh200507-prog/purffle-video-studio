@@ -429,6 +429,8 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
             primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
         if primary:
             return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
+    from research_fallback import mechanism_queries
+    extra_queries=tuple(dict.fromkeys((*mechanism_queries(topic),*extra_queries)))[:5]
     canonical=[query for query in extra_queries if 1<=len(query.split())<=2
                and words(query) and words(query)<=words(topic)]
     queries = tuple(dict.fromkeys((
@@ -1511,6 +1513,11 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         from research_fallback import asks_daily_timing, mentions_daily_timing
         from question_grounding import reference_relevant, scope_general_references
         sources=scope_general_references(target,bundle.sources)
+        from research_fallback import mechanism_queries
+        if mechanism_queries(target) or mechanism_queries(topic):
+            # Reject unrelated geographic pages, clinical papers or another
+            # animal's behavior before they become writing evidence.
+            sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if kind in {"northern_lights_glow","northern_lights_dance"}:
             sources=[src for src in sources if reference_relevant(target,str(src.get("title","")),str(src.get("excerpt","")))]
         if len(sources)>4:
@@ -1532,8 +1539,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                 return (not wrong_subject, observed, action, direct, primary,
                         len(terms & title_words),len(terms & words(excerpt)))
             sources=sorted(sources,key=rank,reverse=True)[:4]
-        if sum(len(str(src.get("excerpt",""))) for src in sources)>6000:
-            limit=6000//len(sources)
+        if sum(len(str(src.get("excerpt",""))) for src in sources)>4500:
+            limit=4500//len(sources)
             sources=[dict(src,excerpt=relevant_extract(str(src.get("excerpt","")),target,queries,limit=limit)
                           if len(str(src.get("excerpt","")))>limit else src["excerpt"]) for src in sources]
         return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)

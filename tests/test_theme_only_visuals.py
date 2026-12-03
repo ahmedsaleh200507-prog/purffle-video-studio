@@ -173,3 +173,18 @@ def test_missing_specific_caption_due_to_time_is_transient_not_semantic():
         {"models":{"florence":{"state":"budget_exhausted"},"qwen":{"state":"budget_exhausted"}}})
     assert verdict["state"]=="rejected"
     assert transient_media_failure(verdict["reason"])
+
+
+def test_named_animal_subjects_not_replaced_by_generic_objects():
+    from topic_footage import deterministic_stock_shots,related_to_topic,specific_stock_queries
+    from question_grounding import animal_subjects
+    from hybrid_subject_guard import profile_for,caption_state,animal_metadata_conflict
+    assert animal_subjects("Warum bauen Biber Dämme?")=={"beaver"}
+    assert not related_to_topic("Why do beavers build dams?","dam","dam footage")
+    assert animal_subjects("Warum rollen sich Igel zusammen?")=={"hedgehog"}
+    assert animal_subjects("Why do peacock feathers shimmer?")=={"peacock"}
+    topic="Warum haben Eisbären schwarze Haut?"
+    assert all(p["object"]=="polar bear" for p in deterministic_stock_shots(topic))
+    assert "bear" not in specific_stock_queries(topic,["bear"])
+    assert animal_metadata_conflict(topic,"brown bear")
+    assert caption_state(profile_for(topic,theme_only=True),"A brown bear.")=="contradicted"

@@ -182,7 +182,7 @@ class LocalQwen:
                     remaining=_remaining(deadline)
                     connect=min(5,remaining/4)
                     response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
-                                          timeout=(connect,min(150,remaining-connect)))
+                                          timeout=(connect,min(235,remaining-connect)))
                     _remaining(deadline)
                     response.raise_for_status()
                     choice=response.json()["choices"][0]

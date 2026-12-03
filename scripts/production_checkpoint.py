@@ -144,7 +144,7 @@ def production_store(topic,settings):
             return "stage-v2:"+stage+":"+fingerprints[stage]+":"+policy_hash
         return Checkpoint(root,str(topic),settings.language,compatible("visual"),
             stage_revisions={"research":compatible("research"),
-                             "approved-story":compatible("story"),"voice":compatible("voice")})
+                             "approved-story":compatible("story"),"pending-story":compatible("story"),"voice":compatible("voice")})
     except (OSError,ValueError,TypeError,AttributeError,RuntimeError,ImportError):
         return None
 
@@ -167,6 +167,43 @@ def evidence_from(value):
                for s in value["sources"]):
         raise ValueError("Incomplete source bundle")
     return Evidence(str(value["topic"]),tuple(value["sources"]),str(value["method"]))
+
+def save_pending_story(store,topic,settings,screenplay,evidence,writer_models):
+    """Unapproved narration for a technical review retry, never for TTS."""
+    if store is None:
+        return
+    from dataclasses import asdict
+    try:
+        safe_put(store,"pending-story",str(topic),{
+            "state":"awaiting_review","payload":asdict(screenplay),
+            "narration":[str(s.narration) for s in screenplay.scenes],
+            "evidence_signature":signature(evidence_data(evidence)),
+            "writer_models":sorted(set(writer_models))})
+    except (TypeError,ValueError,AttributeError):
+        pass
+
+def load_pending_story(store,topic,settings,evidence):
+    if store is None:
+        return None
+    data=store.get("pending-story",str(topic))
+    try:
+        if (not isinstance(data,dict) or data.get("state")!="awaiting_review" or
+                data.get("evidence_signature")!=signature(evidence_data(evidence))):
+            return None
+        payload=data["payload"]
+        if payload.get("topic")!=topic or payload.get("language")!=settings.language:
+            return None
+        from purffle_shorts import script
+        from purffle_shorts.topics import Topic
+        from theme_story import use_theme
+        from hybrid_visual import use_hybrid
+        with use_theme(),use_hybrid():
+            screenplay=script.normalize(payload,topic,"facts",settings.language)
+        if [str(s.narration) for s in screenplay.scenes]!=data["narration"]:
+            return None
+        return (screenplay,Topic(topic,"manual"),"resumed_unapproved_story"),data["writer_models"]
+    except (RuntimeError,ValueError,TypeError,KeyError,AttributeError,ImportError):
+        return None
 
 def save_approved_story(store,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts):
     if store is None or quality.get("state")!="passed":

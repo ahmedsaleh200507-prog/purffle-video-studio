@@ -59,7 +59,7 @@ ALIASES = {
 
 # The same canonical animal vocabulary drives research grounding, query generation
 # and subject verification. Never maintain three incompatible animal lists.
-ANIMAL_SUBJECTS = frozenset("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino rhinoceros hippo kangaroo koala sloth squirrel raccoon meerkat monkey chimpanzee gorilla orangutan leopard cheetah jaguar hyena bison buffalo sheep deer reindeer elk moose duck swan goose parrot pelican stork sparrow beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster shrimp snail squid cuttlefish seahorse eel salmon tuna goldfish clownfish bird fish fly mouse capybara porcupine".split())
+ANIMAL_SUBJECTS = frozenset("jellyfish penguin shark whale dolphin octopus turtle crocodile owl eagle elephant giraffe lion tiger bear wolf fox bee ant butterfly frog snake bat cat dog horse zebra rabbit crow raven flamingo gecko hummingbird chameleon axolotl camel firefly otter goat woodpecker seal walrus rhino rhinoceros hippo kangaroo koala sloth squirrel raccoon meerkat monkey chimpanzee gorilla orangutan leopard cheetah jaguar hyena bison buffalo sheep deer reindeer elk moose duck swan goose parrot pelican stork sparrow beetle dragonfly moth mosquito wasp termite spider scorpion crab lobster shrimp snail squid cuttlefish seahorse eel salmon tuna goldfish clownfish bird fish fly mouse capybara porcupine beaver hedgehog peacock".split())
 
 # Safe real-camera subjects for entirely new topics when the LLM is absent.
 # This is NOT a license to show generic scenery for an abstract topic: a
@@ -114,6 +114,8 @@ GERMAN_FILMABLE = {
     "elefant": "elephant", "elefanten": "elephant", "giraffe": "giraffe", "giraffen": "giraffe",
     "kolibri": "hummingbird", "kolibris": "hummingbird",
     "glühwürmchen": "firefly", "gluehwuermchen": "firefly",
+    "biber":"beaver","igel":"hedgehog","pfau":"peacock","pfauen":"peacock",
+    "eisbär":"bear","eisbären":"bear","eisbaer":"bear","eisbaeren":"bear",
 }
 
 
@@ -125,7 +127,7 @@ def words(value: str) -> set[str]:
             continue
         irregular = {"leaves": "leaf", "wolves": "wolf", "foxes": "fox",
                      "flies": "fly", "mice": "mouse", "geese": "goose",
-                     "walruses": "walrus", "hooves": "hoof"}
+                     "walruses": "walrus", "hooves": "hoof","peafowl":"peacock"}
         if word in irregular:
             word = irregular[word]
         elif word in {"octopuses", "octopi"}:
@@ -188,6 +190,9 @@ def subject_terms(topic: str) -> set[str]:
     return expanded
 
 
+def polar_bear_topic(topic):
+    return bool(re.search(r"\b(?:polar bears?|eisbär(?:en)?|eisbaer(?:en)?)\b",str(topic),re.I))
+
 def related_to_topic(topic, obj, query, existing_subjects=()):
     """The *visible object* must be related, not just a word in the query.
 
@@ -205,6 +210,12 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     wanted = subject_terms(topic)
     object_words = words(obj)
     query_words = words(query)
+    if polar_bear_topic(topic):
+        return {"polar","bear"}<=object_words and {"polar","bear"}<=query_words
+    animals=named_animal_terms(topic)
+    if len(animals)==1 and not animals & object_words:
+        # A plain dam or empty landscape is not a named animal.
+        return False
     if not wanted or not object_words or not query_words:
         return False
     if wanted & object_words:
@@ -267,7 +278,10 @@ def bioluminescence_visible_in_metadata(metadata: str) -> bool:
 
 def specific_stock_queries(topic, queries):
     """Avoid spending free provider quota on known inadmissible generic searches."""
-    if is_glowing_ocean_topic(topic):
+    if polar_bear_topic(topic):
+        filtered=[q for q in queries if {"polar","bear"}<=words(q)]
+        filtered.extend(("polar bear","polar bear walking","polar bear close up","polar bear swimming"))
+    elif is_glowing_ocean_topic(topic):
         filtered = [q for q in queries if bioluminescence_visible_in_metadata(q)]
         filtered.extend(("noctiluca sea sparkle", "bioluminescent dinoflagellates",
                          "glowing plankton ocean"))
@@ -495,7 +509,9 @@ def deterministic_stock_shots(topic: str):
     t = words(topic)
     from question_grounding import research_family
     family = research_family(topic)
-    if family == "autumn_leaf_color":
+    if polar_bear_topic(topic):
+        choices=[("polar bear",q) for q in ("polar bear","polar bear walking","polar bear close up","polar bear swimming")]
+    elif family == "autumn_leaf_color":
         choices = [("autumn leaves",q) for q in ("autumn leaves","colorful autumn foliage","red maple leaves","yellow autumn leaves","fall leaves falling","autumn trees orange foliage")]
     elif family == "lunar_red":
         choices = [("moon", q) for q in ("total lunar eclipse blood moon", "red moon lunar eclipse timelapse",

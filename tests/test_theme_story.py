@@ -354,3 +354,16 @@ def test_editorial_review_gets_actual_first_eight_spoken_words():
     data=json.loads(llm.complete_json.call_args.args[1])
     assert data["opening_spoken_words"]=="One two three four five six seven eight"
     assert data["narration"]==[narration]
+
+
+def test_active_writer_uses_compact_narration_without_visual_metadata(monkeypatch):
+    from simple_story import story_payload
+    monkeypatch.setenv("PURFFLE_SINGLE_SHORTS_PIPELINE","1")
+    topic="Why do wolves howl at night?"
+    evidence=Evidence(topic,({"id":"s","url":"https://example.test","excerpt":"Wolves communicate using howls."},),"model_screened_reference")
+    llm=Mock()
+    llm.complete_json.return_value={"title":"Wolves","narration":["Wolves communicate using howls.","The calls can carry through the night."]}
+    payload=story_payload(llm,topic,"en",evidence)
+    assert set(llm.complete_json.call_args.args[2]["properties"])=={"title","narration"}
+    assert [s["narration"] for s in payload["scenes"]]==llm.complete_json.return_value["narration"]
+    assert all(s["object"]=="wolf" for s in payload["scenes"])

@@ -3,12 +3,33 @@ import json
 import re
 from urllib.parse import quote
 
+def mechanism_queries(topic):
+    """Reusable subject/mechanism search vocabulary, not prepared answers."""
+    rules=(
+        (r"\b(?:geckos?|gekko\w*)\b.*\b(?:stick\w*|climb\w*|haft\w*|kletter\w*)\b",
+         ("gecko adhesion","gecko feet setae adhesion","gecko van der waals adhesion")),
+        (r"\b(?:beavers?|biber)\b.*\b(?:dams?|dämme|damm)\b",
+         ("beaver dam building","beaver dam protection predators","beaver pond shelter behavior")),
+        (r"\b(?:peacocks?|peafowl|pfau\w*)\b.*\b(?:feather\w*|feder\w*|colou?r\w*|farbe\w*)\b",
+         ("peacock feather structural color","peacock feather iridescence","peafowl photonic structure")),
+        (r"\b(?:hedgehogs?|igel)\b.*\b(?:curl\w*|roll\w*|ball|kugel)\b",
+         ("hedgehog defensive curling","hedgehog spines predators","hedgehog defense ball")),
+        (r"\b(?:waterfalls?|wasserf\w*)\b.*\b(?:rainbows?|regenbogen)\b",
+         ("rainbow water droplets refraction","waterfall mist rainbow optics","rainbow dispersion reflection")),
+        (r"\b(?:polar bears?|eisbär\w*)\b.*\b(?:skin|haut)\b",
+         ("polar bear skin pigmentation","polar bear black skin melanin","polar bear skin thermoregulation")),
+    )
+    return next((queries for pattern,queries in rules if re.search(pattern,str(topic),re.I)),())
+
 def research_queries(topic, language="en"):
     """General shortened query variants, retaining the question's main nouns."""
     from topic_footage import words, STOP
     clean = re.sub(r"[?!.]+$", "", str(topic)).strip()
     tokens = [w for w in re.findall(r"[\wäöüß]+", clean.casefold())
               if w not in STOP and w not in {"warum","wie","was","sind","die","der","das","wir","uns"}]
+    specific=mechanism_queries(topic)
+    if specific:
+        return specific
     from question_grounding import research_family
     family = research_family(topic)
     if family == "elephant_bees":

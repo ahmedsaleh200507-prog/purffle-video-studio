@@ -102,7 +102,14 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first else None,
                                 exclude=rejected_writers if audience_first else (),allow_reuse=audience_first) as writer_role:
                 candidate = None
-                if draft_writer is None:
+                if attempt==0 and audience_first and duration_candidate is None and os.getenv("PURFFLE_TEXT_RECOVERY")=="1":
+                    from production_checkpoint import load_pending_story
+                    pending=load_pending_story(stage_cache,topic,settings,evidence)
+                    if pending:
+                        candidate,original_writers=pending
+                        writer_role["accepted"].extend(original_writers)
+                        print("[CHECKPOINT RESUMED] exact unapproved narration; review still required",flush=True)
+                if candidate is None and draft_writer is None:
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
                 repair_candidate=duration_candidate or pre_editorial_candidate or best_candidate
@@ -143,6 +150,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     raise RuntimeError(f"coverage_word_limit: {count} words exceeds {word_budget}; remove nonessential details, preserve the complete answer")
             if duration_check is None and estimate_story_seconds(screenplay, settings.language) >= 59:
                 raise RuntimeError("theme_story_too_long: shorten without losing the complete answer")
+            if audience_first and stage_cache is not None:
+                from production_checkpoint import save_pending_story
+                save_pending_story(stage_cache,topic,settings,screenplay,evidence,writer_role["accepted"])
             fact_role = {"accepted":[]}
             if not audience_first:
                 with model_role("fact_reviewer",exclude=set(writer_role["accepted"])) as fact_role:
@@ -160,7 +170,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         editor_role["accepted"].extend(alternate_editor["accepted"])
                     weak_target=list(dict.fromkeys([*quality.get("style_advisory",[]),
                         *(k for k,v in quality.get("scores",{}).items() if v<9)]))
-                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None:
+                    # Don't spend two more calls polishing a draft while
+                    # the only available model is also its reviewer. Complete
+                    # factual verification first and report the unmet target.
+                    independent_style=not (set(writer_role["accepted"]) & set(editor_role["accepted"]))
+                    local_used="local-qwen" in writer_role["accepted"]+editor_role["accepted"]
+                    if weak_target and quality.get("combined_claim_review") and duration_candidate is None and independent_style and not local_used:
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
                         # the revision is independently supported and ranks higher.
@@ -258,6 +273,11 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
+            if audience_first and stage_cache is not None and quality["state"]=="revision_required":
+                # Never recover a substantively rejected draft as if its
+                # reviewer had merely been unavailable.
+                from production_checkpoint import safe_put
+                safe_put(stage_cache,"pending-story",str(topic),{"state":"rejected"})
             # Never synthesize or extend the footage pool for an editorially rejected draft.
             # Only a source-supported candidate is eligible for measured duration fitting.
             duration_error = ""

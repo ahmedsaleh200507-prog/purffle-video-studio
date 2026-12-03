@@ -187,3 +187,26 @@ def test_same_store_reuses_only_compatible_stages(tmp_path):
     assert third.get("approved-story","topic") is None
     assert third.get("research","topic") is not None
     assert third.get_file("voice","exact narration",".wav") is not None
+
+
+def test_text_outage_can_recover_without_claiming_unapproved_story_is_approved(tmp_path,monkeypatch):
+    from batch import should_retry_text_stage,retry_approved_stages
+    from unittest.mock import patch
+    import os
+    monkeypatch.setenv("PURFFLE_STAGE_CHECKPOINT_DIR",str(tmp_path/"checkpoints"))
+    monkeypatch.setenv("GITHUB_SHA","revision")
+    target=tmp_path/"video_01"
+    target.mkdir()
+    result={"status":"failed","producer_commit":"revision","topic":"question","language":"en",
+            "seconds":300,"stage":"coverage_first_story","error":"science_review_unavailable: LLMError"}
+    assert should_retry_text_stage(result)
+    assert not should_retry_text_stage({**result,"error":"editorial_quality_rejected"})
+    def retry(*args,**kwargs):
+        assert os.getenv("PURFFLE_TEXT_RECOVERY")=="1"
+        assert os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")!="1"
+        assert kwargs["timeout"]==900
+        return {"status":"failed","seconds":80}
+    with patch("batch.run_job",side_effect=retry) as run:
+        recovered=retry_approved_stages(1,"en|question",tmp_path,result)
+    assert run.call_count==1 and recovered["status"]=="failed" and recovered["seconds"]==380
+    assert not (target/"reviewed-script.json").exists()

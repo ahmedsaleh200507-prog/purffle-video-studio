@@ -534,9 +534,21 @@ def should_retry_approved_stages(result,target):
             stage in {"verified_picture_preflight","final_opening_qa","final_visual_qa",
                       "production","output_validation","output_package","full_timeline_qa"})
 
+def should_retry_text_stage(result):
+    if (not os.getenv("PURFFLE_STAGE_CHECKPOINT_DIR") or result.get("status")=="ok"
+            or result.get("producer_commit")!=_producer_revision()
+            or float(result.get("seconds") or 0)>=1500):
+        return False
+    if result.get("stage")!="coverage_first_story":
+        return False
+    error=str(result.get("error","")).lower()
+    return any(x in error for x in ("science_review_unavailable","editorial_quality_unavailable",
+                                   "all configured text models unavailable","all llm providers failed"))
+
 def retry_approved_stages(index,raw,out,result):
     target=out/f"video_{index:02d}"
-    if not should_retry_approved_stages(result,target):
+    text_retry=should_retry_text_stage(result)
+    if not text_retry and not should_retry_approved_stages(result,target):
         return result
     write_json(target/"first-attempt-report.json",result)
     log=target/"purffle.log"
@@ -545,19 +557,21 @@ def retry_approved_stages(index,raw,out,result):
     # Keep the approved artifacts even if retrying fails before restoration.
     prior=target/"reviewed-script.json"
     backup=prior.read_bytes() if prior.is_file() else None
-    old=os.environ.get("PURFFLE_CHECKPOINT_ONLY_RETRY")
-    os.environ["PURFFLE_CHECKPOINT_ONLY_RETRY"]="1"
-    print(f"[STAGE RECOVERY] video={index} one bounded checkpoint-only retry",flush=True)
+    flag="PURFFLE_TEXT_RECOVERY" if text_retry else "PURFFLE_CHECKPOINT_ONLY_RETRY"
+    old=os.environ.get(flag)
+    os.environ[flag]="1"
+    print(f"[STAGE RECOVERY] video={index} "+("one bounded text-stage retry with retained evidence" if text_retry
+          else "one bounded checkpoint-only retry"),flush=True)
     try:
-        retry=run_job(index,raw,out,timeout=600)
+        retry=run_job(index,raw,out,timeout=900 if text_retry else 600)
     finally:
         if old is None:
-            os.environ.pop("PURFFLE_CHECKPOINT_ONLY_RETRY",None)
+            os.environ.pop(flag,None)
         else:
-            os.environ["PURFFLE_CHECKPOINT_ONLY_RETRY"]=old
+            os.environ[flag]=old
         if backup is not None and not prior.is_file():
             prior.write_bytes(backup)
-    retry["stage_recovery"]={"attempted":True,"first_error":result.get("error"),
+    retry["stage_recovery"]={"attempted":True,"mode":"text_stage" if text_retry else "approved_stages","first_error":result.get("error"),
                              "first_seconds":result.get("seconds"),
                              "retry_seconds":retry.get("seconds")}
     retry["seconds"]=round(float(result.get("seconds") or 0)+float(retry.get("seconds") or 0),1)

@@ -61,6 +61,18 @@ def research_subject_matches(topic, text):
     return True
 
 _INTENT = (
+    (re.compile(r"\b(?:geckos?|gekko\w*)\b.*\b(?:stick\w*|climb\w*|haft\w*|kletter\w*)\b",re.I),
+     re.compile(r"\b(?:adhes\w*|setae|spatula\w*|van der waals|haft\w*)\b",re.I)),
+    (re.compile(r"\b(?:beavers?|biber)\b.*\b(?:dams?|dämme|damm)\b",re.I),
+     re.compile(r"\b(?:predat\w*|protect\w*|shelter|safe\w*|deep water|schutz|räuber|feinde)\b",re.I)),
+    (re.compile(r"\b(?:peacocks?|peafowl|pfau\w*)\b.*\b(?:feather\w*|feder\w*|colou?r\w*|farbe\w*)\b",re.I),
+     re.compile(r"\b(?:iridescen\w*|structural colo[u]?r|photonic|interferen\w*|reflect\w*|strukturfarb\w*|lichtbrech\w*)\b",re.I)),
+    (re.compile(r"\b(?:hedgehogs?|igel)\b.*\b(?:curl\w*|roll\w*|ball|kugel)\b",re.I),
+     re.compile(r"\b(?:defen\w*|protect\w*|predat\w*|spines?|stachel\w*|schutz|feinde)\b",re.I)),
+    (re.compile(r"\b(?:waterfalls?|wasserf\w*)\b.*\b(?:rainbows?|regenbogen)\b",re.I),
+     re.compile(r"\b(?:refra\w*|dispers\w*|reflect\w*|lichtbrech\w*)\b",re.I)),
+    (re.compile(r"\b(?:polar bears?|eisbär\w*)\b.*\b(?:skin|haut)\b",re.I),
+     re.compile(r"\b(?:melanin|pigment\w*|black skin|dark skin|schwarze haut|dunkle haut)\b",re.I)),
     (re.compile(r"\b(?:ships?\s+float|schiffe?\s+schwimm\w*|schwimm\w*\s+schiffe?)\b", re.I),
      re.compile(r"\b(?:buoyan\w*|displac\w*|density|auftrieb\w*|verdräng\w*|dichte)\b", re.I)),
     (re.compile(r"\b(?:star(?:e|es|ing)|gaze|staring)\b", re.I),

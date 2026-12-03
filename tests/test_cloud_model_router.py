@@ -316,7 +316,8 @@ def test_production_cpu_fallback_has_budget_even_when_cloud_deadline_is_consumed
     with patch("local_llm.complete_adaptive",return_value='{"answer":"ok"}') as local:
         with model_role("creative_reviewer",allow_reuse=True) as role:
             assert json.loads(router.complete(MESSAGES,schema=SCHEMA))=={"answer":"ok"}
-        assert local.call_args.kwargs["budget_seconds"]==130
+        assert local.call_args.kwargs["budget_seconds"]==240
+        assert local.call_args.kwargs["max_tokens"]<=850
         assert local.call_args.kwargs["max_tiers"]==1
     assert role["accepted"]==["local-qwen"]
 
@@ -334,3 +335,11 @@ def test_explicit_shared_quota_skips_sibling_endpoints():
     router=Router({"GROQ_API_KEY":"test","GEMINI_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"},send)
     router.complete(MESSAGES,schema=SCHEMA)
     assert calls==["openai/gpt-oss-120b","gemini-3.1-flash-lite"]
+
+
+def test_compact_writer_empty_blocks_are_not_accepted_json():
+    from simple_story import COMPACT_SCHEMA
+    import pytest
+    with pytest.raises(ModelError):
+        validate_json('{"title":"Test","narration":["A complete line."," "]}',COMPACT_SCHEMA)
+    assert validate_json('{"title":"Test","narration":["A complete line.","A second line."]}',COMPACT_SCHEMA)["title"]=="Test"

@@ -90,6 +90,21 @@ def validate_json(content,schema=None):
         from jsonschema import Draft202012Validator
         if not Draft202012Validator(schema).is_valid(data):
             raise ModelError(422)
+    # Empty narration blocks are schema-valid strings on several free
+    # endpoints. Reject them at the router, before wasting another complete
+    # writing/review cycle. Empty revision feedback remains legitimate.
+    properties=(schema or {}).get("properties",{})
+    if "title" in properties and "narration" in properties:
+        lines=data.get("narration")
+        if (not isinstance(data.get("title"),str) or not data["title"].strip()
+                or not isinstance(lines,list) or not 2<=len(lines)<=4
+                or any(not isinstance(x,str) or not x.strip() for x in lines)):
+            raise ModelError(422,"incomplete")
+    if "title" in properties and "scenes" in properties:
+        scenes=data.get("scenes")
+        if isinstance(scenes,list) and any(isinstance(x,dict) and
+                "narration" in x and not str(x["narration"]).strip() for x in scenes):
+            raise ModelError(422,"incomplete")
     return data
 
 class Router:
@@ -278,8 +293,13 @@ class Router:
                         # after the cloud chain consumed its shared deadline.
                         # Give this single fallback its own bounded budget;
                         # footage continues in parallel. No second CPU model.
-                        kwargs.update(prefer="fast",budget_seconds=130 if production_text else min(75,remaining),max_tiers=1)
-                    text=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
+                        kwargs.update(prefer="fast",budget_seconds=240 if production_text else min(75,remaining),max_tiers=1)
+                    local_tokens=max_tokens
+                    if production_text:
+                        # Compact narration and all-block review need short
+                        # answers, not the cloud model's 1600-token reserve.
+                        local_tokens=min(max_tokens,{"writer":500,"creative_reviewer":850,"fact_reviewer":650}[role["role"]])
+                    text=complete_adaptive(messages,schema=schema,max_tokens=local_tokens,
                                            temperature=temperature,**kwargs)
                     validate_json(text,schema)
                     if role and model in excluded:

@@ -92,6 +92,14 @@ PROFILES = {
         "caption_negative": r"\b(?:radio telescope|radio antenna|satellite dish|observatory dish|ground.based telescope|rocket launch|office building|research institute|drone footage|press conference|animation|diagram|poster|banner|flagpole|signboard)\b",
         "strict_caption": True,
     },
+    "polar_bear": {
+        "positive":("A real white polar bear, Ursus maritimus, walking, swimming or resting.",
+                    "A clearly recognizable polar bear in live action footage."),
+        "negative":("A brown or grizzly bear.","An American or Asian black bear.",
+                    "An empty snowy landscape or white plush toy."),
+        "caption_positive":r"\b(?:polar bears?|white bears?)\b",
+        "caption_negative":r"\b(?:brown bear|grizzly|black bear|panda|plush|toy bear)\b",
+    },
     'geyser': {
         'positive': ('A natural geothermal geyser shooting hot water and steam from the ground.', 'A steaming natural geyser pool at a geothermal site.'),
         'negative': ('Rain droplets on a window or glass.', 'A waterfall or ordinary river.', 'A manmade fountain or sprinkler.'),
@@ -182,6 +190,9 @@ def profile_for(topic, *, opening=False,theme_only=False):
         return PROFILES['octopus']
     if ({"space","telescope"} <= terms or "weltraumteleskop" in normalized):
         return PROFILES["space_telescope"]
+    from topic_footage import polar_bear_topic
+    if polar_bear_topic(topic):
+        return PROFILES["polar_bear"]
     if terms & {'geyser','geysir','geysire'}:
         return PROFILES['geyser']
     if is_black_sand_topic(topic):
@@ -237,7 +248,10 @@ def explicit_subject_metadata_conflict(topic, metadata):
 def animal_metadata_conflict(topic, metadata):
     """Explicit wrong species tags cannot be rescued by a generic herd score."""
     from question_grounding import animal_subjects
-    from topic_footage import words
+    from topic_footage import words,polar_bear_topic
+    if polar_bear_topic(topic):
+        tags=words(metadata)
+        return bool(tags & {"brown","grizzly","black","panda"}) and not {"polar","bear"}<=tags
     animals = animal_subjects(topic)
     if len(animals) != 1:
         return False
