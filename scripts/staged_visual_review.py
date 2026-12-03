@@ -310,6 +310,7 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
         start=float(timing["start"]); duration=float(timing["duration"])
         times=tuple(start+duration*f for f in (.15,.5,.85))
         subject=scene["plan"]["object"]
+        shot_topic=scene.get("countdown_subject_topic",topic) if footage.get("format")=="wildlife_countdown" else topic
         row={"index":scene["index"],"subject":subject,"sample_times":list(times)}
         try:
             frames=frame_reader(video,seconds=times)
@@ -320,7 +321,7 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             rows.append(row)
             continue
         try:
-            profile=profile_for(topic,opening=False,theme_only=True)
+            profile=profile_for(shot_topic,opening=False,theme_only=True)
             from hybrid_subject_guard import PROFILES
             semantic_subject="colorful autumn foliage" if profile is PROFILES["autumn_leaf_color"] else subject
             sig=secondary(frames,semantic_subject,semantic_subject)
@@ -341,10 +342,10 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             from scene_relevance import non_scene_metadata
             from hybrid_subject_guard import explicit_subject_metadata_conflict
             prior_captions=(prior.get("visual_language_review") or {}).get("models",{})
-            editorial_conflict=non_scene_metadata(topic,scene.get("source_title") or scene.get("metadata_text","")) or any(
-                v.get("state")=="observed" and non_scene_metadata(topic,v.get("caption","")) for v in prior_captions.values())
-            prior_conflict=(editorial_conflict or explicit_subject_metadata_conflict(topic,scene.get("source_title") or scene.get("metadata_text",""))
-                            or explicit_visual_disagreement(topic,subject,prior,prior.get("visual_language_review") or {}))
+            editorial_conflict=non_scene_metadata(shot_topic,scene.get("source_title") or scene.get("metadata_text","")) or any(
+                v.get("state")=="observed" and non_scene_metadata(shot_topic,v.get("caption","")) for v in prior_captions.values())
+            prior_conflict=(editorial_conflict or explicit_subject_metadata_conflict(shot_topic,scene.get("source_title") or scene.get("metadata_text",""))
+                            or explicit_visual_disagreement(shot_topic,subject,prior,prior.get("visual_language_review") or {}))
             if profile and profile.get("strict_caption"):
                 from hybrid_subject_guard import caption_state
                 prior_conflict=prior_conflict or not any(

@@ -95,6 +95,9 @@ def validate_result(video: Path, metadata: dict, captions: Path, footage_report:
             raise RuntimeError("theme_montage_unverified_timeline")
         if abs(float(track[-1]["end"]) - float(info["duration"])) > .5:
             raise RuntimeError("theme_montage_duration_mismatch")
+    if report.get("format")=="wildlife_countdown":
+        from countdown import validate_final_timeline
+        validate_final_timeline(report)
     # Exactly the same bound is checked during candidate selection and
     # FFmpeg segment preparation. Scene reports retain the measured resize.
     from media_validation import portrait_crop_allowed
@@ -199,9 +202,13 @@ def main(*, script_only=False):
                               stage='editorial_preflight',narration=[str(x.narration) for x in screenplay.scenes])
                 return 0
             enter('coverage_first_story')
-            palette,screenplay,pick,writer,evidence,prepared_voice=prepare_inputs(
-                studio,s,topic,story_callback=lambda evidence,plan,get_palette,checkpoint_context:draft_for_coverage(
-                    studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context))
+            from countdown import is_countdown,prepare_countdown
+            if is_countdown(topic):
+                palette,screenplay,pick,writer,evidence,prepared_voice=prepare_countdown(studio,s,topic,target.parent)
+            else:
+                palette,screenplay,pick,writer,evidence,prepared_voice=prepare_inputs(
+                    studio,s,topic,story_callback=lambda evidence,plan,get_palette,checkpoint_context:draft_for_coverage(
+                        studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context))
         except RuntimeError as source_error:
             if isinstance(source_error,CoverageInputError):
                 stage='verified_picture_preflight'
@@ -282,6 +289,9 @@ def main(*, script_only=False):
                          if x.get("attempt")==editorial.get("selected_attempt")), {})
         except (OSError,ValueError,TypeError):
             chosen={}
+        if footage.get("format")=="wildlife_countdown":
+            result["content_format"]="wildlife_countdown"
+            result["countdown_entries"]=footage.get("countdown_entries",[])
         result["audience_quality"]={"scores":chosen.get("scores",{}),
             "target_met":chosen.get("editorial_target_met") is True,
             "priority_10_of_10_model_goal_met":all(chosen.get("scores",{}).get(k)==10 for k in
@@ -336,7 +346,13 @@ def main(*, script_only=False):
                     rejected={x.get("sha256") for x in rows if x.get("index") in indices}
                     if not rejected:
                         rejected={x.get("sha256") for x in rows}
-                invalidate_clips(store,report.get("visual_topic",os.environ["VIDEO_TOPIC"]),rejected)
+                if report.get("format")=="wildlife_countdown":
+                    for question in {x.get("countdown_subject_topic") for x in rows if x.get("sha256") in rejected}:
+                        if question:
+                            entry_store=production_store(os.environ["VIDEO_TOPIC"]+" | "+question,s)
+                            invalidate_clips(entry_store,question,rejected)
+                else:
+                    invalidate_clips(store,report.get("visual_topic",os.environ["VIDEO_TOPIC"]),rejected)
             except (OSError,ValueError,TypeError,KeyError,AttributeError,UnboundLocalError):
                 pass
         logging.exception('Video production failed')

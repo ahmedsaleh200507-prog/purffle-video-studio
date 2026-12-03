@@ -444,7 +444,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # revisiting a failed alias. Retain the full budget if footage is
             # already available or there is no remaining distinct strategy.
             shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
-            if coverage_first and not items and len(fresh_queries-{query})>=2:
+            if coverage_first and not items and len(fresh_queries-{query})>=2 and not getattr(visuals,"_finish_candidate_budget",False):
                 shot_budget=min(shot_budget,95)
             attempted_here.add(query)
             visuals._shot_deadline = min(deadline, time.monotonic() + shot_budget,
@@ -759,7 +759,13 @@ def use_independent_montage(palette, media_map=None):
         if media_map is not None:
             media_map.clear()
             media_map.update(palette.media_map)
-        durations = allocate_durations(total,palette.capacities)
+        entry_groups=getattr(palette,"countdown_groups",None)
+        if entry_groups is not None:
+            from countdown import allocate_entry_durations
+            durations,entry_timing=allocate_entry_durations(timeline,palette.capacities,entry_groups,total)
+        else:
+            durations = allocate_durations(total,palette.capacities)
+            entry_timing=None
         shots = []
         start = 0.0
         for i,duration in enumerate(durations):
@@ -775,6 +781,13 @@ def use_independent_montage(palette, media_map=None):
                  "duration":round(s.duration,3),"verified_seconds":round(palette.capacities[i],3)}
                 for i,s in enumerate(shots)]
             report["actual_narration_with_end_pad_seconds"] = round(total,3)
+            if entry_timing is not None:
+                report["countdown_entries"]=entry_timing
+                for group in entry_timing:
+                    for j in group["shot_indices"]:
+                        report["visual_timeline"][j-1]["rank"]=group["rank"]
+                from countdown import validate_final_timeline
+                validate_final_timeline(report)
             write_json(path,report)
         return shots
     pipeline.split_shots = independent

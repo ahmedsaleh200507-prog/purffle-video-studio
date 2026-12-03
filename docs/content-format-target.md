@@ -10,7 +10,7 @@ User decision (2026-12-03): use CritterClipzLOL as the editorial format benchmar
 - The catalogue of 48 recent Shorts has a median duration of 58 seconds and median views of 44,035. All are Shorts; the dominant format is Top 5 wildlife discoveries. Several reached millions of views. This is descriptive evidence, not proof of causal retention performance.
 - Direct access to the supplied video's playback/transcript was unavailable. Exact caption typography, narration pace, transitions, soundtrack and shot timing are UNVERIFIED. Do not describe these as observed.
 
-## New production design (proposed; not yet implemented)
+## New production design (experimental implementation; live output not yet verified)
 - Produce original, curiosity-led ranked discoveries for user-selected topics. Default five entries, countdown 5 to 1, greatest editorial surprise last. Avoid unsupported superlatives or objective rankings; choose editorial order unless a reliable comparable measure exists.
 - Establish five distinct, relevant, evidence-backed subjects before drafting. Prefer compelling facts that can be illustrated by obtainable licensed camera footage.
 - Verify footage per entry, not generic montage across unrelated animals. Never show the wrong species under another entry's narration. Require all five entries for a Top 5; no silently omitted entries.
@@ -25,3 +25,7 @@ User decision (2026-12-03): use CritterClipzLOL as the editorial format benchmar
 2. Unit tests for exactly five unique entries, ranking labels, cross-entry footage mismatch, measured timing, and recovery of one failed entry without losing the other four.
 3. Produce one user-selected countdown test, inspect the actual MP4 and evidence before promoting the mode. Do not start a batch or replace the stable single-subject mode before verification.
 4. Record limitations and any quality regression. Do not claim exact visual similarity to the reference until its actual audiovisual content can be examined.
+
+## First pilot
+- Explicit countdown titles starting with Top 5 or 5 route to the new experimental wildlife countdown adapter. Other topics keep the old single-topic mode.
+- Pilot: Top 5 animals with surprising abilities. Five selected research questions cover gecko, dolphin, chameleon, crow and hummingbird; no prewritten facts. Entry-specific source retrieval and review, native Piper word timing, separate verified footage pools and final cross-entry checks. Actual visual similarity and 50–59s pacing are not yet verified.
