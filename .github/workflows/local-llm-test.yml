@@ -1,4 +1,4 @@
-name: '04 - Test Local Qwen CPU'
+name: '04 - Test Keyless Local CPU Models'
 on:
   workflow_dispatch:
   push:
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        tier: [fast, quality]
+        tier: [fast, quality, smollm, granite]
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       PURFFLE_LOCAL_LLM: '1'
@@ -26,6 +26,8 @@ jobs:
       PURFFLE_LOCAL_QUALITY: '1'
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
+      NVIDIA_API_KEY: ''
+      PURFFLE_LOCAL_PRIMARY: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,14 +43,14 @@ jobs:
           path: |
             .cache/local-llm/*.gguf
             .cache/local-llm/*.tar.gz
-          key: purffle-qwen-${{ matrix.tier }}-v1-${{ runner.os }}
+          key: purffle-local-${{ matrix.tier }}-v1-${{ runner.os }}
       - name: Run actual English and German structured inference with no API keys
         run: python scripts/local_llm.py
       - name: Preserve local startup diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: local-qwen-startup-${{ matrix.tier }}
+          name: local-model-startup-${{ matrix.tier }}
           path: .cache/local-llm/server-*.log
           include-hidden-files: true
           if-no-files-found: ignore
