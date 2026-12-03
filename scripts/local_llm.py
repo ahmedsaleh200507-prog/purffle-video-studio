@@ -21,6 +21,15 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "k2horizon7b": ("K2-Horizon-7B-Q4_K_M",
+        "https://huggingface.co/IFM/K2-Horizon-7B-GGUF/resolve/29b1cde/K2-Horizon-7B-Q4_K_M.gguf",
+        "eb89c15a0ae9712be2ee462bf43802de14200f20f93b73da6eb68c2ebdd28e4e",6*1024**3),
+    "k2horizon32b": ("K2-Horizon-32B-IQ2_XS",
+        "https://huggingface.co/bartowski/K2-Horizon-32B-GGUF/resolve/c9b7efe/K2-Horizon-32B-IQ2_XS.gguf",
+        "729ec000d3b8ce767877f1c74a16af6043fffba0136b0cbcfde97aefa16a9e3c",11*1024**3),
+    "k2mova36b": ("K2-Horizon-MoVA-36B-A4B-IQ2_XS",
+        "https://huggingface.co/bartowski/K2-Horizon-MoVA-36B-A4B-GGUF/resolve/498309d/K2-Horizon-MoVA-36B-A4B-IQ2_XS.gguf",
+        "58fe827191d60087ae8a43ea81a81d907243eedab1d257c27aa4a890d8df24dc",11*1024**3),
     "bonsai25_27b": ("Ternary-Bonsai-2.5-27B-Q2_0",
         "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093/Ternary-Bonsai-2.5-27B-Q2_0.gguf",
         "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",8*1024**3),
@@ -85,10 +94,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b","k2horizon7b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
