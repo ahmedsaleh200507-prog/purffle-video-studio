@@ -21,6 +21,19 @@ MODELS={"fast":(MODEL,MODEL_URL,MODEL_SHA,3*1024**3),
         "quality":(QUALITY_MODEL,QUALITY_URL,QUALITY_SHA,6*1024**3)}
 # Optional CPU candidates. The pinned file digest is checked before loading.
 MODELS.update({
+    "bonsai25_27b": ("Ternary-Bonsai-2.5-27B-Q2_0",
+        "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093/Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+        "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",8*1024**3),
+    "nanbeige43_33b": ("Nanbeige_Nanbeige4.3-33B-IQ2_S",
+        "https://huggingface.co/bartowski/Nanbeige_Nanbeige4.3-33B-GGUF/resolve/9beb684/Nanbeige_Nanbeige4.3-33B-IQ2_S.gguf",
+        "c84bc91903f913da29d635876fa504275964efc487a49950edb49dca4a9a0241",11*1024**3),
+    "spark26_4b": ("Spark-X2.6-4B-Q6_K_S",
+        "https://huggingface.co/bartowski/Spark-X2.6-4B-GGUF/resolve/5312f0a/Spark-X2.6-4B-Q6_K_S.gguf",
+        "c3042954a6c5395090435875cd6c5b5c6ccf349a6a9bb4a10e6c2886cdfd266f",4*1024**3),
+    # LFM Open License v1.0: commercial use subject to USD 10M annual revenue threshold.
+    "lfm25_24b": ("LFM2.5-24B-A2B-QAD-Q2_K_L",
+        "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF/resolve/d790f11/LFM2.5-24B-A2B-QAD-Q2_K_L.gguf",
+        "7c8e0365ca9cc40df48fd5b7cbc60476cc08e13c48750859751cb45880a2b4ca",10*1024**3),
     "inkling2mini": ("Inkling-2-Mini-IQ3_XXS",
         "https://huggingface.co/Xylolabs/Inkling-2-Mini-GGUF/resolve/7d027f2ab6a4daf6f009e31fd7cf3dfd322bb1d6/Inkling-2-Mini-IQ3_XXS.gguf",
         "9b82cbecbe7a102160a2de099b4828da5c3046c30614272431cb13bea207b2f7",11*1024**3),
@@ -72,10 +85,10 @@ ENGINE_SHA="7cff30bdd348bd2cf1b999e9323c97491d77dab4f5ce129629f590d75f9e6756"
 
 # Larger models are explicit opt-in experiments. Smaller contexts limit
 # KV-cache memory on a standard CPU runner. No paid runner is requested.
-HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini"}
+HEAVY_TIERS={"gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b"}
 
 def context_size(tier):
-    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b") else 8192
+    return 2048 if tier in ("gptoss20b","gemma426b","qwen38_27b","bonsai27b","muse30b","glm47flash","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b") else 4096 if tier in ("gemma412b_q5","ornith9b","nanbeige3b","spark26_4b") else 8192
 
 def check_heavy_disk(root,model_path,max_bytes):
     import shutil
@@ -262,7 +275,7 @@ class LocalQwen:
                     messages.insert(0,{"role":"system","content":"/no_think"})
             payload={"model":self.model,"messages":messages,"temperature":max(0.,min(.5,float(temperature))),
                      "max_tokens":min(4500,max(64,int(max_tokens))),"stream":False}
-            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash"):
+            if self.tier in ("quality","qwen35","gemma4e4b","gemma412b","gemma412b_q5","gemma426b","qwen38_27b","ornith9b","glm47flash","bonsai25_27b"):
                 payload["chat_template_kwargs"]={"enable_thinking":False}
             if self.tier in LANGUAGE_SENSITIVE_TIERS:
                 payload["seed"]=42
