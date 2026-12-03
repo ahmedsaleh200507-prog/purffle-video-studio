@@ -262,6 +262,7 @@ class LocalQwen:
     def __init__(self,tier="fast"):
         self.tier=tier
         self.context=context_size(tier)
+        self.check_context=False
         self.model,self.model_url,self.model_sha,self.max_bytes=MODELS[tier]
         self.lock=threading.RLock()
         self.process=None
@@ -329,7 +330,7 @@ class LocalQwen:
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
                 "--port",str(self.port),"--alias",self.model,"-ngl","0","-c",str(self.context),"-t",str(threads),
-                "-np","1","--no-webui"]+model_server_args(self.tier),stdout=self.log,stderr=subprocess.STDOUT,env=env)
+                "-np","1","--no-webui"]+(["--no-context-shift"] if self.check_context else [])+model_server_args(self.tier),stdout=self.log,stderr=subprocess.STDOUT,env=env)
             end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
                 session.trust_env=False
@@ -348,6 +349,27 @@ class LocalQwen:
             self.failed=True
             self.close()
             raise
+    def check_request_context(self,session,payload,deadline):
+        # Format the same conversation with the model's actual chat template,
+        # then tokenize locally. Never truncate the sources or schema.
+        template={k:v for k,v in payload.items() if k in
+                  ("messages","chat_template_kwargs","reasoning_effort","response_format")}
+        try:
+            url=f"http://127.0.0.1:{self.port}"
+            response=session.post(url+"/apply-template",json=template,timeout=min(30,_remaining(deadline)))
+            response.raise_for_status()
+            prompt=response.json()["prompt"]
+            response=session.post(url+"/tokenize",json={"content":prompt,"add_special":True,
+                                  "parse_special":True},timeout=min(30,_remaining(deadline)))
+            response.raise_for_status()
+            count=len(response.json()["tokens"])
+        except (ValueError,TypeError,KeyError,OSError) as exc:
+            raise RuntimeError("local_tokenizer_unavailable") from None
+        print("[LOCAL CONTEXT]",self.tier,"input_tokens=",count,"output_budget=",payload["max_tokens"],
+              "context=",self.context,flush=True)
+        if count+payload["max_tokens"]+32>self.context:
+            raise RuntimeError("local_context_overflow")
+
     def complete(self,messages,*,schema=None,max_tokens=3000,temperature=.2,deadline=None):
         import requests
         with self.lock:
@@ -382,6 +404,8 @@ class LocalQwen:
             try:
                 with requests.Session() as session:
                     session.trust_env=False
+                    if self.check_context:
+                        self.check_request_context(session,payload,deadline)
                     remaining=_remaining(deadline)
                     connect=min(5,remaining/4)
                     response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
@@ -405,6 +429,8 @@ class LocalQwen:
                 return content
             except Exception as exc:
                 # No prompt, source excerpts, model output or API secrets in error reports.
+                if str(exc) in {"local_context_overflow","local_tokenizer_unavailable"}:
+                    raise RuntimeError(str(exc)) from None
                 raise RuntimeError("Local Qwen JSON generation failed: "+type(exc).__name__) from None
 
 _INSTANCE=None
@@ -463,8 +489,10 @@ def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse
     if not critical:
         return quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
                                 excluded=excluded,allow_reuse=allow_reuse)
-    estimate=sum(len(str(m.get("content","")).encode("utf-8")) for m in messages)//2+256+int(max_tokens)
-    order=[t for t in TOP100_ROUTINE if estimate<=ranked_context_size(t)]
+    # Byte count is not token count. In particular English source prose and
+    # a large caller output reservation previously excluded every model.
+    # Actual template/tokenizer checks run on the chosen local server.
+    order=list(TOP100_ROUTINE)
     # Ranked cold candidates can be downloaded on demand; reuse a warm
     # suitable ranked model, never silently demote a writer to a small model.
     if "review" in role:
@@ -589,6 +617,12 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
         elif primary in MODELS and primary not in ("fast","quality"):
             order=[primary]+[tier for tier in order if tier!=primary]
         order=[tier for tier in order if tier not in _FAILED]
+        if ranked:
+            print("[LOCAL ROUTE]",role or "general","candidates=",",".join(order),
+                  "output_budget=",max_tokens,"request_bytes=",sum(len(str(m.get("content","")).encode("utf-8")) for m in messages),flush=True)
+        if not order and ranked:
+            raise RuntimeError("local_ranked_no_eligible_model")
+        failures=[]
         if max_tiers is not None:
             order=order[:max(1,int(max_tiers))]
         for tier in order:
@@ -604,6 +638,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                             check_ranked_memory(tier)
                             prepare_ranked_disk(worker.root,tier)
                             worker.context=ranked_context_size(tier)
+                            worker.check_context=True
                     else:
                         check_heavy_disk(worker.root,worker.root/(worker.model+".gguf"),worker.max_bytes)
                 if (not quota_free and deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
@@ -626,10 +661,11 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 return (answer,local_model_id(tier)) if return_model else answer
             except Exception as exc:
                 detail=str(exc)
-                category=(detail if detail in {"Local model stage budget exhausted","Local Qwen startup timeout","Local response failed requested schema"}
+                category=(detail if detail in {"Local model stage budget exhausted","Local Qwen startup timeout","Local response failed requested schema","local_context_overflow","local_tokenizer_unavailable","Insufficient available RAM for ranked model","Insufficient free disk for ranked model","Insufficient free disk for optional large local model"}
                           or detail.startswith("Local Qwen JSON generation failed: ") else type(exc).__name__)
                 print("[LOCAL ROUTER]",tier,"failed",category,flush=True)
-                if deadline is not None or (_INSTANCE is not None and _INSTANCE.failed):
+                failures.append(tier+":"+category)
+                if detail!="local_context_overflow" and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
                     _FAILED.add(tier)
                 if _INSTANCE is not None:
                     _INSTANCE.close()
@@ -637,6 +673,8 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             finally:
                 _GENERATING.clear()
                 print("[LOCAL STAGE TIMING]",tier,"wall_seconds=",round(time.monotonic()-started,2),flush=True)
+        if ranked:
+            raise RuntimeError("local_ranked_models_unavailable: "+("; ".join(failures) or "stage budget exhausted"))
         raise RuntimeError("All permitted local models unavailable")
 
 def local_completion(**kwargs):

@@ -131,6 +131,18 @@ def validate_json(content,schema=None):
             raise ModelError(422,"incomplete")
     return data
 
+def ranked_output_budget(schema,max_tokens):
+    # Limit only known compact schemas; never shrink a documentary chapter
+    # or generic unknown request. Validators and factual flags are unchanged.
+    fields=set((schema or {}).get("properties",{}))
+    if fields in ({"title","narration"},{"narration"},{"hook"}):
+        return min(max_tokens,512)
+    if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
+        return min(max_tokens,1600)
+    if {"exact_answer_supported","all_material_claims_supported","scene_checks"}<=fields:
+        return min(max_tokens,1600)
+    return max_tokens
+
 class Router:
     def __init__(self,env=None,post=None,clock=None):
         env=os.environ if env is None else env
@@ -261,6 +273,8 @@ class Router:
             from local_llm import complete_adaptive
             # A bounded stage with at most two models. Never switch on a
             # valid negative review, or send a request to an external API.
+            if self.ranked_local:
+                max_tokens=ranked_output_budget(schema,max_tokens)
             budget=900 if self.ranked_local else (600 if max_tokens>1600 else 360)
             text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                 temperature=temperature,prefer="quality",budget_seconds=budget,max_tiers=2,

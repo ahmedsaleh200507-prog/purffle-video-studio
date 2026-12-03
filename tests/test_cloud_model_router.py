@@ -161,6 +161,12 @@ class RouterTests(unittest.TestCase):
             with self.assertRaises(ModelError):
                 bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
 
+    def test_ranked_compact_output_reservation(self):
+        from cloud_model_router import ranked_output_budget
+        self.assertEqual(ranked_output_budget({"properties":{"title":{},"narration":{}}},4000),512)
+        self.assertEqual(ranked_output_budget({"properties":{"chapters":{}}},4000),4000)
+        self.assertEqual(ranked_output_budget({"properties":{"scores":{},"exact_question_answered":{},"no_unsupported_or_misleading_claims":{}}},4000),1600)
+
     def test_local_only_blocks_all_external_inference_even_with_keys(self):
         from cloud_model_router import enabled,model_role
         env={"PURFFLE_LOCAL_ONLY":"1","GROQ_API_KEY":"test","GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test"}

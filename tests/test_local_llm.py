@@ -122,11 +122,27 @@ class LocalLLMTests(unittest.TestCase):
         self.assertEqual(ranked_order([],300,role="creative_reviewer",warm="qwen35_35b",excluded={"local:qwen35_35b"})[0],"gemma426b")
         self.assertEqual(ranked_order([],300,role="writer",warm="qwen3_30b_instruct")[0],"qwen3_30b_instruct")
         self.assertEqual(ranked_order([],300,warm="fast")[0],"fast")
-        self.assertEqual(ranked_order([{"content":"x"*20000}],300,role="writer"),[])
+        # Characters are not tokens; actual local tokenizer decides fit.
+        self.assertEqual(ranked_order([{"content":"x"*20000}],300,role="writer")[0],"qwen35_35b")
         self.assertEqual(ranked_context_size("qwen35_35b"),8192)
         self.assertNotIn("fast",ranked_order([],300,role="writer"))
         self.assertIn("gemma327b",ranked_order([],300,role="writer"))
         self.assertNotIn("glm47flash",ranked_order([],300,role="writer"))
+
+    def test_ranked_actual_tokenizer_context_guard(self):
+        from local_llm import LocalQwen
+        worker=LocalQwen("qwen35_35b")
+        worker.context=8192
+        worker.port=12345
+        payload={"messages":[{"role":"user","content":"unchanged evidence"}],"max_tokens":512}
+        with patch("time.monotonic",return_value=0):
+            session=SimpleNamespace(post=lambda *a,**k: SimpleNamespace(
+                raise_for_status=lambda:None,json=lambda:{"prompt":"formatted","tokens":[0]*2000}))
+            worker.check_request_context(session,payload,100)
+            session.post=lambda *a,**k: SimpleNamespace(
+                raise_for_status=lambda:None,json=lambda:{"prompt":"formatted","tokens":[0]*8000})
+            with self.assertRaisesRegex(RuntimeError,"local_context_overflow"):
+                worker.check_request_context(session,payload,100)
 
     def test_ranked_disk_does_not_evict_user_cache(self):
         from local_llm import prepare_ranked_disk,MODELS

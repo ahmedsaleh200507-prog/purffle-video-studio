@@ -87,7 +87,14 @@ def story_payload(llm, topic, language, evidence, feedback=""):
         # Evidence object, not copied into every generation request.
         prompt["references"]=[{k:src[k] for k in ("id","excerpt","answer_scope","answer_passages") if k in src}
                               for src in sources]
-        result=llm.complete_json(COMPACT_SYSTEM,json.dumps(prompt,ensure_ascii=False),COMPACT_SCHEMA)
+        if os.getenv("PURFFLE_LOCAL_PROFILE")=="ranked":
+            # Remove exact duplicated passage data, not evidence. The full
+            # source stays available for independent fact checking.
+            for src in prompt["references"]:
+                passages=src.get("answer_passages")
+                if isinstance(passages,list) and all(isinstance(q,str) and q in src["excerpt"] for q in passages):
+                    src.pop("answer_passages",None)
+        result=llm.complete_json(COMPACT_SYSTEM,json.dumps(prompt,ensure_ascii=False,separators=(",",":")),COMPACT_SCHEMA)
         if not isinstance(result,dict) or set(result)!={"title","narration"} or not isinstance(result["narration"],list):
             raise ValueError("simple writer: invalid compact narration")
         title=result["title"]

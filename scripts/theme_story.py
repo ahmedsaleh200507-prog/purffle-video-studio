@@ -122,7 +122,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         kwargs={"target_scenes":targets} if audience_first and targets else {}
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                        if audience_first and "All configured text models unavailable" in str(exc):
+                        if audience_first and any(msg in str(exc) for msg in ("All configured text models unavailable","local_ranked_no_eligible_model","local_ranked_models_unavailable")):
                             raise
                         candidate = None
                 if candidate is None:
@@ -390,7 +390,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
-            if audience_first and "All configured text models unavailable" in str(exc):
+            if audience_first and any(msg in str(exc) for msg in ("All configured text models unavailable","local_ranked_no_eligible_model","local_ranked_models_unavailable")):
                 # The router already tried all healthy alternatives and one
                 # bounded CPU recovery. Do not spend two more empty attempts.
                 raise
