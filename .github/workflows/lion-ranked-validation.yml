@@ -1,0 +1,16 @@
+name: 'Validation - ranked local lion Short'
+run-name: 'Top-ranked local lion Short | comparison'
+on:
+  push:
+    branches: ['validation/lion-ranked-short']
+    paths: ['.github/workflows/lion-ranked-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lion:
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why do lions roar?'
+      artifact_group: lion-ranked
