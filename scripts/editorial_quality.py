@@ -439,9 +439,20 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
             "Do not classify genuinely wrong wording as a citation mismatch.")
     passages={}
     indexed_production=os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1"
-    if repair_anchors and (retry_reason or indexed_production):
+    if structured_failure or (repair_anchors and (retry_reason or indexed_production)):
         from science_sources import literal_source_passages
         passages=literal_source_passages(evidence,include_pairs=not indexed_production)
+    if structured_failure:
+        from claim_ledger import schema as ledger_schema
+        if not passages:
+            return {"state":"unavailable","reason":"No literal passages for claim ledger"}
+        schema["properties"]["claim_ledger"]=ledger_schema(passages,len(screenplay.scenes))
+        schema["required"].append("claim_ledger")
+        repair_instruction+=(" Return claim_ledger with a separate verbatim narration span for EVERY material factual assertion, including distinct assertions within a sentence. "
+            "Cover each sentence in each scene. Select actual literal passage IDs for each supported claim; preserve qualifiers and study context. "
+            "A nonfactual line must be explicitly classified and explained. Cite no passage when no relevant evidence exists. "
+            "For citation_mismatch select the actual alternative passage(s); for unsupported_claim, missing_evidence or ambiguous_context explain the reason. "
+            "Never label an unsupported metaphor as nonfactual to avoid review. Keep context strings short.")
     if repair_anchors:
         schema["properties"]["anchors"]={"type":"array","maxItems":4,"items":{"type":"object","properties":{
             "scene":{"type":"integer"},"claim":{"type":"string"},"source_id":{"type":"string"},"quote":{"type":"string"},
@@ -497,6 +508,15 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
                 or (passed and category!="none") or (not passed and category=="none")):
             return {"state":"unavailable","reason":"Fact review failure category is missing or inconsistent"}
         checks=result.get("scene_checks",[])
+        ledger=[]
+        if structured_failure:
+            from claim_ledger import validate as validate_ledger
+            try:
+                ledger=validate_ledger(result.get("claim_ledger"),[str(s.narration) for s in screenplay.scenes],passages,passed=passed)
+            except (ValueError,TypeError,KeyError):
+                return {"state":"unavailable","reason":"Incomplete or inconsistent material-claim ledger"}
+            if not passed and category!="none" and not any(row["status"]==category for row in ledger):
+                return {"state":"unavailable","reason":"Claim ledger and failure category disagree"}
         if passed:
             # A global yes is not an audit of every narration block.
             if (not isinstance(checks,list) or len(checks)!=len(screenplay.scenes) or
@@ -535,7 +555,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
                         "claim_anchors":anchors,"exact_answer_supported":False,
                         "all_material_claims_supported":False}
         return {"state":"passed" if passed else "rejected","reason":result["reason"][:700] or ("Supported by excerpts" if passed else "Material claim or causal answer not supported"),"scene_checks":checks,
-                "claim_anchors":anchors,**({"failure_category":category} if structured_failure else {}),
+                "claim_anchors":anchors,**({"failure_category":category,"claim_ledger":ledger} if structured_failure else {}),
                 **{k:result[k] for k in ("exact_answer_supported","all_material_claims_supported")}}
     except Exception as exc:
         return {"state":"unavailable","reason":"Independent semantic claim review unavailable: "+type(exc).__name__}

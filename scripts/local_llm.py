@@ -701,6 +701,11 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 failures.append("stage_budget_exhausted")
                 break
             started=time.monotonic()
+            telemetry=None
+            status,category="failed","interrupted"
+            if os.getenv("SCIENCE_REPORT"):
+                from model_telemetry import Attempt
+                telemetry=Attempt(tier,role,Path(os.getenv("PURFFLE_LOCAL_LLM_CACHE",".cache/local-llm")).resolve().parent,lambda:_INSTANCE)
             _GENERATING.set()
             try:
                 worker=instance(tier)
@@ -733,6 +738,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     from jsonschema import Draft202012Validator
                     if not Draft202012Validator(schema).is_valid(json.loads(answer)):
                         raise ValueError("Local response failed requested schema")
+                status,category="accepted_json","none"
                 return (answer,local_model_id(tier)) if return_model else answer
             except Exception as exc:
                 detail=str(exc)
@@ -749,6 +755,8 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     _INSTANCE=None
             finally:
                 _GENERATING.clear()
+                if telemetry is not None:
+                    telemetry.finish(status,category)
                 print("[LOCAL STAGE TIMING]",tier,"wall_seconds=",round(time.monotonic()-started,2),flush=True)
         if ranked:
             raise RuntimeError("local_ranked_models_unavailable: "+("; ".join(failures) or "stage budget exhausted"))

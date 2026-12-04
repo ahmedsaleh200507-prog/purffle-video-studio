@@ -107,8 +107,8 @@ _VISUAL_ONLY={"scripts/action_window.py","scripts/footage_search.py",
     "scripts/theme_montage.py","scripts/video_sources.py","scripts/staged_visual_review.py",
     "scripts/siglip_review.py","scripts/visual_language_review.py",
     "data/usgs_public_domain_video_catalog.json","data/freenaturestock_video_catalog.json"}
-_WRITER_ONLY={"scripts/simple_story.py","scripts/theme_story.py","scripts/editorial_quality.py"}
-_RESEARCH_ONLY={"scripts/science_sources.py","scripts/research_fallback.py","scripts/science_fact_guard.py"}
+_WRITER_ONLY={"scripts/simple_story.py","scripts/theme_story.py","scripts/editorial_quality.py","scripts/writer_preflight.py","scripts/claim_ledger.py"}
+_RESEARCH_ONLY={"scripts/science_sources.py","scripts/research_fallback.py","scripts/science_fact_guard.py","scripts/question_grounding.py"}
 
 def runtime_fingerprints(root):
     root=Path(root)

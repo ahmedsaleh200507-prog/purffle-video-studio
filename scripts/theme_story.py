@@ -264,7 +264,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # In #61 the same writer/editor gave a conflicting
                             # buoyancy explanation 9/10. Use the existing
                             # fact-only reviewer when independence is lost.
-                            if (writer_team and verdict.get("state")=="passed") or set(writer_role["accepted"]) & set(editor_role["accepted"]):
+                            if writer_team or set(writer_role["accepted"]) & set(editor_role["accepted"]):
                                 from editorial_quality import audit_claim_support
                                 with model_role("fact_reviewer",exclude=previous_models if writer_team else set(writer_role["accepted"]),allow_reuse=False) as independent:
                                     checked=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
@@ -326,13 +326,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                     v>=9 for v in quality["scores"].values()) and not quality.get("reviewer_model_reused")
                         if verdict["state"]=="rejected":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
+                        if writer_team and verdict["state"]=="passed" and not verdict.get("claim_ledger"):
+                            quality.update(state="science_review_unavailable",reason="Claim-level evidence ledger missing")
                     if os.getenv("PURFFLE_STRICT_AUDIENCE_TEXT")=="1":
                         from editorial_quality import enforce_audience_floor
                         quality=enforce_audience_floor(quality)
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
                             error="" if quality["state"] == "passed" else str(quality.get("reason") or quality.get("revision") or quality.get("error_type") or "review rejected"),
-                            checks=quality.get("claim_anchors",[]))
+                            checks=quality.get("independent_claim_review",{}).get("claim_ledger") or quality.get("claim_anchors",[]))
                 else:
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence)
             quality.update(attempt=attempt+1,editor_model_reused=bool(set(writer_role["accepted"]) & set(editor_role["accepted"])),

@@ -146,7 +146,7 @@ def ranked_output_budget(schema,max_tokens):
     if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
         return min(max_tokens,1600)
     if {"exact_answer_supported","all_material_claims_supported","scene_checks"}<=fields:
-        return min(max_tokens,1600)
+        return min(max_tokens,2400 if "claim_ledger" in fields else 1600)
     return max_tokens
 
 class Router:
