@@ -149,6 +149,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
                                  if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
+            if writer_team:
+                from writer_preflight import preflight_issues
+                issues=preflight_issues({"title":str(getattr(screenplay,"title","")),
+                    "narration":[str(s.narration) for s in screenplay.scenes]},settings.language)
+                if issues:
+                    raise RuntimeError("writer_preflight_rejected: "+", ".join(issues))
             if audience_first and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1" and os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1":
                 validate_unsourced_quantities(screenplay,topic,evidence=evidence,repair_optional_sentences=True)
                 pre_editorial_candidate=pre_editorial_target=None

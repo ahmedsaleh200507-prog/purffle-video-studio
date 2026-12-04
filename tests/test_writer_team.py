@@ -98,3 +98,38 @@ class WriterTeamTests(unittest.TestCase):
         llm=Mixed()
         choose_writer_team(llm,{"question":"Why roar?","language":"en"})
         self.assertEqual(len(llm.calls[-1][2]["anonymous_candidates"]),2)
+
+
+    def test_mixed_language_and_duplicate_never_reach_selector(self):
+        class Broken(FakeLLM):
+            def complete_json(self,system,user,schema):
+                result=super().complete_json(system,user,schema)
+                tier=current_model_role()["exact_tier"]
+                if tier==WRITER_TEAM[0]:
+                    return {"title":"A lion's call","narration":[
+                        "Lions use their roar to tell other lions that they are nearby.",
+                        "Löwen brüllen, um ihre Präsenz in der Savanne zu verkünden."]}
+                if tier==WRITER_TEAM[1]:
+                    block="A lion's roar carries far and it signals its territory."
+                    return {"title":"A lion's call","narration":[block,block]}
+                return result
+        llm=Broken()
+        with self.assertRaisesRegex(RuntimeError,"insufficient_candidates"):
+            choose_writer_team(llm,{"question":"Why do lions roar?","language":"en"})
+        self.assertFalse(any(c[0]=="writer_selection_reviewer" for c in llm.calls))
+
+    def test_sentence_mixed_language_and_scientific_name(self):
+        from writer_preflight import preflight_issues
+        draft={"title":"The lion's call","narration":[
+            "Panthera leo uses its roar to signal territory. Die Löwen rufen, weil sie ihr Revier verteidigen."]}
+        self.assertTrue(any("sentence:" in issue for issue in preflight_issues(draft,"en")))
+        self.assertEqual(preflight_issues({"title":"Panthera leo","narration":[
+            "Panthera leo uses its roar to signal territory.","The sound carries across the savanna."]},"en"),[])
+
+    def test_named_operation_is_not_animal_evidence(self):
+        from question_grounding import named_domain_collision, reference_relevant
+        title="Multidisciplinary Operational Leadership and Proactive Risk Management for Safe Hospital Relocation During Operation Roaring Lion."
+        excerpt="During Operation Roaring Lion, Carmel Medical Center relocated inpatient activity to a fortified hospital."
+        self.assertTrue(named_domain_collision("Why do lions roar?",title,excerpt))
+        self.assertFalse(reference_relevant("Why do lions roar?",title,excerpt))
+        self.assertFalse(named_domain_collision("Why do lions roar?","Roar Data: Redefining a Lion's Roar Using Machine Learning.","African lions emit a roaring bout for territorial advertisement."))

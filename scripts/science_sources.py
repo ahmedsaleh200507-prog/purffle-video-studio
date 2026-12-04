@@ -1302,7 +1302,11 @@ def screen_answer_sources(llm,topic,bundle):
         "required":["source_id","quote"],"additionalProperties":False}},
         "answer_scope":{"type":"string","enum":["direct","observed_pattern","partial","none"]}},
         "required":["selected","answer_scope"],"additionalProperties":False}
-    sources={str(s.get("id","")):s for s in bundle.sources}
+    from question_grounding import named_domain_collision
+    sources={str(s.get("id","")):s for s in bundle.sources
+             if not named_domain_collision(topic,str(s.get("title","")),str(s.get("excerpt","")))}
+    if not sources:
+        raise RuntimeError("science_sources_unavailable: all candidates are wrong-domain sources")
     # The source gate sees bounded, real excerpts; keep the exact same
     # passages available to writer and verifier afterwards.
     sources={k:dict(s,excerpt=(relevant_extract(str(s.get("excerpt","")),topic,(),limit=3500)
@@ -1535,6 +1539,9 @@ def audience_reference_priority(topic,sources):
         len(wanted & words(str(s.get("excerpt",""))))),reverse=True)
 
 def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None,screen=True):
+    # The opt-in writer team must not receive merely retrieved, unscreened sources.
+    if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
+        screen=True
     plan=search_plan
     if plan is None:
         plan=plan_research_search(llm,topic,language)

@@ -103,8 +103,24 @@ _INTENT = (
 def animal_subjects(topic):
     return named_animal_terms(topic)
 
+def named_domain_collision(topic, title, excerpt):
+    """Explicit named operation/clinical collision for animal questions."""
+    if not animal_subjects(topic):
+        return False
+    # A legitimate question about an operation or clinical study is different.
+    if re.search(r"\b(?:operation|military|hospital|clinic\w*|patient\w*|krieg|krankenhaus|klinik\w*)\b", topic, re.I):
+        return False
+    lead = title + " " + excerpt[:1200]
+    named_operation = re.search(r"\boperation\s+[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?", title)
+    clinical = re.search(r"\b(?:hospital|inpatient|clinical|patient safety|medical center|health care campus|krankenhaus|patienten)\b", lead, re.I)
+    operational = re.search(r"\b(?:relocation|evacuation|hostilities|military|risk management|verlegung|evakuierung)\b", lead, re.I)
+    return bool(named_operation and (clinical or operational))
+
+
 def reference_relevant(topic, title, excerpt):
     """Reject explicit wrong-domain meanings, not every ambiguous title."""
+    if named_domain_collision(topic,title,excerpt):
+        return False
     if (re.search(r"\((?:disambiguation|begriffsklärung)\)\s*$", title, re.I)
             or re.search(r"\b(?:may(?: also)? refer to|can(?: also)? refer to)\s*:", excerpt[:400], re.I)):
         return False

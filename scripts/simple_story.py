@@ -69,17 +69,10 @@ COMPACT_SYSTEM=(
 )
 
 def draft_language_matches(draft,language):
-    """Reject clear EN/DE mismatches; ambiguous short text still reaches editor."""
-    import re
-    lang=str(language or "").lower()[:2]
-    if lang not in ("en","de"):
-        return True
-    words=re.findall(r"[^\W\d_]+"," ".join(draft["narration"]).casefold())
-    en=set("the a an is are was were it its this that these those of to in on for with and or but not can could they their them from by as when why how what which".split())
-    de=set("der die das den dem des ein eine einer einen einem ist sind war waren es sie ihr ihre ihren nicht und oder aber zu im ins mit von für auf aus sich dass weil kann können wird werden wie warum was".split())
-    counts={"en":sum(w in en for w in words),"de":sum(w in de for w in words)}
-    other="de" if lang=="en" else "en"
-    return not (counts[other]>=3 and counts[other]>=2*max(1,counts[lang]))
+    """Check title, each narration block and sufficiently long sentences."""
+    from writer_preflight import language_issues
+    return not language_issues(draft,language)
+
 
 def choose_writer_team(llm, prompt):
     """Three independently assigned writers; blind selector cannot be a writer."""
@@ -87,8 +80,10 @@ def choose_writer_team(llm, prompt):
     from local_llm import WRITER_TEAM,local_model_id,MODELS
     import random
     outer=current_model_role()
+    from writer_preflight import preflight_issues
     candidates=[]
     authors=[]
+    rejected=[]
     # Save real drafts even if the selector or later video stage fails.
     from pathlib import Path
     import hashlib
@@ -98,10 +93,11 @@ def choose_writer_team(llm, prompt):
     if os.getenv("SCIENCE_REPORT") and os.getenv("PURFFLE_TEXT_RECOVERY")=="1":
         try:
             record=json.loads(report_path.read_text(encoding="utf-8"))["rounds"][request_hash]
+            rejected.extend(record.get("rejected",[]))
             for item in record["drafts"]:
                 if item["model"] in WRITER_TEAM:
                     validate_json(json.dumps(item["draft"]),COMPACT_SCHEMA)
-                    if draft_language_matches(item["draft"],prompt.get("language")):
+                    if not preflight_issues(item["draft"],prompt.get("language")):
                         saved[item["model"]]=item["draft"]
         except (OSError,ValueError,TypeError,KeyError,RuntimeError):
             saved={}
@@ -114,7 +110,7 @@ def choose_writer_team(llm, prompt):
             previous=json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError,ValueError):
             pass
-        previous.setdefault("rounds",{})[request_hash]={"question":prompt.get("question"),"language":prompt.get("language"),"drafts":[{"model":t,"draft":d} for t,d in candidates],"selected_model":selected[0]}
+        previous.setdefault("rounds",{})[request_hash]={"question":prompt.get("question"),"language":prompt.get("language"),"drafts":[{"model":t,"draft":d} for t,d in candidates],"selected_model":selected[0],"rejected":rejected}
         try:
             write_json(report_path,previous)
         except OSError as exc:
@@ -134,15 +130,20 @@ def choose_writer_team(llm, prompt):
             validate_json(json.dumps(draft),COMPACT_SCHEMA)
             if assignment["accepted"]!=[local_model_id(tier)]:
                 raise RuntimeError("writer assignment mismatch")
-            if not draft_language_matches(draft,prompt.get("language")):
+            issues=preflight_issues(draft,prompt.get("language"))
+            if issues:
                 retry_tiers.append(tier)
-                print("[WRITER TEAM] rejected wrong language",tier,flush=True)
+                rejected.append({"model":tier,"draft":draft,"issues":issues})
+                persist()
+                print("[WRITER TEAM] rejected preflight",tier,issues,flush=True)
                 continue
             candidates.append((tier,draft))
             authors.extend(assignment["accepted"])
             persist()
             print("[WRITER TEAM] candidate",tier,"generated",flush=True)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
+            rejected.append({"model":tier,"issues":["writer_error:"+type(exc).__name__]})
+            persist()
             print("[WRITER TEAM] candidate",tier,"failed",type(exc).__name__,flush=True)
             if type(exc).__name__=="LLMError":
                 retry_tiers.append(tier)
@@ -153,13 +154,20 @@ def choose_writer_team(llm, prompt):
                 with model_role("writer",exact_tier=tier) as assignment:
                     draft=llm.complete_json(COMPACT_SYSTEM+" Explicitly obey the requested language and JSON schema. Return no additional fields.",request,COMPACT_SCHEMA)
                 validate_json(json.dumps(draft),COMPACT_SCHEMA)
-                if assignment["accepted"]!=[local_model_id(tier)] or not draft_language_matches(draft,prompt.get("language")):
+                if assignment["accepted"]!=[local_model_id(tier)]:
+                    continue
+                issues=preflight_issues(draft,prompt.get("language"))
+                if issues:
+                    rejected.append({"model":tier,"draft":draft,"issues":issues})
+                    persist()
                     continue
                 candidates.append((tier,draft))
                 authors.extend(assignment["accepted"])
                 persist()
                 print("[WRITER TEAM] corrected candidate",tier,flush=True)
             except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
+                rejected.append({"model":tier,"issues":["writer_retry_error:"+type(exc).__name__]})
+                persist()
                 print("[WRITER TEAM] correction failed",tier,type(exc).__name__,flush=True)
             if len(candidates)>=2:
                 break
