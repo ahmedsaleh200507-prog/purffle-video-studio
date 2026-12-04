@@ -98,6 +98,34 @@ def ranked_candidates(verdict, anonymous):
         raise RuntimeError("writer_team_inconsistent_ranking")
     return ranked
 
+def normalize_weighted_ranking(verdict,anonymous):
+    from editorial_quality import weighted_score
+    ids={row["id"] for row in anonymous}
+    rows=verdict["ranking"]
+    if len(rows)!=len(ids) or {r["id"] for r in rows}!=ids:
+        raise RuntimeError("writer_team_incomplete_ranking")
+    original=verdict["winner"]
+    for row in rows:
+        row["dimensions"]={k:int(v) for k,v in row["dimensions"].items()}
+        row["score"]=weighted_score(row["dimensions"])
+    eligible=[r for r in rows if r["eligible"]]
+    if eligible:
+        if max(r["score"] for r in eligible)<50:
+            raise RuntimeError("writer_team_low_quality_ranking: no eligible draft above 49/100")
+        highest=max(r["score"] for r in eligible)
+        tied=[r for r in eligible if r["score"]==highest]
+        # For a genuine equal score, use the model's explicit blind choice,
+        # not arbitrary candidate order. Otherwise use the computed score.
+        if len(tied)>1 and original not in {r["id"] for r in tied}:
+            raise RuntimeError("writer_team_ambiguous_weighted_tie")
+        winner=original if original in {r["id"] for r in tied} else tied[0]["id"]
+        rows.sort(key=lambda r:r["id"]==winner,reverse=True)
+    else:
+        winner="none"
+    verdict["model_reported_winner"]=original
+    verdict["winner"]=winner
+
+
 def choose_writer_team(llm, prompt):
     """Three independently assigned writers; blind selector cannot be a writer."""
     from cloud_model_router import current_model_role, model_role, validate_json
@@ -243,8 +271,13 @@ def choose_writer_team(llm, prompt):
     if external:
         from editorial_quality import DIMENSIONS
         fields=schema["properties"]["ranking"]["items"]
-        fields["properties"]["dimensions"]={"type":"object","properties":{k:{"type":"integer","minimum":1,"maximum":10} for k in DIMENSIONS},"required":list(DIMENSIONS),"additionalProperties":False}
+        # Numeric min/max grammar generated seven 1s for every candidate in
+        # the live integration test. Explicit enum tokens and no redundant
+        # model-calculated aggregate score avoid that failure mode.
+        fields["properties"]["dimensions"]={"type":"object","properties":{k:{"type":"string","enum":[str(i) for i in range(1,11)]} for k in DIMENSIONS},"required":list(DIMENSIONS),"additionalProperties":False}
         fields["required"].append("dimensions")
+        del fields["properties"]["score"]
+        fields["required"].remove("score")
     from writer_preflight import repetition_advisories
     overlap={row["id"]:repetition_advisories(row) for row in anonymous}
     review_prompt={**prompt,"anonymous_candidates":anonymous}
@@ -253,7 +286,7 @@ def choose_writer_team(llm, prompt):
     weighted_instruction=""
     if external:
         from editorial_quality import WEIGHTS
-        weighted_instruction=" Also give each candidate a 1–10 dimensions rating. Weights (sum 100): "+json.dumps(WEIGHTS)+". The score is the weighted sum divided by ten. Rank eligible drafts by this weighted score."
+        weighted_instruction=" For this schema do NOT output an aggregate score field: instead rate EVERY dimension with a string from '1' (very poor) through '10' (excellent). 8 means strong, 9 exceptional. Weights: "+json.dumps(WEIGHTS)+". Rank eligible candidates by the weighted dimensions and select the best; give actual differentiated ratings, not placeholders."
     with model_role("writer_selection_reviewer",exclude={local_model_id(t) for t in WRITER_TEAM},allow_reuse=False) as selector:
         verdict=llm.complete_json(
             "You are a blind bilingual Shorts editor. Compare all candidate narrations against the supplied source text and exact question. "
@@ -268,12 +301,7 @@ def choose_writer_team(llm, prompt):
     if external:
         from editorial_quality import weighted_score
         # Recompute the arithmetic rather than trusting model-calculated sums.
-        verdict["model_reported_winner"]=verdict["winner"]
-        for row in verdict["ranking"]:
-            row["model_reported_score"]=row["score"]
-            row["score"]=weighted_score(row["dimensions"])
-        eligible=sorted((r for r in verdict["ranking"] if r["eligible"]),key=lambda r:r["score"],reverse=True)
-        verdict["winner"]=eligible[0]["id"] if eligible else "none"
+        normalize_weighted_ranking(verdict,anonymous)
     ranked=ranked_candidates(verdict,anonymous)
     ranking.extend({**row,"model":candidates[int(row["id"])-1][0]} for row in ranked)
     persist()

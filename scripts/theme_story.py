@@ -194,7 +194,16 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if audience_first:
                     if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
                         raise RuntimeError("science_sources_unavailable: no source text for review")
-                    quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
+                    prior_creative=None
+                    if parallel:
+                        from parallel_stages import previous_creative_review
+                        prior_creative=previous_creative_review(screenplay,evidence,set(writer_role["accepted"]))
+                    if prior_creative is not None:
+                        quality=prior_creative
+                        editor_role["accepted"].append("local:gptoss20b")
+                        print("[CHECKPOINT RESUMED] exact prior GPT-OSS style assessment; new independent fact review required",flush=True)
+                    else:
+                        quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                     if quality["state"]=="unavailable" and editor_role["accepted"]:
                         with model_role("creative_reviewer",exclude=set(editor_role["accepted"])|set(writer_role["accepted"]) if writer_team else set(editor_role["accepted"]),allow_reuse=not writer_team) as alternate_editor:
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)

@@ -54,3 +54,48 @@ def test_gptoss_reserved_for_retention_editor():
         assert team_review_order(order,"creative_reviewer")[0]=="gptoss20b"
         assert "gptoss20b" not in team_review_order(order,"writer_selection_reviewer")
         assert team_review_order(order,"fact_reviewer")[0]=="qwen35"
+
+
+def test_weighted_rank_uses_dimensions_and_explicit_tie_break():
+    from simple_story import normalize_weighted_ranking,ranked_candidates
+    import pytest
+    ids=[{"id":"1"},{"id":"2"},{"id":"3"}]
+    verdict={"winner":"2","ranking":[{"id":i,"eligible":True,"dimensions":{k:v for k in WEIGHTS}} for i,v in [("1","8"),("2","9"),("3","7")]]}
+    normalize_weighted_ranking(verdict,ids)
+    assert ranked_candidates(verdict,ids)[0]["id"]=="2"
+    assert verdict["ranking"][0]["score"]==90
+    low={"winner":"2","ranking":[{"id":i["id"],"eligible":True,"dimensions":{k:"1" for k in WEIGHTS}} for i in ids]}
+    with pytest.raises(RuntimeError,match="low_quality"):
+        normalize_weighted_ranking(low,ids)
+
+def test_indexed_review_requires_all_sentences_and_does_not_invent_claims():
+    import pytest
+    from claim_ledger import indexed_verdict
+    texts=["A lion can roar three miles.","Roaring identifies individuals. It strengthens the pride's bond."]
+    passages={"p1":("source","A lion’s roar can be heard up to 3 miles (4.8 kilometers) away."),
+              "p2":("source","It identifies individuals, strengthens the pride’s bond, and lets other lions know of the pride’s domain.")}
+    sources=[{"id":"source","excerpt":" ".join(q for _,q in passages.values())}]
+    def row(assertion,status,pids):
+        return [{"assertion":assertion,"status":status,"passage_ids":pids,"reason":"Check against the exact excerpt."}]
+    good={"exact_answer_supported":True,"reason":"Complete","central":{"sentence_id":"s2_1","passage_id":"p2"},
+          "sentence_reviews":{"s1_1":row("range","supported",["p1"]),"s2_1":row("identity","supported",["p2"]),"s2_2":row("bond","supported",["p2"])}}
+    result=indexed_verdict(good,texts,passages,sources,"Why do lions roar?")
+    assert result["state"]=="passed" and len(result["claim_ledger"])==3
+    assert result["claim_ledger"][2]["claim"]==texts[1].split(". ")[1]
+    incomplete={**good,"sentence_reviews":{k:v for k,v in good["sentence_reviews"].items() if k!="s2_2"}}
+    with pytest.raises(ValueError,match="sentence IDs"):
+        indexed_verdict(incomplete,texts,passages,sources,"Why do lions roar?")
+    bad={**good,"sentence_reviews":{**good["sentence_reviews"],"s2_2":row("bond","unsupported_claim",[])}}
+    result=indexed_verdict(bad,texts,passages,sources,"Why do lions roar?")
+    assert result["state"]=="rejected" and result["failure_category"]=="unsupported_claim"
+    assert result["claim_ledger"][2]["status"]=="unsupported_claim"
+
+def test_prior_run_recovery_identity_bound_to_old_run():
+    from parallel_stages import origin
+    import pytest
+    env={"PURFFLE_RECOVERY_RUN_ID":"47385631666","PURFFLE_RECOVERY_SHA":"a"*40,"PURFFLE_PARALLEL_STAGE":"editor"}
+    with patch.dict(os.environ,env):
+        assert origin()=={"revision":"a"*40,"run_id":"47385631666"}
+    with patch.dict(os.environ,{**env,"PURFFLE_PARALLEL_STAGE":"writer"}):
+        with pytest.raises(ValueError):
+            origin()

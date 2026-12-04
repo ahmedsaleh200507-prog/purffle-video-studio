@@ -4,9 +4,19 @@ import os
 from pathlib import Path
 from production_checkpoint import signature,write,read,evidence_data,evidence_from,production_store
 
+def origin():
+    previous=os.getenv("PURFFLE_RECOVERY_RUN_ID")
+    revision=os.getenv("PURFFLE_RECOVERY_SHA")
+    if previous or revision:
+        import re
+        if os.getenv("PURFFLE_PARALLEL_STAGE")!="editor" or not previous or not revision or not previous.isdigit() or not re.fullmatch(r"[a-f0-9]{40}",revision):
+            raise ValueError("Invalid prior-run recovery scope")
+        return {"revision":revision,"run_id":previous}
+    return {"revision":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"]}
+
 def identity(prompt):
     from simple_story import COMPACT_SYSTEM,COMPACT_SCHEMA
-    return {"revision":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],
+    return {**origin(),
             "prompt_sha256":signature({"prompt":{k:v for k,v in prompt.items() if k!="previous_draft_feedback"},
                                         "system":COMPACT_SYSTEM,"schema":COMPACT_SCHEMA})}
 
@@ -44,8 +54,7 @@ def execute(studio,settings,topic):
     stage=os.environ["PURFFLE_PARALLEL_STAGE"]
     out=Path("stage-output")
     out.mkdir(exist_ok=True)
-    scope={"revision":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"],
-           "topic":topic,"language":settings.language}
+    scope={**origin(),"topic":topic,"language":settings.language}
     if stage=="research":
         evidence,plan=discover_answer_evidence(topic,settings.language,studio.llm,
             search_plan=(topic,()) if settings.language=="en" else None,screen=True)
@@ -136,6 +145,45 @@ def main():
                       SCIENCE_REPORT=str(target/"science-report.json"),PURFFLE_REVIEWED_SCRIPT=str(target/"reviewed-script.json"))
     from render_job import main as render
     return render()
+
+
+
+def previous_creative_review(screenplay,evidence,excluded):
+    """Reuse only an exact prior GPT-OSS style verdict, never its science verdict."""
+    from editorial_quality import weighted_score,WEIGHTS,validate_claim_anchors
+    if not os.getenv("PURFFLE_RECOVERY_RUN_ID") or not os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+        return None
+    directory=Path(os.environ["PURFFLE_PARALLEL_WRITER_DIR"])/"editor-diagnostics"
+    try:
+        old=read(directory/"editorial-quality-report.json")
+        science=read(directory/"science-report.json")
+        sources={s["id"]:(s["url"],s["excerpt"]) for s in evidence.sources}
+        prior_sources={s["id"]:(s["url"],s["reviewed_excerpt"]) for s in science["sources"]}
+        if sources!=prior_sources or "local:gptoss20b" in excluded:
+            return None
+        narration=[str(s.narration) for s in screenplay.scenes]
+        for quality in reversed(old["attempts"]):
+            if (quality.get("narration")!=narration or quality.get("editor_models")!=["local:gptoss20b"]
+                or quality.get("state")!="science_review_unavailable"
+                or quality.get("independent_claim_review",{}).get("state")!="unavailable"
+                or quality.get("editor_model_reused") is not False
+                or not all(quality.get(k) is True for k in ("exact_question_answered","no_unsupported_or_misleading_claims","has_concrete_supported_surprise"))
+                or quality.get("weighted_score")!=weighted_score(quality["scores"])
+                or quality["weighted_score"]<85 or min(quality["scores"].values())<8
+                or quality.get("weights")!=WEIGHTS
+                or not validate_claim_anchors(quality.get("claim_anchors"),narration,evidence.sources,topic=evidence.topic)):
+                continue
+            keys=("scores","exact_question_answered","no_unsupported_or_misleading_claims","has_concrete_supported_surprise",
+                  "claim_anchors","anchor_scope","anchor_state","revision","target_score","minimum_each","scope")
+            result={k:quality[k] for k in keys if k in quality}
+            # Prior output omitted material checks; the new independent audit
+            # must review every assertion. Reuse style scores only.
+            result.update(state="revision_required",fact_review_pending=True,editorial_target_met=False,
+                          previous_creative_review={"run_id":os.environ["PURFFLE_RECOVERY_RUN_ID"],"model":"local:gptoss20b","scope":"identical source and narration, style assessment only"})
+            return result
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return None
+    return None
 
 if __name__=="__main__":
     raise SystemExit(main())
