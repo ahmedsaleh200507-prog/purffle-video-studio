@@ -15,6 +15,56 @@ import re
 import time
 
 COVERAGE_SHOT_BUDGET = 150
+THEME_COMPARE_SECONDS = 85.
+THEME_PREFERRED_MAX_CUT = 6.5
+
+def preferred_theme_cuts(total):
+    return max(1,min(10,math.ceil(float(total)/4.8)))
+
+def theme_search_requests(candidates, need):
+    """Offer each grounded thematic composition before retrying aliases."""
+    rows=list(candidates)
+    for seconds in (min(6.5,max(4.5,float(need))),4.5,9.,3.5):
+        for row in rows:
+            yield row,seconds
+
+def choose_best_theme_indices(total, capacities, scores, queries, opening_indices):
+    """Bounded best-of montage, with measured capacity and verified opening.
+    The preferred cut length/count are soft pacing goals, not new rejection
+    gates. Never manufacture seconds, repeat footage, or edit the narration.
+    """
+    from itertools import combinations
+    n=len(capacities)
+    if not 1<=n<=12 or len(scores)!=n or len(queries)!=n:
+        raise ValueError("invalid bounded theme candidate pool")
+    openings=set(opening_indices)
+    if not openings or not openings<=set(range(n)):
+        raise ValueError("theme montage requires a verified opening")
+    total=float(total)
+    preferred=preferred_theme_cuts(total)
+    best=None
+    for count in range(1,n+1):
+        for indices in combinations(range(n),count):
+            if not openings.intersection(indices) or sum(capacities[i] for i in indices)+1e-6<total:
+                continue
+            try:
+                durations=allocate_durations(total,[capacities[i] for i in indices])
+            except (ValueError,RuntimeError):
+                continue
+            excess=max(0.,max(durations)-THEME_PREFERRED_MAX_CUT)
+            # Favor good pacing first; then the desired number of shots, then
+            # actual-frame editorial merit and distinct grounded search angles.
+            unique=len({str(queries[i]).casefold() for i in indices})
+            average=sum(float(scores[i]) for i in indices)/count
+            quality=average+8.*unique/count
+            rank=(-round(excess,3),-abs(count-preferred),round(quality,4),
+                  min(float(scores[i]) for i in indices),tuple(-i for i in indices))
+            if best is None or rank>best[0]:
+                best=(rank,list(indices))
+    if best is None:
+        raise RuntimeError("theme_montage_insufficient_verified_seconds")
+    return best[1]
+
 
 def coverage_extension_budget(gap, resume_only=False):
     # Spend more time only while required coverage is missing. A small gap
@@ -317,7 +367,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     desired = float(resume_total) if resume_total is not None else 30.0 if coverage_first else total_target(script, settings.language)
     # Three to five shots preferred; more short real shots are allowed if
     # necessary. This target is based on total speech, never scene count.
-    preferred = max(3, min(5, math.ceil(desired / 8)))
+    best_of=coverage_first and os.getenv("PURFFLE_THEME_BEST_OF")=="1"
+    preferred = preferred_theme_cuts(desired) if best_of else max(3, min(5, math.ceil(desired / 8)))
     # Longer screened intervals give the montage usable flexibility without
     # requiring every clip to match a spoken block.
     normal_need = min(9.0, max(6.0, desired / preferred + 1.0))
@@ -327,7 +378,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
     # The opening must not spend its whole budget proving a 20s take.
     # Normal cuts first; a long distinct source remains a coverage fallback.
-    pending = iter(interval_requests(candidates, normal_need))
+    pending = iter(theme_search_requests(candidates,normal_need) if best_of else interval_requests(candidates, normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
     if coverage_first and stage_cache is not None:
@@ -378,7 +429,21 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # actual speech requires more short genuine clips.
             if len(items)>=(12 if known_target or not coverage_first else 5):
                 break
-            if coverage_first and not measured:
+            if best_of and known_target:
+                if not measured:
+                    target=float(actual)
+                preferred_count=preferred_theme_cuts(target)
+                if usable_picture_pool(capacities,target):
+                    # Compare surplus distinct, verified clips after coverage
+                    # has been reached. Bounded extra work; a valid first pool
+                    # remains intact if alternatives are unavailable.
+                    balanced=sum(min(c,THEME_PREFERRED_MAX_CUT) for c in capacities)+1e-6>=target
+                    if balanced and len(items)>=min(12,preferred_count+1):
+                        break
+                    variety_until=variety_until or min(deadline,time.monotonic()+THEME_COMPARE_SECONDS)
+                    if time.monotonic()>=variety_until:
+                        break
+            if coverage_first and not measured and not (best_of and known_target):
                 if actual is not None and 0<actual<60:
                     target=float(actual)
                     available=sum(capacities)
@@ -392,7 +457,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                             break
                     elif available>=12. and 0<target-available<=1.5:
                         break
-            if measured and usable_picture_pool(capacities,target):
+            if measured and not best_of and usable_picture_pool(capacities,target):
                 if not coverage_first or len(items)>=4 or max(allocate_durations(target,capacities))<=max(12.,target/2):
                     break
                 variety_until=variety_until or min(deadline,time.monotonic()+25)
@@ -416,7 +481,11 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             except StopIteration:
                 break
             query = plan["visual_search_query"]
-            if coverage_first and not measured and variety_until is None and need>4.5:
+            if best_of and known_target and variety_until is None:
+                # The actual voice duration determines pacing, not the
+                # number or semantics of spoken sentences.
+                need=min(need,max(4.5,min(6.5,target/preferred_theme_cuts(target)+.5)))
+            if coverage_first and not best_of and not measured and variety_until is None and need>4.5:
                 actual=measured_target()
                 if actual is not None and 0<actual<60 and sum(capacities)<actual:
                     # Divide the measured gap among the remaining preferred
@@ -427,7 +496,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 if query in {p["visual_search_query"] for p in plans}:
                     continue
                 need=min(need,5.5)
-            if (variety_until is None and coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
+            if (not best_of and variety_until is None and coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
                     and attempts[-1]["status"] == "selected"):
                 # After the first successful take, prefer ordinary cuts.
                 # A 20-second remaining gap is not a requirement for each
@@ -446,6 +515,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
             if coverage_first and not items and len(fresh_queries-{query})>=2 and not getattr(visuals,"_finish_candidate_budget",False):
                 shot_budget=min(shot_budget,95)
+            if best_of and items:
+                shot_budget=min(shot_budget,65)
             attempted_here.add(query)
             visuals._shot_deadline = min(deadline, time.monotonic() + shot_budget,
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
@@ -553,7 +624,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # Before another provider search, use verified long source files
             # already available locally. Raw source duration is not proof.
             from media_validation import use_media_deadline
-            with use_theme(),use_hybrid():
+            def extend_existing():
+                with use_theme(),use_hybrid():
+                    extend_long_takes()
+            def extend_long_takes():
                 for i in sorted(range(len(items)),key=lambda i:float(items[i].duration)-capacities[i],reverse=True):
                     missing=total-sum(capacities)
                     if missing<=1e-6 or time.monotonic()>=deadline:
@@ -578,6 +652,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                 save_clip(stage_cache,topic,items[i],plans[i],rows[i],cap,visuals.report.get("opening_review",{}))
                             break
                 visuals._save()
+            if not best_of:
+                extend_existing()
             catalog=getattr(visuals,"_topic_catalog",None)
             retry_transient=catalog.begin_recovery() if catalog is not None else 0
             attempted={(a["query"],round(float(a["requested_seconds"]),3)) for a in attempts
@@ -595,7 +671,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # 27-second validation request. Try ordinary cuts first, then
             # retain the long-source fallback when variety is unavailable.
             ordered=(*fresh,*used)
-            regular=min(12.,gap)
+            regular=min(6.5 if best_of else 12.,gap)
             remaining=((row,regular) for row in ordered)
             short_fallback=((row,min(5.5,regular)) for row in ordered)
             long_fallback=((row,gap) for row in ordered if gap>regular)
@@ -613,8 +689,22 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # Long verified takes are still a fallback after ordinary cuts.
             pending=untried(chain(remaining,short_fallback,pending,
                 long_fallback,interval_requests(candidates,normal_need)))
-            with use_theme(), use_hybrid():
-                collect(total, final=True, allow_partial=True, measured=True)
+            if best_of:
+                # Reserve a portion of the existing bounded extension for
+                # a safe long-take fallback, rather than stretching shot 1
+                # before searching for a fresh thematic composition.
+                full_deadline=deadline
+                deadline=max(time.monotonic(),full_deadline-60.)
+                with use_theme(),use_hybrid():
+                    collect(total,final=True,allow_partial=True,measured=True)
+                deadline=full_deadline
+                if not usable_picture_pool(capacities,total):
+                    extend_existing()
+                    with use_theme(),use_hybrid():
+                        collect(total,final=True,allow_partial=True,measured=True)
+            else:
+                with use_theme(), use_hybrid():
+                    collect(total, final=True, allow_partial=True, measured=True)
             return
         deadline = now + 300
         attempted={a["query"] for a in attempts}
@@ -631,6 +721,58 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         scores = [float(row.get("match",{}).get("editorial_rank",{}).get("score",0))
                   - (25 if row.get("match",{}).get("visual_diversity",{}).get("state")=="similar" else 0)
                   for row in rows]
+        if best_of:
+            # Independently inspect the actual first seconds of every
+            # verified candidate; no query label is proof of an action.
+            openings={}
+            for i,(item,plan,row) in enumerate(zip(items,plans,rows)):
+                try:
+                    proof=prioritize_opening(topic,[item],[plan],[row],theme_only=True)
+                    if proof.get("state")=="selected":
+                        openings[i]=proof
+                except RuntimeError:
+                    pass
+            if not openings:
+                raise RuntimeError("opening_quality_unverified: no verified theme candidate can open")
+            queries=[p["visual_search_query"] for p in plans]
+            keep=choose_best_theme_indices(total,capacities,scores,queries,openings)
+            first=max((i for i in keep if i in openings),
+                      key=lambda i:(openings[i]["chosen_score"],scores[i],-i))
+            # Order the remaining real clips by actual editorial merit,
+            # preferring a different grounded query to the preceding shot.
+            order=[first]
+            pending_indices=set(keep)-{first}
+            while pending_indices:
+                i=max(pending_indices,key=lambda i:(queries[i]!=queries[order[-1]],scores[i],-i))
+                order.append(i)
+                pending_indices.remove(i)
+            durations=allocate_durations(total,[capacities[i] for i in order])
+            comparison={"policy":"bounded_verified_theme_combination",
+                "candidate_count":len(items),"preferred_shots":preferred_theme_cuts(total),
+                "preferred_max_cut_seconds":THEME_PREFERRED_MAX_CUT,
+                "selected_count":len(order),"longest_cut_seconds":round(max(durations),3),
+                "pacing_fallback":max(durations)>THEME_PREFERRED_MAX_CUT+1e-6 or len(order)<preferred_theme_cuts(total),
+                "selection_scope":"verified candidates actually found within bounded search, not entire footage catalog",
+                "candidates":[{"source":item.source,"id":item.id,"query":queries[i],
+                    "rank":scores[i],"verified_seconds":round(capacities[i],3),
+                    "opening_score":openings[i]["chosen_score"] if i in openings else None,
+                    "selected":i in order} for i,item in enumerate(items)],
+                "selected_ids":[items[i].id for i in order]}
+            for group in (items,plans,capacities,rows):
+                group[:]=[group[i] for i in order]
+            opening=openings[first]
+            for i,row in enumerate(rows,1):
+                row["index"]=i
+            visuals.report.update(scenes=list(rows),opening_review=opening,state="footage_ready",
+                                  verified_total_seconds=round(sum(capacities),3),
+                                  montage_comparison=comparison)
+            visuals.report.pop("error",None)
+            visuals._save()
+            _write_plan({"strategy":"theme_montage","topic":topic,"state":"footage_ready",
+                         "verified_clips":len(items),"verified_total_seconds":round(sum(capacities),3),
+                         "opening_review":opening,"attempts":attempts,
+                         "actual_narration_seconds":round(total,3),"montage_comparison":comparison})
+            return
         keep = choose_montage_indices(total, capacities, scores)
         for group in (items,plans,capacities,rows):
             group[:] = [group[i] for i in keep]
