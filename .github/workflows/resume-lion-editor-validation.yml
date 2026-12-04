@@ -173,7 +173,6 @@ jobs:
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
       PURFFLE_CHECKPOINT_ONLY_RETRY: '1'
       PURFFLE_PARALLEL_RENDER: '1'
-      PURFFLE_STRICT: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -210,6 +209,8 @@ jobs:
           name: approved-checkpoint
           path: media_cache/production-checkpoints
       - name: Real Piper, verified footage, captions, FFmpeg and final QA
+        env:
+          PURFFLE_STRICT: '1' # Only after pinned dependencies are installed
         run: python scripts/batch.py
       - uses: actions/upload-artifact@v4
         if: always()

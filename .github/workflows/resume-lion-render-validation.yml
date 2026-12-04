@@ -1,0 +1,162 @@
+name: Resume actual lion render from approved checkpoint
+on:
+  push:
+    branches: [validation/six-job-lion-production]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+  GROQ_API_KEY: ''
+  GEMINI_API_KEY: ''
+  PURFFLE_LOCAL_LLM: '1'
+  PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
+  PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
+  PURFFLE_STRICT_AUDIENCE_TEXT: '1'
+  PURFFLE_SCIENCE_POLICY: practical
+  PURFFLE_LOCAL_QUALITY: '1'
+  PURFFLE_LOCAL_PROFILE: 'ranked'
+  PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
+  PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
+  PURFFLE_CLOUD_MODEL_ROUTER: '1'
+  PURFFLE_RELIABLE_MODEL_PROFILE: '1'
+  NVIDIA_API_KEY: ''
+  PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
+  PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
+  PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
+  PURFFLE_SIGLIP_REVIEW: '1'
+  PURFFLE_VLM_SHADOW: '1'
+  PURFFLE_STAGED_VISUAL_REVIEW: '1'
+  PURFFLE_VOICE_FIRST_POOL: '0'
+  PURFFLE_COVERAGE_FIRST: '1'
+  PURFFLE_REQUIRE_COMPLETE_PACKAGE: '1'
+  PURFFLE_STAGE_CHECKPOINT_DIR: ${{ github.workspace }}/media_cache/production-checkpoints
+  PURFFLE_EVIDENCE_ANCHORS: '1'
+  PURFFLE_ANSWER_FIRST_RESEARCH: '1'
+  PURFFLE_STABLE_QUALITY: '1'
+  PURFFLE_VLM_REUSE: '1'
+  PURFFLE_THEME_SCRIPT_FIRST: '1'
+  PURFFLE_MEDIA_FIRST: '1'
+  PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled
+  # Compare up to two source-screened drafts; keep the first valid draft if the alternate fails.
+  PURFFLE_CREATIVE_COMPARE: '1'
+  LLM_PROVIDER: groq
+  LLM_MODEL: openai/gpt-oss-20b
+  SCRIPT_REVIEW: 'off'
+  SEO_KEYWORDS: 'false'
+  # Stock search is deadline-bounded (75 sec/scene). Consult two broad,
+  # working video indexes before tiny fixed catalogs or slower archives.
+  # Remaining providers are still checked when the first ones have no
+  # verified, relevant HD clip; license and CLIP checks stay unchanged.
+  VISUAL_SOURCES: pixabay,usgs-video,nps-video,wikimedia-video,nasa-video,archive-video,europeana-video,freenaturestock-video
+  # V4 fixed Piper Joe/Thorsten; no alternate voice or private model setup.
+  PURFFLE_NARRATOR_LOCK: '1'
+  TTS_ENGINE: piper
+  RESOLUTION: 1080x1920
+  PURFFLE_SHORTS_CENTER_CROP: '1'  # Default; verified object proposals can override
+  PURFFLE_SMART_CROP: '1'
+  PURFFLE_ACTION_WINDOW: '1'
+  PURFFLE_DYNAMIC_CROP: '1'  # Guarded; static fallback on failed derived validation
+  PURFFLE_VERIFIED_LIBRARY: '1'
+  PURFFLE_EVENT_THEME_REVIEW: '1'
+  PURFFLE_SHORTS_PORTRAIT_FIRST: '1'
+  # A 720p rerender is not the requested 1080x1920 deliverable.
+  # Relax absolute similarity, not subject-vs-negative or motion checks.
+  PURFFLE_CLIP_THRESHOLD: '0.20'
+  PURFFLE_SINGLE_SHORTS_PIPELINE: '1'  # one reviewed render path; failed remains failed
+  FPS: '30'
+  PRESET: medium
+  TRANSITION: none
+  KEN_BURNS: 'false'
+  COLOR_GRADE: none
+  SOUND_EFFECTS: 'false'
+  WATERMARK: none  # Remove only PurffleStudios; retain topic hook and word captions
+  CAPTION_EMOJI: 'false'
+  MUSIC_VOLUME: '0'
+  OUTPUT_DIR: output_videos
+  HF_HOME: ${{ github.workspace }}/.cache/huggingface
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  TOKENIZERS_PARALLELISM: 'false'
+  MAX_SHOT_SECONDS: '0'
+  CREDIT_FOOTAGE: 'true'
+  # Do not select assets that require a manual YouTube attribution.
+  PURFFLE_NO_ATTRIBUTION: '1'
+  UPLOAD: 'false'
+  PURFFLE_API_INTERVAL_SECONDS: '1.6'
+
+  INPUT_1: 'en|Why do lions roar?'
+jobs:
+  render:
+    if: contains(github.event.head_commit.message, '[resume-render]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+      EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+      PURFFLE_CHECKPOINT_ONLY_RETRY: '1'
+      PURFFLE_PARALLEL_RENDER: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing production dependencies
+        run: |
+          # Ubuntu GitHub-hosted runners normally have FFmpeg preinstalled.
+          # Avoid an unnecessary apt mirror failure (production #74).
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            echo "[TOOLS] Using preinstalled FFmpeg and ffprobe"
+          else
+            installed=0
+            for attempt in 1 2 3; do
+              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq && \
+                 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq ffmpeg fonts-dejavu-core; then
+                installed=1
+                break
+              fi
+              echo "::warning::Ubuntu mirror failure during FFmpeg install, retry ${attempt}/3"
+              sleep $((attempt * 5))
+            done
+            if [[ "$installed" != 1 ]]; then
+              echo "::error::FFmpeg setup failed after three bounded attempts"
+              exit 1
+            fi
+          fi
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
+          pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-checkpoint
+          path: media_cache/production-checkpoints
+          github-token: ${{ github.token }}
+          run-id: 47403304717
+      - name: Real Piper, verified footage, captions, FFmpeg and final QA
+        env:
+          PURFFLE_STRICT: '1' # Only after pinned dependencies are installed
+        run: python scripts/batch.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-video-and-diagnostics
+          path:  |
+            finished/
+            media_cache/production-checkpoints/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Require actual validated 1080p output
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess
+          p=pathlib.Path('finished/video_01/job-result.json')
+          d=json.loads(p.read_text())
+          assert d['status']=='ok' and d['test_result']=='validated_output', d
+          video=pathlib.Path(d['mp4'])
+          assert video.is_file() and video.stat().st_size>0
+          data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(video)]))
+          assert any(s.get('width')==1080 and s.get('height')==1920 and s.get('codec_name')=='h264' for s in data['streams'])
+          assert any(s.get('codec_name')=='aac' for s in data['streams'])
+          PY
