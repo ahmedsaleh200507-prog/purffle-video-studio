@@ -70,3 +70,13 @@ class WriterTeamTests(unittest.TestCase):
                     llm=FakeLLM()
                     choose_writer_team(llm,{"question":"test"})
                     self.assertEqual([x[0] for x in llm.calls],["writer_selection_reviewer"])
+
+    def test_fact_review_has_compact_first_and_time_for_fallback(self):
+        from local_llm import team_review_order,team_attempt_seconds
+        options=["inkling2mini","gemma327b","qwen35","gemma4e4b","quality"]
+        self.assertEqual(team_review_order(options,"fact_reviewer")[:3],["qwen35","gemma4e4b","quality"])
+        self.assertEqual(team_review_order(options,"creative_reviewer")[:2],["inkling2mini","qwen35"])
+        self.assertNotIn("qwen35",team_review_order(["gemma327b","quality"],"fact_reviewer"))
+        self.assertLessEqual(team_attempt_seconds(900,"fact_reviewer",True),660)
+        self.assertLessEqual(team_attempt_seconds(400,"fact_reviewer",True),160)
+        self.assertEqual(team_attempt_seconds(1050,"writer",False),900)

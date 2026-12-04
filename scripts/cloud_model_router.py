@@ -281,6 +281,11 @@ class Router:
             if self.ranked_local:
                 max_tokens=ranked_output_budget(schema,max_tokens)
             budget=900 if self.ranked_local else (600 if max_tokens>1600 else 360)
+            if self.writer_team and role:
+                if role["role"]=="writer" and role.get("exact_tier"):
+                    budget=1050
+                elif role["role"]=="fact_reviewer":
+                    budget=1200
             team_kwargs={}
             if self.writer_team and role:
                 from local_llm import WRITER_TEAM,local_model_id

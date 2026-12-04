@@ -325,7 +325,8 @@ class LocalQwen:
                     cpus=min(cpus,max(1,int(quota)//int(period)))
             except (OSError,ValueError):
                 pass
-            reserve=1 if os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1" else 0
+            # Writer-team text and picture inference are serialized.
+            reserve=1 if os.getenv("PURFFLE_STAGED_VISUAL_REVIEW")=="1" and os.getenv("PURFFLE_WRITER_TEAM")!="1" else 0
             threads=max(1,min(4,cpus-reserve))
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
@@ -409,7 +410,7 @@ class LocalQwen:
                     remaining=_remaining(deadline)
                     connect=min(5,remaining/4)
                     response=session.post(f"http://127.0.0.1:{self.port}/v1/chat/completions",json=payload,
-                                          timeout=(connect,min(model_read_timeout(self.tier),remaining-connect)))
+                                          timeout=(connect,min(600 if self.check_context and os.getenv("PURFFLE_WRITER_TEAM")=="1" else model_read_timeout(self.tier),remaining-connect)))
                     _remaining(deadline)
                     if not response.ok:
                         print("[LOCAL HTTP FAIL]",self.tier,"status=",response.status_code,flush=True)
@@ -620,6 +621,22 @@ def quota_free_order(messages, max_tokens, *, role="", warm=None, cached=(),
     reused=[t for t in order if t not in independent]
     return independent+(reused if allow_reuse else [])
 
+def team_review_order(order,role):
+    # Evidence-only audit: prioritize independent compact reviewers.
+    compact=[t for t in ("qwen35","gemma4e4b","quality") if t in order]
+    heavy=[t for t in order if t not in compact]
+    if role=="fact_reviewer":
+        return compact+heavy[:2]
+    # One large creative reviewer, then an independent compact backup.
+    return heavy[:1]+compact[:1]+heavy[1:2]+compact[1:]
+
+def team_attempt_seconds(remaining,role,has_fallback):
+    if role=="writer":
+        return min(900,remaining)
+    if "review" in role and has_fallback:
+        return min(480,max(0,remaining-240)) if remaining>360 else min(180,remaining/2)
+    return min(600,remaining)
+
 def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality",
                       budget_seconds=None,max_tiers=None,routing_profile="",role="",
                       excluded=(),allow_reuse=False,return_model=False,exact_tier=None):
@@ -676,13 +693,13 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             if "review" in role and exact_tier is None:
                 # Try the two preferred heavy reviewers, then compact ones
                 # within the same stage deadline; no change to fact gates.
-                compact=[t for t in order if t in ("qwen35","gemma4e4b","quality")]
-                heavy=[t for t in order if t not in compact]
-                order=heavy[:2]+compact
+                order=team_review_order(order,role)
         if max_tiers is not None:
             order=order[:max(1,int(max_tiers))]
-        for tier in order:
-            _remaining(deadline)
+        for index,tier in enumerate(order):
+            if deadline is not None and time.monotonic()>=deadline:
+                failures.append("stage_budget_exhausted")
+                break
             started=time.monotonic()
             _GENERATING.set()
             try:
@@ -708,6 +725,8 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                     deadline+=time.monotonic()-cold_started
                     print("[LOCAL COLD SETUP] seconds=",round(time.monotonic()-cold_started,2),flush=True)
                 attempt_deadline=min(deadline,started+600) if ranked and deadline is not None else deadline
+                if ranked and deadline is not None and os.getenv("PURFFLE_WRITER_TEAM")=="1":
+                    attempt_deadline=started+team_attempt_seconds(max(0,deadline-started),role,index+1<len(order))
                 kwargs={"deadline":attempt_deadline} if attempt_deadline is not None else {}
                 answer=worker.complete(messages,schema=schema,max_tokens=max_tokens,temperature=temperature,**kwargs)
                 if schema is not None:
@@ -721,7 +740,9 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                           or detail.startswith("Local Qwen JSON generation failed: ") else type(exc).__name__)
                 print("[LOCAL ROUTER]",tier,"failed",category,flush=True)
                 failures.append(tier+":"+category)
-                if detail not in ("local_context_overflow","Insufficient available RAM for ranked model") and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
+                # A stage-specific timeout does not disqualify a model for a shorter future request.
+                transient=detail in ("local_context_overflow","Insufficient available RAM for ranked model","Local model stage budget exhausted") or detail.endswith("ReadTimeout")
+                if not transient and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
                     _FAILED.add(tier)
                 if _INSTANCE is not None:
                     _INSTANCE.close()
