@@ -475,7 +475,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
         repair_instruction+=(" Select the exact supplied passage_id for each anchor rather than copying the source quotation. "
                             "Copy the spoken claim exactly and supply its scene and role. A passage must actually support the claim, not merely mention its subject. ")
     if passages and indexed_production:
-        repair_instruction+=(" Select actual passage IDs supporting the spoken block. Return only scene, passage_id and role; "
+        repair_instruction+=(" Select actual passage IDs supporting the spoken block. For anchors, return only scene, passage_id and role; "
                             "do not copy the narration. Every material claim still needs support.")
     if retry_reason:
         repair_instruction+=" Previous response was technically incomplete: "+str(retry_reason)[:300]+". Recheck every block and return a complete schema-valid verdict. Do not change the narration."

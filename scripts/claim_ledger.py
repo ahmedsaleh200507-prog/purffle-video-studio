@@ -60,3 +60,19 @@ def validate(rows, texts, passages, *, passed=False):
                                   for span in scene_rows if span):
                 raise ValueError("claim ledger omitted a spoken sentence")
     return output
+
+
+def validate_saved(rows,texts,evidence):
+    """Check exact saved quote/ID bindings before resuming an approved story."""
+    from science_sources import literal_source_passages
+    import os
+    indexed=(os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1" and
+             os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1")
+    passages=literal_source_passages(evidence,include_pairs=not indexed)
+    try:
+        raw=[{"scene":r["scene"],"claim":r["claim"],"status":r["status"],
+              "context":r["context"],"passage_ids":[e["passage_id"] for e in r["evidence"]]}
+             for r in rows]
+        return validate(raw,texts,passages,passed=True)==rows
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return False

@@ -48,3 +48,37 @@ def test_attempt_telemetry_has_no_prompt_or_credentials(monkeypatch,tmp_path):
     assert row["model"]=="test-tier" and row["category"]=="ReadTimeout"
     assert row["wall_seconds"]>=0 and row["before"]["disk_free_mib"]>0
     assert "prompt" not in row and "api_key" not in row
+
+
+def test_actual_lion_failure_regressions():
+    from writer_preflight import preflight_issues, repetition_advisories
+    mixed={"title":"The Lion's Invisible Boundary","narration":[
+        "Lions project a roar that travels up to five miles, creating a massive acoustic fence across the savanna.",
+        "Löwen brüllen bis zu acht Kilometer weit, um eine riesige akustische Grenze durch die Savanne zu ziehen. Dieser tiefe Klang warnt Nachbarn davor, versehentlich ihr Revier zu betreten."]}
+    assert any("wrong_language:block:2"==x for x in preflight_issues(mixed,"en"))
+    block="Why do lions roar so loudly? Their roar travels up to five miles, acting like a giant invisible wall that keeps other lions away."
+    duplicate={"title":"Why Lions Roar","narration":[block,block]}
+    assert any("duplicate_block" in x for x in preflight_issues(duplicate,"en"))
+    paraphrase={"title":"Lion signals","narration":[
+        "Lions roar to warn neighbors not to accidentally enter their territory.",
+        "Lions roar to warn other lions not to accidentally enter their territory."]}
+    assert not preflight_issues(paraphrase,"en")
+    assert repetition_advisories(paraphrase)
+
+def test_saved_ledger_detects_changed_quote(monkeypatch):
+    from science_sources import Evidence,literal_source_passages
+    from claim_ledger import validate_saved
+    monkeypatch.setenv("PURFFLE_EVIDENCE_ANCHORS","1")
+    monkeypatch.setenv("PURFFLE_ANSWER_FIRST_RESEARCH","1")
+    evidence=Evidence("Why do lions roar?",tuple({"id":key,"excerpt":quote} for key,quote in (
+        ("source1","Lions roar to advertise territory. Roaring supports communication within the pride."),
+        ("source2","Audible range varies with environmental conditions."))),"model_screened_reference")
+    catalog=literal_source_passages(evidence,include_pairs=False)
+    mapping={quote:pid for pid,(_,quote) in catalog.items()}
+    draft=rows()
+    for r,quote in zip(draft,(PASSAGES["p1"][1],PASSAGES["p2"][1],PASSAGES["p3"][1])):
+        r["passage_ids"]=[mapping[quote]]
+    saved=validate(draft,TEXTS,catalog,passed=True)
+    assert validate_saved(saved,TEXTS,evidence)
+    saved[0]["evidence"][0]["quote"]="A fabricated excerpt."
+    assert not validate_saved(saved,TEXTS,evidence)

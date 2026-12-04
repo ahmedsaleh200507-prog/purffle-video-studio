@@ -98,7 +98,7 @@ _POLICY_KEYS=("RESOLUTION","FPS","VISUAL_SOURCES","PURFFLE_STABLE_QUALITY",
     "PURFFLE_VLM_REUSE","PURFFLE_QWEN_MULTI_FRAME","PURFFLE_HYBRID_VISUAL_FIRST",
     "PURFFLE_CREATIVE_COMPARE","PURFFLE_LOCAL_LLM","PURFFLE_LOCAL_QUALITY",
     "PURFFLE_CLOUD_MODEL_ROUTER","PURFFLE_NARRATOR_LOCK","LLM_PROVIDER","LLM_MODEL",
-    "CANDIDATES_PER_SOURCE")
+    "CANDIDATES_PER_SOURCE","PURFFLE_WRITER_TEAM","PURFFLE_LOCAL_ONLY","PURFFLE_LOCAL_PROFILE","PURFFLE_STRICT_AUDIENCE_TEXT")
 MAX_CLIP_BYTES=512*1024*1024
 
 # Exclude only modules with established stage boundaries. Unknown and
@@ -212,6 +212,10 @@ def save_approved_story(store,topic,settings,screenplay,evidence,quality,search_
     # factual verdict, either combined with editing or from a separate review.
     if quality.get("independent_claim_review",{}).get("state")!="passed":
         return
+    if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
+        from claim_ledger import validate_saved
+        if not validate_saved(quality["independent_claim_review"].get("claim_ledger"),[str(s.narration) for s in screenplay.scenes],evidence):
+            return
     from dataclasses import asdict
     try:
         payload=asdict(screenplay)
@@ -270,6 +274,13 @@ def load_approved_story(store,topic,settings):
                 quality.get("claim_anchors"),narration,evidence.sources,topic=topic):
             print("[CHECKPOINT REJECTED] normalization or source anchor mismatch",flush=True)
             return None
+        if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
+            from claim_ledger import validate_saved
+            from writer_preflight import preflight_issues
+            if (not validate_saved(verdict.get("claim_ledger"),narration,evidence)
+                    or preflight_issues({"title":str(getattr(screenplay,"title","")),"narration":narration},settings.language)):
+                print("[CHECKPOINT REJECTED] invalid claim ledger or writer preflight",flush=True)
+                return None
         checks=verdict.get("scene_checks",[])
         if (sorted(c["scene"] for c in checks)!=list(range(1,len(narration)+1)) or
                 not all(c["material_claims_supported"] is True for c in checks)):

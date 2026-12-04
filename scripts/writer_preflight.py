@@ -65,3 +65,19 @@ def repetition_issues(draft):
 
 def preflight_issues(draft, language):
     return language_issues(draft, language) + repetition_issues(draft)
+
+
+def repetition_advisories(draft):
+    """Lexical overlap only: send likely paraphrases to the editor, do not reject."""
+    from difflib import SequenceMatcher
+    blocks=[normalized(x) for x in draft.get("narration",[])]
+    warnings=[]
+    for i, left in enumerate(blocks):
+        for j,right in enumerate(blocks[i+1:],i+1):
+            if min(len(left),len(right))<8:
+                continue
+            ratio=SequenceMatcher(None,left,right,autojunk=False).ratio()
+            if ratio>=.65:
+                warnings.append({"first_scene":i+1,"second_scene":j+1,
+                                 "lexical_similarity":round(ratio,3)})
+    return warnings

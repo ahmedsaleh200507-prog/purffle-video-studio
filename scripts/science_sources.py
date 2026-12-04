@@ -794,7 +794,7 @@ def _normalize_quote(text):
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC",str(text)).translate(typography).strip()).casefold()
 
 
-def _report(path: Path, bundle: Evidence | None, state: str, *, checks=(), error=""):
+def _report(path: Path, bundle: Evidence | None, state: str, *, checks=(), error="", claim_ledger=()):
     payload = {
         "state": state,
         "method": bundle.method if bundle else "none",
@@ -805,6 +805,8 @@ def _report(path: Path, bundle: Evidence | None, state: str, *, checks=(), error
                     for item in bundle.sources] if bundle else [],
         "scene_checks": list(checks),
     }
+    if claim_ledger:
+        payload["claim_ledger"]=list(claim_ledger)
     if error:
         payload["error"] = error[:400]
     path.parent.mkdir(parents=True, exist_ok=True)
