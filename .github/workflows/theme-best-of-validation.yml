@@ -148,6 +148,22 @@ jobs:
           path: baseline-render
           github-token: ${{ github.token }}
           run-id: 47413557400
+      - name: Cache existing visual verifier weights before timed search
+        timeout-minutes: 5
+        run: |
+          # Same models as the successful runtime; no inference API, no
+          # new weights selected. Keep model downloads out of per-query budgets.
+          if ! timeout 240s python - <<'PY'
+          from media_validation import SceneMatcher
+          SceneMatcher._load()
+          from siglip_review import MODEL,REVISION
+          from transformers import AutoModel,AutoProcessor
+          AutoProcessor.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False)
+          AutoModel.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False,use_safetensors=True)
+          PY
+          then
+            echo "::warning::Visual model cache warmup incomplete; existing verified baseline remains eligible"
+          fi
       - name: Confirm baseline visual validators and frozen text code unchanged
         run: |
           git fetch --no-tags --depth=1 origin 3de6f9eab6af198181cdc1c3c8cdedf1577924d7

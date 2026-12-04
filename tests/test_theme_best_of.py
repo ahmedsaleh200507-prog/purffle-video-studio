@@ -48,3 +48,12 @@ def test_baseline_store_is_read_only_copy_of_checkpoint(tmp_path):
     assert target.get("clips","lion") is None
     assert target.root!=previous.root
     assert compatible_baseline_store(target,target.root) is None
+
+
+def test_compare_budget_reserves_other_theme_queries():
+    from theme_montage import comparison_slice
+    assert comparison_slice(180,0)==60
+    assert comparison_slice(120,1)==60
+    assert comparison_slice(60,2)==60
+    assert comparison_slice(300,0)==75
+    assert comparison_slice(-1,0)==0

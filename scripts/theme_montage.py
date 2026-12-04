@@ -15,7 +15,8 @@ import re
 import time
 
 COVERAGE_SHOT_BUDGET = 150
-THEME_COMPARE_SECONDS = 120.
+THEME_COMPARE_SECONDS = 210.
+THEME_COMPARE_MIN_QUERIES = 3
 THEME_PREFERRED_MAX_CUT = 6.5
 
 def preferred_theme_cuts(total):
@@ -40,6 +41,11 @@ def compatible_baseline_store(store, directory):
     previous.root=root
     previous._stage_roots={}
     return previous
+
+def comparison_slice(remaining, distinct_attempts):
+    """Reserve time for other angles instead of giving one alias the pool budget."""
+    slots=max(1,THEME_COMPARE_MIN_QUERIES-int(distinct_attempts))
+    return max(0.,min(75.,float(remaining)/slots))
 
 def theme_search_requests(candidates, need):
     """Offer each grounded thematic composition before retrying aliases."""
@@ -398,6 +404,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
     # The opening must not spend its whole budget proving a 20s take.
     # Normal cuts first; a long distinct source remains a coverage fallback.
+    if best_of:
+        # Broad subject vocabulary first, then varied compositions. A query
+        # label is not a requirement to prove the exact narrated action.
+        candidates.sort(key=lambda p: p["visual_search_query"].casefold()!=p["object"].casefold())
     pending = iter(theme_search_requests(candidates,normal_need) if best_of else interval_requests(candidates, normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
@@ -549,8 +559,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
             if coverage_first and not items and len(fresh_queries-{query})>=2 and not getattr(visuals,"_finish_candidate_budget",False):
                 shot_budget=min(shot_budget,95)
+            if best_of and variety_until is not None:
+                shot_budget=min(shot_budget,comparison_slice(min(deadline,variety_until)-time.monotonic(),len(attempted_here)))
+                if shot_budget<12.:
+                    break
             attempted_here.add(query)
-            visuals._shot_deadline = min(deadline, time.monotonic() + shot_budget,
+            search_started=time.monotonic()
+            visuals._shot_deadline = min(deadline, search_started + shot_budget,
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
                                          variety_until if variety_until is not None else float("inf"))
             start = len(visuals.report["scenes"])
@@ -564,7 +579,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 if "No suitable verified REAL VIDEO" not in str(exc):
                     raise
                 attempts.append({"query":query,"status":"rejected","requested_seconds":need,
-                                 "opening":idx==0,"reason":str(exc)[:220]})
+                                 "opening":idx==0,"reason":str(exc)[:220],
+                                 "search_seconds":round(time.monotonic()-search_started,3),
+                                 "search_budget_seconds":round(shot_budget,3)})
                 if coverage_first:
                     pending=rotate_failed_query(pending,query)
                     strategy.append({"action":"rotate_grounded_search","failed_query":query,
@@ -589,7 +606,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             capacities.append(cap)
             rows.append(row)
             attempts.append({"query":query,"status":"selected","requested_seconds":need,
-                             "verified_seconds":round(cap,3),"source":item.source,"id":item.id})
+                             "verified_seconds":round(cap,3),"source":item.source,"id":item.id,
+                             "search_seconds":round(time.monotonic()-search_started,3),
+                             "search_budget_seconds":round(shot_budget,3)})
             if coverage_first:
                 pending=rotate_failed_query(pending,query)
             if stage_cache is not None:
