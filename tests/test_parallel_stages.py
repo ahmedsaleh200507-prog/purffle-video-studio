@@ -99,3 +99,40 @@ def test_prior_run_recovery_identity_bound_to_old_run():
     with patch.dict(os.environ,{**env,"PURFFLE_PARALLEL_STAGE":"writer"}):
         with pytest.raises(ValueError):
             origin()
+
+
+def test_practical_editor_is_style_only_and_keeps_real_scores(monkeypatch):
+    from editorial_quality import assess,WEIGHTS
+    from types import SimpleNamespace
+    from science_sources import Evidence
+    monkeypatch.setenv("PURFFLE_SCIENCE_POLICY","practical")
+    monkeypatch.setenv("PURFFLE_PARALLEL_WRITER_DIR","writers")
+    class LLM:
+        def complete_json(self,system,user,schema):
+            assert "different reviewer independently checks factual accuracy" in system
+            return {"scores":{k:"9" for k in WEIGHTS},"has_concrete_surprise":True,"revision":""}
+    screenplay=SimpleNamespace(scenes=[SimpleNamespace(narration="A roar can reach three miles."),SimpleNamespace(narration="It is a lion's calling card.")])
+    result=assess(LLM(),"Why do lions roar?","en",screenplay,Evidence("Why do lions roar?",(),"model_screened_reference"),audience_first=True)
+    assert result["fact_review_pending"] is True
+    assert result["state"]=="revision_required"
+    assert result["no_unsupported_or_misleading_claims"] is False
+    assert result["scores"]["hook"]==9
+
+def test_practical_policy_keeps_material_fact_gate(monkeypatch):
+    from claim_ledger import audit_indexed
+    from types import SimpleNamespace
+    from science_sources import Evidence
+    monkeypatch.setenv("PURFFLE_SCIENCE_POLICY","practical")
+    evidence=Evidence("Why do lions roar?",({"id":"s","excerpt":"Lions use their roar to identify individuals and communicate."},),"model_screened_reference")
+    class LLM:
+        def complete_json(self,system,user,schema):
+            import json
+            assert "not a research-paper standard" in system
+            assert "Reject materially misleading claims" in system
+            data=json.loads(user)
+            pid=data["literal_passages"][0]["id"]
+            return {"exact_answer_supported":False,"reason":"The claimed mechanism is invented.",
+                    "sentence_reviews":{"s1_1":[{"assertion":"paralyzes prey","status":"unsupported_claim","passage_ids":[],"reason":"No source establishes paralysis."}]},
+                    "central":{"sentence_id":"none","passage_id":"none"}}
+    review=audit_indexed(LLM(),"Why do lions roar?",SimpleNamespace(scenes=[SimpleNamespace(narration="Lions roar to paralyze prey.")]),evidence)
+    assert review["state"]=="rejected" and review["science_policy"]=="practical"

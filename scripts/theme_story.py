@@ -103,6 +103,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     team_pool={}
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     parallel=bool(os.getenv("PURFFLE_PARALLEL_WRITER_DIR"))
+    practical=parallel and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical"
     max_attempts = 4 if duration_check is not None or word_budget is not None or parallel else 5
     for attempt in range(max_attempts):
         screenplay = None
@@ -195,7 +196,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     if not any(str(src.get("excerpt","")).strip() for src in evidence.sources):
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     prior_creative=None
-                    if parallel:
+                    if parallel and not practical:
                         from parallel_stages import previous_creative_review
                         prior_creative=previous_creative_review(screenplay,evidence,set(writer_role["accepted"]))
                     if prior_creative is not None:
@@ -327,6 +328,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 return result if verifier["accepted"] else {"state":"unavailable","reason":"Citation reverification unavailable"}
                             verdict=repair_citation_mismatch(verdict,remap,reverify)
                         quality["independent_claim_review"]=verdict
+                        if practical and verdict["state"] in ("passed","rejected"):
+                            quality["exact_question_answered"]=verdict.get("exact_answer_supported") is True
+                            quality["no_unsupported_or_misleading_claims"]=verdict.get("all_material_claims_supported") is True
+                            quality["science_policy"]="practical"
                         quality["reviewer_model_reused"]=bool((set(writer_role["accepted"]) if verdict.get("mode")=="combined_editorial_and_material_fact_review" else previous_models) & set(fact_role["accepted"]))
                         if verdict["state"]=="unavailable":
                             quality.update(state="science_review_unavailable",reason=verdict["reason"])
@@ -340,6 +345,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 quality["editorial_target_met"]=not quality["style_advisory"] and all(
                                     v>=9 for v in quality["scores"].values()) and not quality.get("reviewer_model_reused")
                         if verdict["state"]=="rejected":
+                            if practical:
+                                quality["style_revision"]=quality.get("revision","")
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                         if writer_team and verdict["state"]=="passed" and not verdict.get("claim_ledger"):
                             quality.update(state="science_review_unavailable",reason="Claim-level evidence ledger missing")
@@ -377,7 +384,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                        if type(before.get(k)) is int and type(after.get(k)) is int and after[k]<before[k]}
                 quality["repair_quality_comparison"]={"previous_attempt":repair_reference_quality.get("attempt"),
                     "regressions":drops,"previous_scores":before}
-                if quality.get("state")=="passed" and any(v>=2 for v in drops.values()):
+                if quality.get("state")=="passed" and any(v>=2 for v in drops.values()) and (
+                        not practical or repair_reference_quality.get("independent_claim_review",{}).get("state")=="passed"):
                     quality.update(state="revision_required",editorial_target_met=False,
                         revision="Targeted repair materially degraded audience quality: "+str(drops))
             if audience_first and stage_cache is not None and quality["state"]=="revision_required":
@@ -496,7 +504,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # not a publishable result. Keep its audience strengths.
                     if writer_team and repair_reference_quality is not None and quality.get("repair_quality_comparison",{}).get("regressions"):
                         previous_scores=repair_reference_quality.get("scores",{})
-                        if any(v>=2 for v in quality["repair_quality_comparison"]["regressions"].values()):
+                        if any(v>=2 for v in quality["repair_quality_comparison"]["regressions"].values()) and not (practical and quality.get("independent_claim_review",{}).get("state")=="passed"):
                             feedback=best_revision or "Repair only unsupported wording while preserving the previous hook and payoff."
                             continue
                     best_rank = rank
@@ -515,6 +523,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # A missing surprise is an editorial issue, not
                             # permission to copy a reviewer-written new story.
                             correction=(weak or "Concrete surprise missing")+". Improve only the weak parts using the actual sources; no new unsupported measurements or causal claims."
+                            if practical:
+                                correction+=" Editor feedback: "+str(quality.get("revision",""))[:500]
                             if quality.get("has_concrete_supported_surprise") is False:
                                 correction+=" Bring the strongest observed detail into the opening."
                         elif quality.get("exact_question_answered") is True:

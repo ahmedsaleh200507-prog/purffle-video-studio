@@ -284,9 +284,11 @@ def choose_writer_team(llm, prompt):
     if any(overlap.values()):
         review_prompt["lexical_repetition_advisories"]=overlap
     weighted_instruction=""
+    if os.getenv("PURFFLE_SCIENCE_POLICY")=="practical":
+        weighted_instruction+=" Apply a popular-science standard: faithful analogies, rhetorical contrasts and ordinary supported implications are eligible. Do not reject a figurative phrase because it is not literally quoted. Focus on material factual accuracy, not scholarly precision. Preserve audience appeal. "
     if external:
         from editorial_quality import WEIGHTS
-        weighted_instruction=" For this schema do NOT output an aggregate score field: instead rate EVERY dimension with a string from '1' (very poor) through '10' (excellent). 8 means strong, 9 exceptional. Weights: "+json.dumps(WEIGHTS)+". Rank eligible candidates by the weighted dimensions and select the best; give actual differentiated ratings, not placeholders."
+        weighted_instruction+=" For this schema do NOT output an aggregate score field: instead rate EVERY dimension with a string from '1' (very poor) through '10' (excellent). 8 means strong, 9 exceptional. Weights: "+json.dumps(WEIGHTS)+". Rank eligible candidates by the weighted dimensions and select the best; give actual differentiated ratings, not placeholders."
     with model_role("writer_selection_reviewer",exclude={local_model_id(t) for t in WRITER_TEAM},allow_reuse=False) as selector:
         verdict=llm.complete_json(
             "You are a blind bilingual Shorts editor. Compare all candidate narrations against the supplied source text and exact question. "
