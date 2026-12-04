@@ -570,8 +570,11 @@ def check_ranked_memory(tier):
             current=int(Path("/sys/fs/cgroup/memory.current").read_text())
             # Inactive file pages (e.g. previous mmap weights) are reclaimable;
             # do not count them as permanently resident anonymous memory.
-            stats=dict(line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
-            reclaimable=min(current,int(stats.get("inactive_file",0)))
+            try:
+                stats=dict(line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
+                reclaimable=min(current,max(0,int(stats.get("inactive_file",0))))
+            except (OSError,ValueError):
+                reclaimable=0
             available=min(available,int(limit)-current+reclaimable)
     except (OSError,ValueError):
         pass
@@ -686,7 +689,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 worker=instance(tier)
                 if quota_free:
                     worker.root.mkdir(parents=True,exist_ok=True)
-                    if ranked and tier in (*TOP100_ROUTINE,*WRITER_TEAM):
+                    if ranked and (tier in (*TOP100_ROUTINE,*WRITER_TEAM) or (os.getenv("PURFFLE_WRITER_TEAM")=="1" and "review" in role)):
                         if not worker.process or worker.process.poll() is not None:
                             check_ranked_memory(tier)
                             prepare_ranked_disk(worker.root,tier)

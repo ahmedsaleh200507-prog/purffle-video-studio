@@ -71,7 +71,7 @@ COMPACT_SYSTEM=(
 def choose_writer_team(llm, prompt):
     """Three independently assigned writers; blind selector cannot be a writer."""
     from cloud_model_router import current_model_role, model_role, validate_json
-    from local_llm import WRITER_TEAM,local_model_id
+    from local_llm import WRITER_TEAM,local_model_id,MODELS
     import random
     outer=current_model_role()
     candidates=[]
@@ -80,7 +80,17 @@ def choose_writer_team(llm, prompt):
     from pathlib import Path
     import hashlib
     report_path=Path(os.getenv("SCIENCE_REPORT","science-report.json")).with_name("writer-team-drafts.json")
-    request_hash=hashlib.sha256(json.dumps(prompt,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    request_hash=hashlib.sha256(json.dumps({"prompt":prompt,"system":COMPACT_SYSTEM,"schema":COMPACT_SCHEMA,"weights":{t:MODELS[t][2] for t in WRITER_TEAM}},sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    saved={}
+    if os.getenv("SCIENCE_REPORT") and os.getenv("PURFFLE_TEXT_RECOVERY")=="1":
+        try:
+            record=json.loads(report_path.read_text(encoding="utf-8"))["rounds"][request_hash]
+            for item in record["drafts"]:
+                if item["model"] in WRITER_TEAM:
+                    validate_json(json.dumps(item["draft"]),COMPACT_SCHEMA)
+                    saved[item["model"]]=item["draft"]
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+            saved={}
     def persist():
         if not os.getenv("SCIENCE_REPORT"):
             return
@@ -91,10 +101,18 @@ def choose_writer_team(llm, prompt):
         except (OSError,ValueError):
             pass
         previous.setdefault("rounds",{})[request_hash]={"question":prompt.get("question"),"language":prompt.get("language"),"drafts":[{"model":t,"draft":d} for t,d in candidates],"selected_model":selected[0]}
-        write_json(report_path,previous)
+        try:
+            write_json(report_path,previous)
+        except OSError as exc:
+            print("[WRITER TEAM] draft report unavailable",type(exc).__name__,flush=True)
     selected=[None]
     request=json.dumps(prompt,ensure_ascii=False,separators=(",",":"))
     for tier in WRITER_TEAM:
+        if tier in saved:
+            candidates.append((tier,saved[tier]))
+            authors.append(local_model_id(tier))
+            print("[WRITER TEAM] restored exact draft",tier,flush=True)
+            continue
         try:
             with model_role("writer",exact_tier=tier) as assignment:
                 draft=llm.complete_json(COMPACT_SYSTEM,request,COMPACT_SCHEMA)
@@ -107,6 +125,7 @@ def choose_writer_team(llm, prompt):
             print("[WRITER TEAM] candidate",tier,"generated",flush=True)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
             print("[WRITER TEAM] candidate",tier,"failed",type(exc).__name__,flush=True)
+    persist()
     if len(candidates)<2:
         raise RuntimeError("writer_team_insufficient_candidates: need two independent valid drafts")
     # Randomized anonymous IDs avoid a fixed position/model association.

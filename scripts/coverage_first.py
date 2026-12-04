@@ -98,9 +98,8 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 coverage_first=True,budget_seconds=RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
-    # Research and narration use the text router on the calling thread.
-    # Footage has its own visual context and never calls that shared router.
-    # A failed picture search cannot erase the independently reviewed story.
+    # For the writer team, defer all visual inference until approved speech.
+    # Other profiles retain their existing parallel footage preflight.
     serial=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     with ThreadPoolExecutor(max_workers=1,thread_name_prefix="theme-picture") as executor:
         future=None if serial else executor.submit(collect_picture)
@@ -121,7 +120,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
             if story_callback is None and not usable_picture_pool(palette.capacities):
                 raise CoverageInputError("coverage_insufficient: initial search did not reach 12 verified seconds")
             print("[COVERAGE FIRST] Real clips:",len(palette.items),"available seconds:",round(sum(palette.capacities),3),
-                  "parallel preflight seconds:",round(time.monotonic()-start,2),flush=True)
+                  "preflight elapsed seconds:",round(time.monotonic()-start,2),flush=True)
             return palette
         try:
             research_started=time.monotonic()
@@ -290,6 +289,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             print("[APPROVED VOICE CHECKPOINT] failed:",type(exc).__name__,flush=True)
     def resolve_and_extend(total):
         nonlocal palette,coverage,picture_wait_seconds
+        if __import__("os").getenv("PURFFLE_WRITER_TEAM")=="1":
+            from local_llm import release_instance
+            release_instance()
         if palette is None:
             started=time.monotonic()
             try:

@@ -56,3 +56,17 @@ class WriterTeamTests(unittest.TestCase):
         self.assertIn("gemma4e4b",order)
         self.assertIn("qwen35",order)
         self.assertFalse(set(order)&set(WRITER_TEAM))
+
+    def test_exact_drafts_survive_failed_selector_and_recovery(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            with patch.dict("os.environ",{"SCIENCE_REPORT":str(Path(root)/"science-report.json"),"PURFFLE_TEXT_RECOVERY":"0"}):
+                with self.assertRaisesRegex(RuntimeError,"all_drafts_rejected"):
+                    choose_writer_team(FakeLLM(verdict="none"),{"question":"test"})
+                report=json.loads((Path(root)/"writer-team-drafts.json").read_text())
+                self.assertEqual(len(next(iter(report["rounds"].values()))["drafts"]),3)
+                with patch.dict("os.environ",{"PURFFLE_TEXT_RECOVERY":"1"}):
+                    llm=FakeLLM()
+                    choose_writer_team(llm,{"question":"test"})
+                    self.assertEqual([x[0] for x in llm.calls],["writer_selection_reviewer"])

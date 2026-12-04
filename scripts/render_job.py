@@ -215,6 +215,9 @@ def main(*, script_only=False):
             elif str(source_error).startswith('science_sources_unavailable:'):
                 write_source_failure(str(source_error),os.environ.get('SCIENCE_REPORT','science-report.json'))
             raise
+        if os.getenv('PURFFLE_WRITER_TEAM')=='1':
+            from local_llm import release_instance
+            release_instance()
         # Actual Piper timing and independently verified picture coverage
         # are authoritative. No alternate renderer or estimated voice fit.
         from media_first import validate_narration_timing
