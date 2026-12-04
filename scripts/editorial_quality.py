@@ -426,7 +426,17 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
             "reason":{"type":"string"}},
             "required":["scene","material_claims_supported","reason"],"additionalProperties":False}}},
         "required":["exact_answer_supported","all_material_claims_supported","reason","scene_checks"],"additionalProperties":False}
+    structured_failure=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
+    if structured_failure:
+        schema["properties"]["failure_category"]={"type":"string","enum":[
+            "none","citation_mismatch","unsupported_claim","missing_evidence","ambiguous_context"]}
+        schema["required"].append("failure_category")
     repair_instruction=""
+    if structured_failure:
+        repair_instruction=(" Classify the result: none only when every material claim and the answer are supported; "
+            "citation_mismatch ONLY when all unchanged claims have direct evidence elsewhere in the supplied references but proposed anchors point to the wrong passages; "
+            "unsupported_claim for incorrect or misleading wording; missing_evidence when no supplied passage establishes a claim; ambiguous_context for uncertain scope. "
+            "Do not classify genuinely wrong wording as a citation mismatch.")
     passages={}
     indexed_production=os.getenv("PURFFLE_EVIDENCE_ANCHORS")=="1" and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1"
     if repair_anchors and (retry_reason or indexed_production):
@@ -447,14 +457,14 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
             if indexed_production:
                 del fields["properties"]["claim"]
                 fields["required"]=["scene","passage_id","role"]
-        repair_instruction=(" Earlier quotation formatting failed. For a positive verdict, supply a contiguous exact source "
+        repair_instruction+=(" Earlier quotation formatting failed. For a positive verdict, supply a contiguous exact source "
             "quotation for the central mechanism, with its source ID, one-based scene, exact spoken claim and role mechanism. "
             "Include a second anchor for a distinct surprising fact if applicable. Do not edit the narration. ")
     if passages:
-        repair_instruction=(" Select the exact supplied passage_id for each anchor rather than copying the source quotation. "
+        repair_instruction+=(" Select the exact supplied passage_id for each anchor rather than copying the source quotation. "
                             "Copy the spoken claim exactly and supply its scene and role. A passage must actually support the claim, not merely mention its subject. ")
     if passages and indexed_production:
-        repair_instruction=(" Select actual passage IDs supporting the spoken block. Return only scene, passage_id and role; "
+        repair_instruction+=(" Select actual passage IDs supporting the spoken block. Return only scene, passage_id and role; "
                             "do not copy the narration. Every material claim still needs support.")
     if retry_reason:
         repair_instruction+=" Previous response was technically incomplete: "+str(retry_reason)[:300]+". Recheck every block and return a complete schema-valid verdict. Do not change the narration."
@@ -482,6 +492,10 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
         if any(type(result.get(k)) is not bool for k in ("exact_answer_supported","all_material_claims_supported")) or not isinstance(result.get("reason"),str):
             raise ValueError("invalid fact review")
         passed=result["exact_answer_supported"] and result["all_material_claims_supported"]
+        category=result.get("failure_category")
+        if structured_failure and (category not in schema["properties"]["failure_category"]["enum"]
+                or (passed and category!="none") or (not passed and category=="none")):
+            return {"state":"unavailable","reason":"Fact review failure category is missing or inconsistent"}
         checks=result.get("scene_checks",[])
         if passed:
             # A global yes is not an audit of every narration block.
@@ -521,6 +535,24 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
                         "claim_anchors":anchors,"exact_answer_supported":False,
                         "all_material_claims_supported":False}
         return {"state":"passed" if passed else "rejected","reason":result["reason"][:700] or ("Supported by excerpts" if passed else "Material claim or causal answer not supported"),"scene_checks":checks,
-                "claim_anchors":anchors,**{k:result[k] for k in ("exact_answer_supported","all_material_claims_supported")}}
+                "claim_anchors":anchors,**({"failure_category":category} if structured_failure else {}),
+                **{k:result[k] for k in ("exact_answer_supported","all_material_claims_supported")}}
     except Exception as exc:
         return {"state":"unavailable","reason":"Independent semantic claim review unavailable: "+type(exc).__name__}
+
+
+def repair_citation_mismatch(review, remap, reverify):
+    """One bounded repair of the evidence links; never changes the narration.
+
+    Both callbacks must run the full semantic audit. A new anchor alone is not
+    approval. An unsupported claim or missing evidence must remain rejected.
+    """
+    if review.get("state")!="rejected" or review.get("failure_category")!="citation_mismatch":
+        return review
+    repaired=remap()
+    if repaired.get("state")!="passed" or not repaired.get("claim_anchors"):
+        return {**review,"citation_repair":{"state":"failed","remap":repaired}}
+    verified=reverify(repaired["claim_anchors"])
+    if verified.get("state")!="passed" or not verified.get("claim_anchors"):
+        return {**review,"citation_repair":{"state":"failed","remap":repaired,"reverification":verified}}
+    return {**verified,"citation_repair":{"state":"passed","original":review,"remap":repaired}}

@@ -158,3 +158,27 @@ class WriterTeamTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"incomplete_ranking"):
             ranked_candidates({"winner":"1","ranking":[{"id":"1","score":95,"eligible":True}]},
                               [{"id":"1"},{"id":"2"}])
+
+
+    def test_citation_mismatch_remapped_without_rewrite_but_reverified(self):
+        from editorial_quality import repair_citation_mismatch
+        original={"state":"rejected","failure_category":"citation_mismatch"}
+        calls=[]
+        def remap():
+            calls.append("remap")
+            return {"state":"passed","claim_anchors":[{"source_id":"right"}]}
+        def reverify(anchors):
+            calls.append("verify")
+            self.assertEqual(anchors[0]["source_id"],"right")
+            return {"state":"rejected","failure_category":"unsupported_claim"}
+        result=repair_citation_mismatch(original,remap,reverify)
+        self.assertEqual(calls,["remap","verify"])
+        self.assertEqual(result["state"],"rejected")
+        self.assertEqual(result["citation_repair"]["state"],"failed")
+
+    def test_missing_evidence_is_not_a_citation_repair(self):
+        from editorial_quality import repair_citation_mismatch
+        original={"state":"rejected","failure_category":"missing_evidence"}
+        def forbidden(*args):
+            self.fail("missing evidence must not be approved via citation remapping")
+        self.assertEqual(repair_citation_mismatch(original,forbidden,forbidden),original)

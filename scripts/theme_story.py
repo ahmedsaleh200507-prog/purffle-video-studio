@@ -99,11 +99,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     rejected_writers=set()
     best_writer_models=set()
     best_team_selection=None
+    best_quality=None
     team_pool={}
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
+        repair_reference_quality=None
         try:
             with use_theme(), use_evidence(evidence), use_review_feedback(feedback), use_story_scene_target(None), model_role("writer",prefer="gemini-3.1-flash-lite" if audience_first else None,
                                 exclude=rejected_writers if audience_first else (),allow_reuse=audience_first) as writer_role:
@@ -126,6 +128,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         kwargs={"target_scenes":targets} if audience_first and targets else {}
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
                         if writer_team and repair_candidate is best_candidate:
+                            repair_reference_quality=best_quality
                             writer_role["accepted"]=list(dict.fromkeys([*writer_role["accepted"],*sorted(best_writer_models)]))
                             if best_team_selection:
                                 writer_role["team_selection"]=best_team_selection
@@ -292,6 +295,22 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                         retry_reason=first_verdict.get("reason","Incomplete review"))
                                 verdict["prior_technical_verdict"]=first_verdict
                                 fact_role["accepted"].extend(retry_role["accepted"])
+                        if writer_team and verdict.get("failure_category")=="citation_mismatch" and verdict.get("state")=="rejected":
+                            from editorial_quality import audit_claim_support, repair_citation_mismatch
+                            # Do not rewrite or search again for a citation-link error.
+                            # Full semantic review is mandatory after remapping.
+                            def remap():
+                                with model_role("fact_reviewer",exclude=previous_models,allow_reuse=False) as mapper:
+                                    result=audit_claim_support(studio.llm,topic,screenplay,evidence,[],
+                                        retry_reason="Select new passages for the unchanged narration. Recheck all material claims.")
+                                fact_role["accepted"].extend(mapper["accepted"])
+                                return result if mapper["accepted"] else {"state":"unavailable","reason":"Citation mapper unavailable"}
+                            def reverify(anchors):
+                                with model_role("fact_reviewer",exclude=previous_models,allow_reuse=False) as verifier:
+                                    result=audit_claim_support(studio.llm,topic,screenplay,evidence,anchors)
+                                fact_role["accepted"].extend(verifier["accepted"])
+                                return result if verifier["accepted"] else {"state":"unavailable","reason":"Citation reverification unavailable"}
+                            verdict=repair_citation_mismatch(verdict,remap,reverify)
                         quality["independent_claim_review"]=verdict
                         quality["reviewer_model_reused"]=bool((set(writer_role["accepted"]) if verdict.get("mode")=="combined_editorial_and_material_fact_review" else previous_models) & set(fact_role["accepted"]))
                         if verdict["state"]=="unavailable":
@@ -324,6 +343,17 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 quality["writer_team_selection"]=writer_role["team_selection"]
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
+            if writer_team and repair_reference_quality is not None:
+                from editorial_quality import DIMENSIONS
+                before=repair_reference_quality.get("scores",{})
+                after=quality.get("scores",{})
+                drops={k:before[k]-after[k] for k in DIMENSIONS
+                       if type(before.get(k)) is int and type(after.get(k)) is int and after[k]<before[k]}
+                quality["repair_quality_comparison"]={"previous_attempt":repair_reference_quality.get("attempt"),
+                    "regressions":drops,"previous_scores":before}
+                if quality.get("state")=="passed" and any(v>=2 for v in drops.values()):
+                    quality.update(state="revision_required",editorial_target_met=False,
+                        revision="Targeted repair materially degraded audience quality: "+str(drops))
             if audience_first and stage_cache is not None and quality["state"]=="revision_required":
                 # Never recover a substantively rejected draft as if its
                 # reviewer had merely been unavailable.
@@ -436,7 +466,15 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         (sum(quality.get(k) is True for k in ("exact_question_answered","has_concrete_supported_surprise","no_unsupported_or_misleading_claims")),
                          min(values,default=0),sum(values)))
                 if best_rank is None or rank > best_rank:
+                    # A scientifically rejected previous version is a repair target,
+                    # not a publishable result. Keep its audience strengths.
+                    if writer_team and repair_reference_quality is not None and quality.get("repair_quality_comparison",{}).get("regressions"):
+                        previous_scores=repair_reference_quality.get("scores",{})
+                        if any(v>=2 for v in quality["repair_quality_comparison"]["regressions"].values()):
+                            feedback=best_revision or "Repair only unsupported wording while preserving the previous hook and payoff."
+                            continue
                     best_rank = rank
+                    best_quality=dict(quality)
                     best_candidate = (screenplay, pick, writer)
                     best_writer_models=set(writer_role["accepted"])
                     best_team_selection=writer_role.get("team_selection")
@@ -541,7 +579,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         # complementary passages alongside the new evidence.
                         retained=[src for src in evidence.sources if reference_relevant(topic,str(src.get("title","")),str(src.get("excerpt","")))]
                         evidence = Evidence(str(topic), tuple((fresh + retained)[:4]), evidence.method)
-                        best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = best_targets = None
+                        best_candidate = best_rank = best_revision = duration_candidate = pre_editorial_candidate = best_targets = best_quality = None
                         from science_sources import _report
                         _report(Path(report),evidence,"answer_sources_selected_pending_narration")
                         feedback = ("NEW REFERENCES: Answer the exact question using the retrieved explanation. "
