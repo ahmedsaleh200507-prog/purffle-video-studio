@@ -52,8 +52,18 @@ def test_baseline_store_is_read_only_copy_of_checkpoint(tmp_path):
 
 def test_compare_budget_reserves_other_theme_queries():
     from theme_montage import comparison_slice
-    assert comparison_slice(180,0)==60
-    assert comparison_slice(120,1)==60
+    assert comparison_slice(180,0)==90
+    assert comparison_slice(120,1)==120
     assert comparison_slice(60,2)==60
-    assert comparison_slice(300,0)==75
+    assert comparison_slice(300,0)==120
     assert comparison_slice(-1,0)==0
+
+
+def test_established_relevant_provider_precedes_unrelated_fresh_archive():
+    from types import SimpleNamespace
+    from footage_search import theme_provider_sequence
+    sources=["pixabay","archive-video","wikimedia-video"]
+    queues={"pixabay":[SimpleNamespace(text="lion mane wildlife")],
+            "archive-video":[SimpleNamespace(text="random movie")],
+            "wikimedia-video":[SimpleNamespace(text="lion")]}
+    assert theme_provider_sequence(sources,queues,{"lion"})==["pixabay","wikimedia-video","archive-video"]

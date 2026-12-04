@@ -16,7 +16,7 @@ import time
 
 COVERAGE_SHOT_BUDGET = 150
 THEME_COMPARE_SECONDS = 210.
-THEME_COMPARE_MIN_QUERIES = 3
+THEME_COMPARE_MIN_QUERIES = 2
 THEME_PREFERRED_MAX_CUT = 6.5
 
 def preferred_theme_cuts(total):
@@ -45,7 +45,44 @@ def compatible_baseline_store(store, directory):
 def comparison_slice(remaining, distinct_attempts):
     """Reserve time for other angles instead of giving one alias the pool budget."""
     slots=max(1,THEME_COMPARE_MIN_QUERIES-int(distinct_attempts))
-    return max(0.,min(75.,float(remaining)/slots))
+    return max(0.,min(120.,float(remaining)/slots))
+
+def prepare_visual_engines(visuals, item, plan):
+    """Warm the same existing verifier engines on one real baseline frame.
+    No candidate is approved by warmup. Keep CPU/model startup out of the
+    per-query search clock; the normal gates still inspect every new clip.
+    """
+    from media_validation import SceneMatcher
+    if not isinstance(visuals.matcher,SceneMatcher):
+        return {}
+    from opening_impact import _first_frames
+    report={}
+    started=time.monotonic()
+    try:
+        frames=_first_frames(item.path,focus=float(item.extra.get("match",{}).get("crop_focus_x",.5)),seconds=(.15,))
+        if len(frames)!=1:
+            raise RuntimeError("baseline sample unavailable")
+    except (OSError,ValueError,TypeError,RuntimeError) as exc:
+        return {"frame":{"state":"unavailable","error_type":type(exc).__name__}}
+    subject=plan["object"]
+    def run(name,call):
+        start=time.monotonic()
+        try:
+            call()
+            state={"state":"ready"}
+        except Exception as exc:
+            state={"state":"unavailable","error_type":type(exc).__name__}
+        report[name]={**state,"wall_seconds":round(time.monotonic()-start,3)}
+    run("clip",lambda:visuals.matcher._similarities(frames,[f"A real photo of {subject}."]))
+    if os.getenv("PURFFLE_SIGLIP_REVIEW")=="1":
+        from siglip_review import score
+        run("siglip",lambda:score(frames,[f"A real photo of {subject}."]))
+    from object_framing import detect,enabled
+    if enabled():
+        run("grounding_dino",lambda:detect(frames[0],subject))
+    report["wall_seconds"]=round(time.monotonic()-started,3)
+    print("[THEME VERIFIER WARMUP]",json.dumps(report),flush=True)
+    return report
 
 def theme_search_requests(candidates, need):
     """Offer each grounded thematic composition before retrying aliases."""
@@ -455,6 +492,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             print("[CHECKPOINT RESUMED]",len(items),"verified clips",round(sum(capacities),2),"seconds",flush=True)
             visuals._save()
 
+    if best_of and items and not stop():
+        # Warmup is outside the search allocation but inside the existing
+        # enclosing render job timeout. Do not increase the candidate budget.
+        visuals.report["verifier_warmup"]=prepare_visual_engines(visuals,items[0],plans[0])
+        deadline=time.monotonic()+max(30,min(600,float(budget_seconds)))
+        visuals._save()
+
     def collect(target, *, final=False, allow_partial=False, measured=False):
         nonlocal pending
         # A long candidate search must not consume the entire budget while
@@ -537,8 +581,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     slots=max(1,preferred-len(items))
                     need=max(need,min(12.,(actual-sum(capacities))/slots+.25))
             if variety_until is not None:
-                if query in {p["visual_search_query"] for p in plans}:
+                if not best_of and query in {p["visual_search_query"] for p in plans}:
                     continue
+                if best_of and query in attempted_here:
+                    continue
+                # A different verified source can come from the same
+                # thematic query. Prefer short footage for diverse edits.
                 need=min(need,5.5)
             if (not best_of and variety_until is None and coverage_first and need == 4.5 and attempts and attempts[-1]["query"] == query
                     and attempts[-1]["status"] == "selected"):

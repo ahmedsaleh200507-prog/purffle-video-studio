@@ -122,6 +122,13 @@ def topic_source_order(topic, sources):
     return [s for s in preferred if s in allowed]+[s for s in allowed if s not in preferred]
 
 
+def theme_provider_sequence(sources,queues,subject_words):
+    """Prefer a relevant established index over a merely fresh provider hit."""
+    from topic_footage import words
+    return sorted(sources,key=lambda src:(
+        not any(subject_words & words(getattr(item,"text","")) for item in queues[src]),
+        sources.index(src)))
+
 class TopicCandidateCatalog:
     """One per-video candidate catalog. Query results are NOT approvals.
     Each consumer receives fresh copies; duration, license and pixels are
@@ -204,7 +211,9 @@ class TopicCandidateCatalog:
             # before expensive inference. Prefer a directly named subject
             # over vague tags, without treating metadata as visual proof.
             source_sequence=list(sources)
-            if fresh_keys:
+            if os.getenv("PURFFLE_THEME_BEST_OF")=="1":
+                source_sequence=theme_provider_sequence(source_sequence,queues,subject_words)
+            elif fresh_keys:
                 source_sequence.sort(key=lambda src: (
                     not any(i.key in fresh_keys and subject_words & words(getattr(i,"text",""))
                             for i in queues[src]),
