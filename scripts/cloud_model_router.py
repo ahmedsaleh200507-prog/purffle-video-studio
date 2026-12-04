@@ -141,6 +141,8 @@ def ranked_output_budget(schema,max_tokens):
     fields=set((schema or {}).get("properties",{}))
     if fields in ({"title","narration"},{"narration"},{"hook"},{"winner","reason"},{"edits"}):
         return min(max_tokens,512)
+    if fields=={"winner","reason","ranking"}:
+        return min(max_tokens,1200)
     if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
         return min(max_tokens,1600)
     if {"exact_answer_supported","all_material_claims_supported","scene_checks"}<=fields:

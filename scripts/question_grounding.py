@@ -111,7 +111,7 @@ def named_domain_collision(topic, title, excerpt):
     if re.search(r"\b(?:operation|military|hospital|clinic\w*|patient\w*|krieg|krankenhaus|klinik\w*)\b", topic, re.I):
         return False
     lead = title + " " + excerpt[:1200]
-    named_operation = re.search(r"\boperation\s+[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?", title)
+    named_operation = re.search(r"\b(?i:operation)\s+[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?", title)
     clinical = re.search(r"\b(?:hospital|inpatient|clinical|patient safety|medical center|health care campus|krankenhaus|patienten)\b", lead, re.I)
     operational = re.search(r"\b(?:relocation|evacuation|hostilities|military|risk management|verlegung|evakuierung)\b", lead, re.I)
     return bool(named_operation and (clinical or operational))

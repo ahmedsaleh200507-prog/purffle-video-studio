@@ -99,6 +99,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     rejected_writers=set()
     best_writer_models=set()
     best_team_selection=None
+    team_pool={}
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
@@ -118,7 +119,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     from editorial_seed import seed_draft
                     candidate = seed_draft(topic, settings.language, evidence) if attempt == 0 else None
                 repair_candidate=duration_candidate or pre_editorial_candidate or best_candidate
-                if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:') and not (duration_candidate is not None and draft_writer is not None):
+                if candidate is None and repair_candidate is not None and (draft_writer is not None or attempt % 2 == 1) and (not writer_team or duration_candidate is not None or attempt % 2 == 1) and not feedback.startswith('NEW REFERENCES:') and not (duration_candidate is not None and draft_writer is not None):
                     from editorial_quality import revise_scenes
                     try:
                         targets=(pre_editorial_target if repair_candidate is pre_editorial_candidate else best_targets if repair_candidate is best_candidate else None)
@@ -146,8 +147,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         writer_feedback=("Shorten the approved narration as a whole; delete nonessential details rather than paraphrasing them. "
                                          "Preserve the exact strongest opening and final sentence wherever possible. Do not trade curiosity or payoff for a shorter generic explanation. "
                                          "Keep the strongest existing opening and exact answer. Remove whole nonessential analogies, extra explanations and repeated endings. "+writer_feedback)
-                    candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
-                                 if draft_writer is not None else studio.draft(topic, style="facts"))
+                    from simple_story import use_writer_pool
+                    with use_writer_pool(team_pool if writer_team else None):
+                        candidate = (draft_writer(studio, topic, settings.language, evidence, writer_feedback)
+                                     if draft_writer is not None else studio.draft(topic, style="facts"))
                 screenplay, pick, writer = candidate
             if writer_team:
                 from writer_preflight import preflight_issues

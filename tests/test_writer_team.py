@@ -22,7 +22,10 @@ class FakeLLM:
             return {"title":"A lion's call","narration":["A roar carries far.","It signals territory."]}
         assert set(role["exclude"])=={local_model_id(t) for t in WRITER_TEAM}
         role["accepted"].append("local:gemma426b")
-        return {"winner":self.verdict,"reason":"supported hook"}
+        ranking=[{"id":x["id"],"score":95 if x["id"]==self.verdict else 85,
+                  "eligible":self.verdict!="none","strength":"hook","weakness":"none",
+                  "scientific_risk":"none","repair_scenes":[]} for x in data["anonymous_candidates"]]
+        return {"winner":self.verdict,"reason":"supported hook","ranking":ranking}
 
 class WriterTeamTests(unittest.TestCase):
     def test_three_independent_writers_blind_selector_and_provenance(self):
@@ -133,3 +136,25 @@ class WriterTeamTests(unittest.TestCase):
         self.assertTrue(named_domain_collision("Why do lions roar?",title,excerpt))
         self.assertFalse(reference_relevant("Why do lions roar?",title,excerpt))
         self.assertFalse(named_domain_collision("Why do lions roar?","Roar Data: Redefining a Lion's Roar Using Machine Learning.","African lions emit a roaring bout for territorial advertisement."))
+
+
+    def test_ranked_fallback_uses_no_new_model_calls(self):
+        from simple_story import use_writer_pool
+        llm=FakeLLM()
+        prompt={"question":"Why roar?","language":"en"}
+        pool={}
+        with use_writer_pool(pool):
+            with model_role("writer") as first:
+                choose_writer_team(llm,prompt)
+            calls=len(llm.calls)
+            with model_role("writer") as second:
+                choose_writer_team(llm,{**prompt,"previous_draft_feedback":"repair failed"})
+            self.assertEqual(len(llm.calls),calls)
+            self.assertNotEqual(first["team_selection"]["selected_model"],second["team_selection"]["selected_model"])
+            self.assertTrue(second["team_selection"]["fallback"])
+
+    def test_incomplete_ranking_cannot_select_candidate(self):
+        from simple_story import ranked_candidates
+        with self.assertRaisesRegex(RuntimeError,"incomplete_ranking"):
+            ranked_candidates({"winner":"1","ranking":[{"id":"1","score":95,"eligible":True}]},
+                              [{"id":"1"},{"id":"2"}])
