@@ -16,9 +16,9 @@ from contextvars import ContextVar
 _ROLE = ContextVar('text_model_role', default=None)
 
 @contextmanager
-def model_role(role, *, prefer=None, exclude=(), allow_reuse=False):
+def model_role(role, *, prefer=None, exclude=(), allow_reuse=False, exact_tier=None):
     state={'role':role,'prefer':prefer,'exclude':set(exclude),'accepted':[],
-           'allow_reuse':allow_reuse,'reused':[]}
+           'allow_reuse':allow_reuse,'reused':[],'exact_tier':exact_tier}
     token=_ROLE.set(state)
     try:
         yield state
@@ -35,6 +35,9 @@ MODELS=(
     ("groq","openai/gpt-oss-20b"),
 )
 NVIDIA_MODEL="nvidia/nemotron-3-ultra-550b-a55b"
+EXPERIMENTAL_CLOUD_MODELS=(("gemini","gemini-3.8-flash"),
+                           ("nvidia","z-ai/glm-5.3"),
+                           ("nvidia","z-ai/glm-5.3-flash"))
 URLS={"gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
       "groq":"https://api.groq.com/openai/v1/chat/completions",
       "nvidia":"https://integrate.api.nvidia.com/v1/chat/completions"}
@@ -47,7 +50,25 @@ def nvidia_allowed(env):
             (env.get("PURFFLE_NVIDIA_TRIAL_AUDIT")=="1" or
              env.get("PURFFLE_NVIDIA_PRODUCTION_CONFIRMED")=="1"))
 
+def experimental_cloud_allowed(env,provider,model):
+    if (provider,model) not in EXPERIMENTAL_CLOUD_MODELS:
+        return True
+    if env.get("PURFFLE_EXPERIMENTAL_CLOUD_MODELS")!="1" or env.get("PURFFLE_RELIABLE_MODEL_PROFILE")!="1":
+        return False
+    if provider=="gemini":
+        # A key alone cannot prove the account is on the free tier.
+        return env.get("PURFFLE_GEMINI_FREE_CONFIRMED")=="1"
+    return nvidia_allowed(env)
+
+
+# Observed HTTP 410 on repeated live audits. Keep the candidate in the
+# explicit audit inventory, but not in automatic author/reviewer selection.
+RETIRED_CLOUD_CANDIDATES={("nvidia","z-ai/glm-5.3")}
+
+
 def model_order(env):
+    if env.get("PURFFLE_LOCAL_ONLY")=="1":
+        return (("local","local-qwen"),)
     # Candidate profile is explicitly opt-in until live schema and editorial
     # tests pass. Do not remove baseline models based on one bad draft.
     if env.get("PURFFLE_RELIABLE_MODEL_PROFILE")!="1":
@@ -60,7 +81,13 @@ def model_order(env):
     # Hydrogen repeatedly failed transport; GPT-OSS 20B added unsupported
     # details in the shared test. Exclude both from the experimental profile.
     models.append(("gemini","gemini-3.6-flash"))
+    models.extend(pair for pair in EXPERIMENTAL_CLOUD_MODELS
+                  if pair not in RETIRED_CLOUD_CANDIDATES and experimental_cloud_allowed(env,*pair))
     return tuple(models)
+
+def current_model_role():
+    return _ROLE.get()
+
 
 def strict_role_active():
     role=_ROLE.get()
@@ -74,7 +101,8 @@ class ModelError(RuntimeError):
         super().__init__(f"model response unavailable ({status})")
 
 def enabled(env=None):
-    return (os.environ if env is None else env).get("PURFFLE_CLOUD_MODEL_ROUTER","0")=="1"
+    env=os.environ if env is None else env
+    return env.get("PURFFLE_LOCAL_ONLY")=="1" or env.get("PURFFLE_CLOUD_MODEL_ROUTER","0")=="1"
 
 def validate_json(content,schema=None):
     if not isinstance(content,str):
@@ -107,12 +135,28 @@ def validate_json(content,schema=None):
             raise ModelError(422,"incomplete")
     return data
 
+def ranked_output_budget(schema,max_tokens):
+    # Limit only known compact schemas; never shrink a documentary chapter
+    # or generic unknown request. Validators and factual flags are unchanged.
+    fields=set((schema or {}).get("properties",{}))
+    if fields in ({"title","narration"},{"narration"},{"hook"},{"winner","reason"},{"edits"}):
+        return min(max_tokens,512)
+    if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
+        return min(max_tokens,1600)
+    if {"exact_answer_supported","all_material_claims_supported","scene_checks"}<=fields:
+        return min(max_tokens,1600)
+    return max_tokens
+
 class Router:
     def __init__(self,env=None,post=None,clock=None):
         env=os.environ if env is None else env
-        self.keys={provider:env.get(name,"").strip() for provider,name in KEYS.items()}
+        self.local_only=env.get("PURFFLE_LOCAL_ONLY")=="1"
+        self.ranked_local=self.local_only and env.get("PURFFLE_LOCAL_PROFILE")=="ranked"
+        self.writer_team=self.ranked_local and env.get("PURFFLE_WRITER_TEAM")=="1"
+        self.keys={provider:("" if self.local_only else env.get(name,"").strip()) for provider,name in KEYS.items()}
         self.models=model_order(env)
-        self.local=env.get("PURFFLE_LOCAL_LLM","0")=="1"
+        self.allowed_experimental={pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair)}
+        self.local=self.local_only or env.get("PURFFLE_LOCAL_LLM","0")=="1"
         self.reliable=env.get("PURFFLE_RELIABLE_MODEL_PROFILE")=="1"
         if not nvidia_allowed(env) or not self.reliable:
             self.keys["nvidia"]=""
@@ -134,6 +178,10 @@ class Router:
 
     def request(self,provider,model,*,messages,schema=None,max_tokens=4000,temperature=.2,remaining=None):
         import requests
+        if self.local_only:
+            raise ModelError(403,"local_only_no_external_inference")
+        if (provider,model) in EXPERIMENTAL_CLOUD_MODELS and (provider,model) not in self.allowed_experimental:
+            raise ModelError(403,"experimental_access_not_confirmed")
         if not self.keys[provider]:
             raise ModelError(401)
         payload={"model":model,"messages":messages,"temperature":float(temperature),
@@ -226,6 +274,35 @@ class Router:
     def complete(self,messages,*,schema=None,max_tokens=4000,temperature=.2):
         role=_ROLE.get()
         excluded=role["exclude"] if role else set()
+        if self.local_only:
+            from local_llm import complete_adaptive
+            # A bounded stage with at most two models. Never switch on a
+            # valid negative review, or send a request to an external API.
+            if self.ranked_local:
+                max_tokens=ranked_output_budget(schema,max_tokens)
+            budget=900 if self.ranked_local else (600 if max_tokens>1600 else 360)
+            if self.writer_team and role:
+                if role["role"]=="writer" and role.get("exact_tier"):
+                    budget=1050
+                elif role["role"]=="fact_reviewer":
+                    budget=1200
+            team_kwargs={}
+            if self.writer_team and role:
+                from local_llm import WRITER_TEAM,local_model_id
+                if "review" in role["role"]:
+                    excluded=excluded|{local_model_id(t) for t in WRITER_TEAM}
+                if role.get("exact_tier"):
+                    team_kwargs["exact_tier"]=role["exact_tier"]
+            text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
+                temperature=temperature,prefer="quality",budget_seconds=budget,
+                max_tiers=5 if self.writer_team and role and "review" in role["role"] else 2,
+                routing_profile="ranked" if self.ranked_local else "quota_free",role=role["role"] if role else "",excluded=excluded,
+                allow_reuse=bool(role and role["allow_reuse"] and not (self.writer_team and "review" in role["role"])),return_model=True,**team_kwargs)
+            validate_json(text,schema)
+            if role and (model in excluded or "local-qwen" in excluded):
+                role["reused"].append(model)
+            self._event(model,"accepted_json")
+            return text
         ordered=sorted(self.models,key=lambda pair:role["prefer"] not in pair) if role and role["prefer"] else self.models
         # When an experimental role prefers an unavailable endpoint family,
         # preserve the same model exclusions. Never override independence.

@@ -1,6 +1,12 @@
-name: '04 - Test Local Qwen CPU'
+name: '04 - Test Keyless Local CPU Models'
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/local_llm.py'
+      - 'tests/test_local_llm.py'
+      - '.github/workflows/local-llm-test.yml'
   push:
     branches: [main]
     paths:
@@ -13,12 +19,12 @@ permissions:
 jobs:
   bilingual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 3
       matrix:
-        tier: [fast, quality]
+        tier: [nanbeige3b, k2mova36b, qwen3_30b, gemma327b, qwen36_27b, qwen35_35b, qwen3_30b_instruct, qwen3_32b, gemma431b, muse30b, nanbeige43_33b, spark26_4b, lfm25_24b, k2horizon7b, k2horizon32b, bonsai27b, inkling2mini, fast, quality, smollm, granite, qwen35, gemma4e4b, gemma412b, gemma412b_q5, gptoss20b, gemma426b, qwen38_27b, ornith9b, glm47flash, bonsai25_27b]
     env:
       PYTHONPATH: ${{ github.workspace }}/scripts
       PURFFLE_LOCAL_LLM: '1'
@@ -26,6 +32,8 @@ jobs:
       PURFFLE_LOCAL_QUALITY: '1'
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
+      NVIDIA_API_KEY: ''
+      PURFFLE_LOCAL_PRIMARY: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,18 +45,23 @@ jobs:
           python -m compileall -q scripts
           python -m unittest discover -s tests -p test_local_llm.py
       - uses: actions/cache@v4
+        if: ${{ !contains(fromJSON('["gptoss20b","gemma426b","gemma412b_q5","qwen38_27b","bonsai27b","muse30b","glm47flash","ornith9b","inkling2mini","bonsai25_27b","nanbeige43_33b","lfm25_24b","k2horizon32b","k2mova36b","gemma431b","qwen35_35b","qwen3_30b_instruct","qwen3_32b","qwen36_27b","qwen3_30b","gemma327b"]'), matrix.tier) }}
         with:
           path: |
             .cache/local-llm/*.gguf
             .cache/local-llm/*.tar.gz
-          key: purffle-qwen-${{ matrix.tier }}-v1-${{ runner.os }}
+          key: purffle-local-${{ matrix.tier }}-${{ matrix.tier == 'nanbeige3b' && 'v2' || 'v1' }}-${{ runner.os }}
+      - name: Show available CPU memory and disk
+        run: |
+          free -h
+          df -h .
       - name: Run actual English and German structured inference with no API keys
         run: python scripts/local_llm.py
       - name: Preserve local startup diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: local-qwen-startup-${{ matrix.tier }}
+          name: local-model-startup-${{ matrix.tier }}
           path: .cache/local-llm/server-*.log
           include-hidden-files: true
           if-no-files-found: ignore

@@ -78,6 +78,9 @@ def audience_structure_feedback(texts):
     if re.match(r"^(?:did you know(?: that)?|have you ever wondered|wusstest du|hast du dich jemals gefragt)\b",first,re.I):
         issues["hook"]="Generic preamble consumes the first three seconds."
         issues["curiosity"]="Open directly on the specific surprising observation."
+    if re.match(r"^(?:you won[’\']t believe|wait (?:until|till) (?:you|the)|this will (?:blow your mind|shock you)|du wirst es nicht glauben|warte (?:nur )?bis du|das wird dich (?:schockieren|umhauen))\b",first,re.I):
+        issues["hook"]="Empty hype delays the actual interesting fact."
+        issues["curiosity"]="Replace the promise with a concrete supported observation."
     # A standalone subordinate question heading is not a spoken payoff.
     # Do not reject short intentional fragments or genuine spoken questions.
     if len(texts)>1 and re.match(r"^(?:why|how|warum|wie)\b",last,re.I) and not last.endswith("?") and len(last.split())<=18 and not re.search(r"\b(?:is that|was that|depends on|lies in|ist,? dass|liegt daran)\b",last,re.I):
@@ -89,6 +92,28 @@ def audience_structure_feedback(texts):
     if len(texts)>1 and len(clean(opening))>=5 and SequenceMatcher(None,clean(opening),clean(ending)).ratio()>=.72:
         issues["memorable_payoff"]="Final sentence repeats the opening instead of revealing a new implication."
     return issues
+
+def enforce_audience_floor(quality):
+    """Prevent factual approval alone from publishing weak spoken stories.
+
+    Called after bounded style rescue and factual verification. Model scores
+    are editorial estimates; do not inflate them or claim measured retention.
+    """
+    if quality.get("state")!="passed":
+        return quality
+    scores=quality.get("scores",{})
+    weak=[k for k in (*PRIORITY_DIMENSIONS,"coherent_story")
+          if type(scores.get(k)) is not int or scores[k]<AUDIENCE_MIN_SCORE]
+    if quality.get("has_concrete_supported_surprise") is not True:
+        weak=list(dict.fromkeys([*weak,"surprising_true_fact"]))
+    if quality.get("audience_structure_issues"):
+        weak=list(dict.fromkeys([*weak,*quality["audience_structure_issues"]]))
+    if weak:
+        quality.update(state="revision_required",editorial_target_met=False,audience_floor_failed=weak)
+        quality["revision"]=(str(quality.get("revision") or "")+" Improve "+", ".join(weak)+
+                             "; keep the exact supported answer and remove empty suspense.").strip()[:600]
+    return quality
+
 
 def priority_regressions(previous,candidate):
     """No aggregate gain can conceal a lower priority dimension.
@@ -154,6 +179,7 @@ def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
             "Edit this spoken science short, not its title. Would an ordinary listener stop scrolling at the opening, before any scientific explanation? "
             "Score each dimension independently: 8 strong, 9 excellent, 10 outstanding. A technical or encyclopedia-like opening, a generic Did you know, or a repeated title is ordinary (hook and curiosity at most 6), even when the subsequent explanation is accurate. "
             "Give the four priority dimensions independent scrutiny: first THREE seconds (roughly first six to eight spoken words), curiosity about the exact question, natural spoken storytelling, and a final line worth retelling. "
+            "The second sentence must reward the opening with a useful clue, and each following sentence must add new meaning. Penalize fake suspense, generic hype and repeated questions. Judge German as idiomatic native speech, not translated English. "
             "Reward a concrete unexpected observation, vivid contrast or specific mystery expressed naturally. The final line must resolve the opening with an actual supported insight, not a repeated observation, headline fragment, unanswered question or generic praise. "
             "A peripheral surprise cannot substitute for answering the exact question. If the hook promises one answer but the explanation focuses on a different phenomenon, both hook and payoff are at most 6. "
             "For a WHY question about an animal's behavior, distinguish its purpose or benefit from the anatomy that makes it possible. Only include anatomy if essential to the requested explanation. A list of functions is not an outstanding final reveal. Reward a concrete implication of the behavior that directly resolves the hook. "
@@ -328,7 +354,7 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback, *, target
         allowed=list(range(1,len(old)+1))
     result = llm.complete_json(
         "You are a skilled short-form science script doctor. Revise the draft against the supplied source passages "
-        "by changing only the scenes that actually need it. Keep the number and order of scenes. "
+"by changing only the scenes that actually need it. Keep the number and order of scenes. Use the requested language only. "
         "For a factual correction, make the smallest wording change that fixes the claim; keep the rest of that block's rhythm and wording. "
         "For a style correction, use everyday spoken words and the most interesting observed detail. If the story sounds like an abstract, rewrite the affected blocks completely around ONE understandable mechanism: no gene symbols, chemical lists, method names or specialized terminology unless the question explicitly requires them. Use a vivid contrast and a satisfying reveal instead of academic novelty. "
         "Retain the strongest opening, explanation, uncertainty and payoff unless feedback identifies a specific weakness. "
@@ -357,6 +383,10 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback, *, target
         revised.scenes[i-1].narration = normalize_spoken_punctuation(line)
     if [str(s.narration) for s in revised.scenes] == old:
         raise ValueError("revision made no change")
+    if os.getenv("PURFFLE_WRITER_TEAM")=="1":
+        from simple_story import draft_language_matches
+        if not draft_language_matches({"narration":[str(s.narration) for s in revised.scenes]},language):
+            raise ValueError("revision wrong language")
     return revised,pick,"targeted_editorial_revision"
 
 

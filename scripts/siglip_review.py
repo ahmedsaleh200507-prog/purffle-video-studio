@@ -14,6 +14,14 @@ _FAILED=False
 from visual_score_cache import ExactScoreCache
 _SCORE_CACHE=ExactScoreCache()
 
+def release_engine():
+    global _ENGINE
+    import gc
+    with _LOCK:
+        _ENGINE=None
+        gc.collect()
+
+
 def score(frames,captions):
     return _SCORE_CACHE.score(frames,captions,_uncached_score)
 

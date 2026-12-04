@@ -97,6 +97,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     pre_editorial_target = None
     refreshed = False
     rejected_writers=set()
+    best_writer_models=set()
+    best_team_selection=None
+    writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
@@ -121,9 +124,16 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         targets=(pre_editorial_target if repair_candidate is pre_editorial_candidate else best_targets if repair_candidate is best_candidate else None)
                         kwargs={"target_scenes":targets} if audience_first and targets else {}
                         candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
+                        if writer_team and repair_candidate is best_candidate:
+                            writer_role["accepted"]=list(dict.fromkeys([*writer_role["accepted"],*sorted(best_writer_models)]))
+                            if best_team_selection:
+                                writer_role["team_selection"]=best_team_selection
+                            print("[WRITER TEAM] targeted revision; preserved original writer and selector provenance",flush=True)
                     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                        if audience_first and "All configured text models unavailable" in str(exc):
+                        if audience_first and any(msg in str(exc) for msg in ("All configured text models unavailable","local_ranked_no_eligible_model","local_ranked_models_unavailable")):
                             raise
+                        if writer_team and repair_candidate is best_candidate:
+                            raise RuntimeError("targeted_revision_failed: "+str(exc)[:180]) from exc
                         candidate = None
                 if candidate is None:
                     writer_feedback=feedback
@@ -168,7 +178,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         raise RuntimeError("science_sources_unavailable: no source text for review")
                     quality = assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                     if quality["state"]=="unavailable" and editor_role["accepted"]:
-                        with model_role("creative_reviewer",exclude=set(editor_role["accepted"]),allow_reuse=True) as alternate_editor:
+                        with model_role("creative_reviewer",exclude=set(editor_role["accepted"])|set(writer_role["accepted"]) if writer_team else set(editor_role["accepted"]),allow_reuse=not writer_team) as alternate_editor:
                             quality=assess(studio.llm,topic,settings.language,screenplay,evidence,audience_first=True)
                         editor_role["accepted"].extend(alternate_editor["accepted"])
                     weak_target=list(dict.fromkeys([*quality.get("style_advisory",[]),
@@ -177,7 +187,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # the only available model is also its reviewer. Complete
                     # factual verification first and report the unmet target.
                     independent_style=not (set(writer_role["accepted"]) & set(editor_role["accepted"]))
-                    local_used="local-qwen" in writer_role["accepted"]+editor_role["accepted"]
+                    local_used=any(m=="local-qwen" or m.startswith("local:") for m in writer_role["accepted"]+editor_role["accepted"])
                     from editorial_quality import severe_style_weakness,audience_rank,priority_regressions
                     severe=severe_style_weakness(quality)
                     # A confirmed 5/10 story needs a real editorial rescue even
@@ -185,7 +195,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # until a better draft passes the very same review.
                     priority_weak=any(quality.get("scores",{}).get(k,10)<9 for k in
                                       ("hook","curiosity","natural_spoken_language","memorable_payoff"))
-                    if weak_target and quality.get("combined_claim_review") and (severe or priority_weak or (independent_style and not local_used)):
+                    if weak_target and quality.get("combined_claim_review") and (severe or priority_weak or (independent_style and not local_used)) and (not writer_team or (quality.get("state")=="passed" and not quality.get("fact_review_pending"))):
                         quality["audience_rescue_attempted"]=True
                         # One targeted style improvement, never a factual
                         # rewrite loop. Keep the supported original unless
@@ -228,7 +238,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 quality=polished
                                 quality["audience_rescue_attempted"]=True
                                 quality["audience_rescue_improved"]=True
-                                writer_role["accepted"]=polish_role["accepted"]
+                                writer_role["accepted"]=list(dict.fromkeys(writer_role["accepted"]+polish_role["accepted"])) if writer_team else polish_role["accepted"]
                                 editor_role["accepted"]=polish_editor["accepted"]
                         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                             quality["audience_rescue_error"]=type(exc).__name__
@@ -242,9 +252,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # In #61 the same writer/editor gave a conflicting
                             # buoyancy explanation 9/10. Use the existing
                             # fact-only reviewer when independence is lost.
-                            if set(writer_role["accepted"]) & set(editor_role["accepted"]):
+                            if (writer_team and verdict.get("state")=="passed") or set(writer_role["accepted"]) & set(editor_role["accepted"]):
                                 from editorial_quality import audit_claim_support
-                                with model_role("fact_reviewer",exclude=set(writer_role["accepted"]),allow_reuse=False) as independent:
+                                with model_role("fact_reviewer",exclude=previous_models if writer_team else set(writer_role["accepted"]),allow_reuse=False) as independent:
                                     checked=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
                                 if checked["state"] in {"passed","rejected"} and independent["accepted"]:
                                     verdict=checked
@@ -252,6 +262,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 else:
                                     quality["independent_recheck_unavailable"]=True
                                     quality["editorial_target_met"]=False
+                                    if writer_team:
+                                        verdict={"state":"unavailable","reason":"Independent fact reviewer unavailable"}
                         else:
                             from editorial_quality import audit_claim_support
                             preference="qwen/qwen3.8-27b" if settings.language=="en" else None
@@ -266,7 +278,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 # Prefer a different reviewer, but do not exclude the
                                 # only reachable endpoint from a single corrective
                                 # attempt on the *same* narration.
-                                with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers,allow_reuse=True) as retry_role:
+                                with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers|previous_models if writer_team else failed_reviewers,allow_reuse=not writer_team) as retry_role:
                                     verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),
                                         retry_reason=first_verdict.get("reason","Incomplete review"))
                                 verdict["prior_technical_verdict"]=first_verdict
@@ -286,6 +298,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                     v>=9 for v in quality["scores"].values()) and not quality.get("reviewer_model_reused")
                         if verdict["state"]=="rejected":
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
+                    if os.getenv("PURFFLE_STRICT_AUDIENCE_TEXT")=="1":
+                        from editorial_quality import enforce_audience_floor
+                        quality=enforce_audience_floor(quality)
                     from science_sources import _report
                     _report(Path(report), evidence, "audience_editorial_review" if quality["state"] == "passed" else "failed",
                             error="" if quality["state"] == "passed" else str(quality.get("reason") or quality.get("revision") or quality.get("error_type") or "review rejected"),
@@ -296,6 +311,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])),
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
+            if writer_role.get("team_selection"):
+                quality["writer_team_selection"]=writer_role["team_selection"]
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
             if audience_first and stage_cache is not None and quality["state"]=="revision_required":
@@ -387,7 +404,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                          "selected_attempt": None})
             if attempt == max_attempts - 1 or str(exc).startswith(("science_review_unavailable:","editorial_quality_unavailable:","coverage_story_unfit:")):
                 raise
-            if audience_first and "All configured text models unavailable" in str(exc):
+            if audience_first and any(msg in str(exc) for msg in ("All configured text models unavailable","local_ranked_no_eligible_model","local_ranked_models_unavailable")):
                 # The router already tried all healthy alternatives and one
                 # bounded CPU recovery. Do not spend two more empty attempts.
                 raise
@@ -412,6 +429,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                 if best_rank is None or rank > best_rank:
                     best_rank = rank
                     best_candidate = (screenplay, pick, writer)
+                    best_writer_models=set(writer_role["accepted"])
+                    best_team_selection=writer_role.get("team_selection")
                     # A creative score is not a license to import facts from
                     # the reviewer's suggested script. Real drafts regressed
                     # when the editor invented a numerical hook. For style
@@ -478,6 +497,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             # evidence-starved writer to guess the missing answer five times.
             if (audience_first and not refreshed and evidence.method == "model_screened_reference"
                     and str(exc).startswith("editorial_quality_rejected:")
+                    # If the editorial answer was complete and the fact reviewer
+                    # localized the failure to a subset of blocks, repair those
+                    # blocks against the existing evidence before replacing sources.
+                    and not (writer_team and best_targets and len(best_targets)<len(screenplay.scenes) and quality.get("exact_question_answered") is True)
                     and (quality.get("exact_question_answered") is False
                          or quality.get("independent_claim_review",{}).get("exact_answer_supported") is False
                          or (draft_writer is None and quality.get("no_unsupported_or_misleading_claims") is False))):

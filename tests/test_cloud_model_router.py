@@ -121,6 +121,101 @@ class RouterTests(unittest.TestCase):
         self.assertTrue(nvidia_allowed({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
         self.assertFalse(nvidia_allowed({"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}))
 
+    def test_new_cloud_candidates_are_opt_in_and_guard_direct_requests(self):
+        from cloud_model_router import EXPERIMENTAL_CLOUD_MODELS
+        env={"GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1"}
+        for flags in ({},{"PURFFLE_EXPERIMENTAL_CLOUD_MODELS":"1"}):
+            with patch("requests.post") as send:
+                r=Router({**env,**flags})
+                for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+                    self.assertNotIn((provider,model),r.models)
+                    with self.assertRaises(ModelError) as err:
+                        r.request(provider,model,messages=MESSAGES,schema=SCHEMA)
+                    self.assertEqual(err.exception.status_code,403)
+                send.assert_not_called()
+
+    def test_new_cloud_candidates_preserve_default_and_validate_schema(self):
+        from cloud_model_router import EXPERIMENTAL_CLOUD_MODELS,model_order
+        env={"GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test","PURFFLE_RELIABLE_MODEL_PROFILE":"1",
+             "PURFFLE_EXPERIMENTAL_CLOUD_MODELS":"1","PURFFLE_GEMINI_FREE_CONFIRMED":"1",
+             "PURFFLE_NVIDIA_FREE_CONFIRMED":"1"}
+        self.assertEqual(model_order({}),MODELS)
+        self.assertIn(EXPERIMENTAL_CLOUD_MODELS[0],model_order(env))
+        self.assertNotIn(EXPERIMENTAL_CLOUD_MODELS[1],model_order(env))
+        trial={**env,"PURFFLE_NVIDIA_TRIAL_AUDIT":"1"}
+        from cloud_model_router import RETIRED_CLOUD_CANDIDATES
+        for pair in EXPERIMENTAL_CLOUD_MODELS:
+            self.assertEqual(pair in model_order(trial),pair not in RETIRED_CLOUD_CANDIDATES)
+            self.assertEqual(pair in model_order({**env,"PURFFLE_NVIDIA_PRODUCTION_CONFIRMED":"1"}),pair not in RETIRED_CLOUD_CANDIDATES)
+        calls=[]
+        def send(url,**kw):
+            calls.append(kw)
+            return response()
+        router=Router(trial,send)
+        for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+            self.assertEqual(json.loads(router.request(provider,model,messages=MESSAGES,schema=SCHEMA)),{"answer":"ok"})
+        self.assertEqual([x["json"]["model"] for x in calls],[m for _,m in EXPERIMENTAL_CLOUD_MODELS])
+        self.assertTrue(all(not x["allow_redirects"] for x in calls))
+        bad=Router(trial,lambda *a,**kw:response(content='{"wrong":1}'))
+        for provider,model in EXPERIMENTAL_CLOUD_MODELS:
+            with self.assertRaises(ModelError):
+                bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
+
+    def test_writer_team_exact_assignment_and_reviewer_exclusions(self):
+        from cloud_model_router import model_role
+        env={"PURFFLE_LOCAL_ONLY":"1","PURFFLE_LOCAL_PROFILE":"ranked","PURFFLE_WRITER_TEAM":"1"}
+        r=Router(env,lambda *a,**k:self.fail("external request"))
+        with patch("local_llm.complete_adaptive",side_effect=[('{"answer":"ok"}',"local:gemma412b"),('{"answer":"ok"}',"local:gemma426b")]) as local:
+            with model_role("writer",exact_tier="gemma412b"):
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertEqual(local.call_args.kwargs["exact_tier"],"gemma412b")
+            with model_role("creative_reviewer",allow_reuse=True):
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertFalse(local.call_args.kwargs["allow_reuse"])
+            self.assertTrue({"local:gemma412b","local:qwen35_35b","local:qwen38_27b"}<=local.call_args.kwargs["excluded"])
+
+    def test_ranked_compact_output_reservation(self):
+        from cloud_model_router import ranked_output_budget
+        self.assertEqual(ranked_output_budget({"properties":{"title":{},"narration":{}}},4000),512)
+        self.assertEqual(ranked_output_budget({"properties":{"chapters":{}}},4000),4000)
+        self.assertEqual(ranked_output_budget({"properties":{"scores":{},"exact_question_answered":{},"no_unsupported_or_misleading_claims":{}}},4000),1600)
+
+    def test_local_only_blocks_all_external_inference_even_with_keys(self):
+        from cloud_model_router import enabled,model_role
+        env={"PURFFLE_LOCAL_ONLY":"1","GROQ_API_KEY":"test","GEMINI_API_KEY":"test","NVIDIA_API_KEY":"test"}
+        self.assertTrue(enabled(env))
+        r=Router(env,lambda *a,**k:self.fail("external request"))
+        self.assertFalse(any(r.keys.values()))
+        for provider in ("groq","gemini","nvidia"):
+            with self.assertRaises(ModelError) as err:
+                r.request(provider,"anything",messages=MESSAGES)
+            self.assertEqual(err.exception.status_code,403)
+        with patch("local_llm.complete_adaptive",side_effect=[('{"answer":"ok"}',"local:quality"),('{"answer":"ok"}',"local:gemma4e4b")]) as local:
+            with model_role("writer") as writer:
+                r.complete(MESSAGES,schema=SCHEMA)
+            with model_role("fact_reviewer",exclude=writer["accepted"]) as reviewer:
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertEqual(writer["accepted"],["local:quality"])
+            self.assertEqual(reviewer["accepted"],["local:gemma4e4b"])
+            self.assertEqual(local.call_args.kwargs["excluded"],{"local:quality"})
+            self.assertEqual(local.call_args.kwargs["max_tiers"],2)
+            self.assertEqual(local.call_args.kwargs["routing_profile"],"quota_free")
+
+    def test_candidate_audit_retries_only_temporary_errors(self):
+        from cloud_candidate_audit import request_candidate
+        for status in (503,410,429,422):
+            router=SimpleNamespace(request=__import__("unittest.mock",fromlist=["Mock"]).Mock(side_effect=[ModelError(status),'{"answer":"ok"}']))
+            with patch("cloud_candidate_audit.time.sleep") as sleep:
+                if status==503:
+                    self.assertEqual(request_candidate(router,"gemini","candidate",MESSAGES,SCHEMA),'{"answer":"ok"}')
+                    self.assertEqual(router.request.call_count,2)
+                    sleep.assert_called_once_with(2)
+                else:
+                    with self.assertRaises(ModelError):
+                        request_candidate(router,"gemini","candidate",MESSAGES,SCHEMA)
+                    self.assertEqual(router.request.call_count,1)
+                    sleep.assert_not_called()
+
 if __name__=="__main__":unittest.main()
 
 

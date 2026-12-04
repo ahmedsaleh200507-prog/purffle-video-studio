@@ -92,7 +92,7 @@ jobs:
   create-videos:
     name: create-videos | Video ${{ matrix.slot }} of 10
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -101,14 +101,19 @@ jobs:
         slot: ${{ fromJSON(format('[1{0}{1}{2}{3}{4}{5}{6}{7}{8}]', inputs.video_2 && ',2' || '', inputs.video_3 && ',3' || '', inputs.video_4 && ',4' || '', inputs.video_5 && ',5' || '', inputs.video_6 && ',6' || '', inputs.video_7 && ',7' || '', inputs.video_8 && ',8' || '', inputs.video_9 && ',9' || '', inputs.video_10 && ',10' || '')) }}
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ''
+      GEMINI_API_KEY: ''
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
-      PURFFLE_LOCAL_QUALITY: '0' # single bounded 4B CPU recovery
+      PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
+      PURFFLE_STRICT_AUDIENCE_TEXT: '1'
+      PURFFLE_LOCAL_QUALITY: '1'
+      PURFFLE_LOCAL_PROFILE: 'ranked'
+      PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
+      PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_RELIABLE_MODEL_PROFILE: '1'
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_API_KEY: ''
       PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
       PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
       PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
@@ -257,7 +262,7 @@ jobs:
           key: purffle-v5-model-${{ runner.os }}-${{ hashFiles('requirements.txt', 'scripts/local_voice.py', 'scripts/visual_language_audit.py', 'scripts/siglip_review.py') }}
           restore-keys: |
             purffle-v4-model-${{ runner.os }}-
-      # Cloud-first jobs provision CPU recovery only on demand.
+      # Restore the small baseline only; never cache all heavy weights.
       - name: Restore verified local Qwen download cache
         if: steps.selected.outputs.render == 'true' && (vars.PURFFLE_PREWARM_LOCAL == '1' || (env.GROQ_API_KEY == '' && env.GEMINI_API_KEY == '' && env.NVIDIA_API_KEY == ''))
         id: qwen-cache

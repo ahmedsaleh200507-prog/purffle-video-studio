@@ -106,6 +106,10 @@ def classify_failure(message: str, log_text: str = "", details=None) -> str:
         ("retention_storyboard_invalid", "storyboard_quality_rejected"),
         ("editorial_quality_rejected", "storyboard_quality_rejected"),
         ("editorial_quality_unavailable", "editorial_reviewer_unavailable"),
+        ("local_context_overflow", "local_context_overflow"),
+        ("local_ranked_no_eligible_model", "local_model_selection_unavailable"),
+        ("local_ranked_models_unavailable", "local_model_runtime_unavailable"),
+        ("all permitted local models unavailable", "local_model_runtime_unavailable"),
         ("missing structured scene fields", "script_visual_schema_invalid"),
         ("science_sources_unavailable", "science_reference_unavailable"),
         ("science_review_unavailable", "science_reviewer_unavailable"),
@@ -291,7 +295,7 @@ def _restore_footage_ledger(path: Path, previous: bytes | None):
         temp.replace(path)
 
 
-def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
+def run_job(index: int, raw: str, out: Path, timeout: int = 9000 if os.getenv('PURFFLE_WRITER_TEAM')=='1' else 1500):
     target = out / f'video_{index:02d}'
     target.mkdir(parents=True, exist_ok=True)
     result = {'index': index, 'topic': raw, 'original_input': raw, 'status': 'failed',
@@ -525,9 +529,9 @@ def write_consolidated_diagnostics(out: Path, results: list):
 
 # One controller owns inter-attempt recovery. The worker continues to own
 # source, editorial, voice, footage and final-media acceptance decisions.
-# The workflow allows 65 minutes including setup/cache/upload. Limit the
-# total worker budget to 45 minutes and never repeat an exhausted mode.
-MAX_WORKER_SECONDS=2700
+# The writer competition has a larger bounded budget; keep the original
+# budget for all other profiles and never repeat an exhausted mode.
+MAX_WORKER_SECONDS=9600 if os.getenv('PURFFLE_WRITER_TEAM')=='1' else 2700
 RECOVERY_BUDGETS={"text_stage":900,"approved_stages":600}
 
 def _recoverable_job(result):
