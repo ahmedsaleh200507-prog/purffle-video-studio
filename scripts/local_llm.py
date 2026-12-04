@@ -627,6 +627,13 @@ def team_review_order(order,role):
     heavy=[t for t in order if t not in compact]
     if role=="fact_reviewer":
         return compact+heavy[:2]
+    if os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+        if role=="creative_reviewer" and "gptoss20b" in order:
+            return ["gptoss20b"]+[t for t in compact if t!="gptoss20b"]+[t for t in heavy if t!="gptoss20b"][:1]
+        if role=="writer_selection_reviewer":
+            # Reserve GPT-OSS for the distinct retention editor role.
+            heavy=[t for t in heavy if t!="gptoss20b"]
+            return heavy[:1]+compact[:1]+heavy[1:2]+compact[1:]
     # One large creative reviewer, then an independent compact backup.
     return heavy[:1]+compact[:1]+heavy[1:2]+compact[1:]
 

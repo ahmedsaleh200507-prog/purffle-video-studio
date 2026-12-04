@@ -249,6 +249,12 @@ def load_approved_story(store,topic,settings):
                     "no_unsupported_or_misleading_claims")) or
                 set(quality["scores"])!=set(DIMENSIONS)):
             return None
+        if os.getenv("PURFFLE_PARALLEL_RENDER")=="1" or os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+            from editorial_quality import weighted_score,WEIGHTS
+            if (quality.get("weighted_score")!=weighted_score(quality["scores"])
+                    or quality.get("weights")!=WEIGHTS or quality["weighted_score"]<85
+                    or min(quality["scores"].values())<AUDIENCE_MIN_SCORE):
+                return None
         weak={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}
         if quality.get("has_concrete_supported_surprise") is not True:
             weak.update(("surprising_true_fact","hook","curiosity"))

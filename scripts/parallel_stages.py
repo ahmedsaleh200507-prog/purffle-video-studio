@@ -63,14 +63,21 @@ def execute(studio,settings,topic):
         tier=os.environ["PURFFLE_PARALLEL_TIER"]
         if tier not in WRITER_TEAM:
             raise ValueError("Invalid writer assignment")
-        with model_role("writer",exact_tier=tier) as role:
-            draft=studio.llm.complete_json(COMPACT_SYSTEM,json.dumps(prompt,ensure_ascii=False,separators=(",",":")),COMPACT_SCHEMA)
-        validate_json(json.dumps(draft),COMPACT_SCHEMA)
-        issues=preflight_issues(draft,settings.language)
-        record={"identity":identity(prompt),"tier":tier,"model_sha256":MODELS[tier][2],
-                "accepted":role["accepted"],"draft":draft,"draft_sha256":signature(draft),"issues":issues}
-        write(out/"candidate.json",record)
-        if issues or role["accepted"]!=[local_model_id(tier)]:
+        request=json.dumps(prompt,ensure_ascii=False,separators=(",",":"))
+        for attempt in range(2):
+            with model_role("writer",exact_tier=tier) as role:
+                draft=studio.llm.complete_json(COMPACT_SYSTEM+(" Correct the invalid language or repetition; every block must contribute a distinct new observation." if attempt else ""),request,COMPACT_SCHEMA)
+            validate_json(json.dumps(draft),COMPACT_SCHEMA)
+            issues=preflight_issues(draft,settings.language)
+            record={"identity":identity(prompt),"tier":tier,"model_sha256":MODELS[tier][2],
+                    "accepted":role["accepted"],"draft":draft,"draft_sha256":signature(draft),"issues":issues}
+            write(out/"candidate.json",record)
+            if role["accepted"]!=[local_model_id(tier)]:
+                raise RuntimeError("parallel_writer_assignment_invalid")
+            if not issues:
+                break
+            write(out/("rejected-"+str(attempt+1)+".json"),record)
+        if issues:
             raise RuntimeError("parallel_writer_preflight_rejected: "+str(issues))
         return {"status":"candidate_complete","publication_ready":False}
     if stage!="editor":
@@ -95,7 +102,7 @@ def repair_sentences(llm,topic,language,evidence,candidate,ledger):
     texts=[str(s.narration) for s in story.scenes]
     slots={}
     for i,text in enumerate(texts,1):
-        for m in re.finditer(r"[^.!?]+(?:[.!?]+|$)",text):
+        for m in re.finditer(r".+?(?:[.!?](?=\s|$)|$)",text,re.S):
             if not m.group().strip():
                 continue
             if any(row["scene"]==i and row["status"] in ("unsupported_claim","missing_evidence","ambiguous_context")
