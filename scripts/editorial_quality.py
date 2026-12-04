@@ -354,7 +354,7 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback, *, target
         allowed=list(range(1,len(old)+1))
     result = llm.complete_json(
         "You are a skilled short-form science script doctor. Revise the draft against the supplied source passages "
-        "by changing only the scenes that actually need it. Keep the number and order of scenes. "
+"by changing only the scenes that actually need it. Keep the number and order of scenes. Use the requested language only. "
         "For a factual correction, make the smallest wording change that fixes the claim; keep the rest of that block's rhythm and wording. "
         "For a style correction, use everyday spoken words and the most interesting observed detail. If the story sounds like an abstract, rewrite the affected blocks completely around ONE understandable mechanism: no gene symbols, chemical lists, method names or specialized terminology unless the question explicitly requires them. Use a vivid contrast and a satisfying reveal instead of academic novelty. "
         "Retain the strongest opening, explanation, uncertainty and payoff unless feedback identifies a specific weakness. "
@@ -383,6 +383,10 @@ def revise_scenes(llm, topic, language, evidence, candidate, feedback, *, target
         revised.scenes[i-1].narration = normalize_spoken_punctuation(line)
     if [str(s.narration) for s in revised.scenes] == old:
         raise ValueError("revision made no change")
+    if os.getenv("PURFFLE_WRITER_TEAM")=="1":
+        from simple_story import draft_language_matches
+        if not draft_language_matches({"narration":[str(s.narration) for s in revised.scenes]},language):
+            raise ValueError("revision wrong language")
     return revised,pick,"targeted_editorial_revision"
 
 

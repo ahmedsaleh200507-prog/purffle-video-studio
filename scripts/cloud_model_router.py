@@ -139,7 +139,7 @@ def ranked_output_budget(schema,max_tokens):
     # Limit only known compact schemas; never shrink a documentary chapter
     # or generic unknown request. Validators and factual flags are unchanged.
     fields=set((schema or {}).get("properties",{}))
-    if fields in ({"title","narration"},{"narration"},{"hook"},{"winner","reason"}):
+    if fields in ({"title","narration"},{"narration"},{"hook"},{"winner","reason"},{"edits"}):
         return min(max_tokens,512)
     if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
         return min(max_tokens,1600)

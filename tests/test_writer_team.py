@@ -80,3 +80,21 @@ class WriterTeamTests(unittest.TestCase):
         self.assertLessEqual(team_attempt_seconds(900,"fact_reviewer",True),660)
         self.assertLessEqual(team_attempt_seconds(400,"fact_reviewer",True),160)
         self.assertEqual(team_attempt_seconds(1050,"writer",False),900)
+
+    def test_wrong_language_detected_before_selector(self):
+        from simple_story import draft_language_matches
+        german={"narration":["Die Löwen können nicht flüstern und sie rufen mit ihrem Gebrüll die anderen Löwen."]}
+        english={"narration":["A lion uses its roar to tell other lions that this is its territory."]}
+        self.assertFalse(draft_language_matches(german,"en"))
+        self.assertFalse(draft_language_matches(english,"de"))
+        self.assertTrue(draft_language_matches(english,"en"))
+        self.assertTrue(draft_language_matches(german,"de"))
+        class Mixed(FakeLLM):
+            def complete_json(self,system,user,schema):
+                result=super().complete_json(system,user,schema)
+                if current_model_role()["exact_tier"]==WRITER_TEAM[0]:
+                    return {"title":"Löwen","narration":german["narration"]*2}
+                return result
+        llm=Mixed()
+        choose_writer_team(llm,{"question":"Why roar?","language":"en"})
+        self.assertEqual(len(llm.calls[-1][2]["anonymous_candidates"]),2)
