@@ -11,6 +11,14 @@ DIMENSIONS = (
 # Never inflate ratings to pass; these are model opinions, not viewer ratings.
 MIN_SCORE = 10
 AUDIENCE_MIN_SCORE = 8
+WEIGHTS={"hook":20,"curiosity":20,"natural_spoken_language":15,"surprising_true_fact":10,
+         "complete_exact_answer":15,"coherent_story":10,"memorable_payoff":10}
+
+def weighted_score(scores):
+    if set(scores)!=set(WEIGHTS) or any(type(v) is not int or not 1<=v<=10 for v in scores.values()):
+        raise ValueError("Invalid editorial dimensions")
+    return sum(WEIGHTS[k]*scores[k] for k in WEIGHTS)//10
+
 WRITER_BRIEF = (
     "PREMIUM EDITORIAL STANDARD: Every dimension must independently earn 10/10: hook, curiosity, spoken rhythm, "
     "unexpected true insight, complete exact answer, coherent story and memorable payoff. "
@@ -416,7 +424,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
     if asks_daily_timing(topic) and not mentions_daily_timing(" ".join(s.narration for s in screenplay.scenes)):
         return {"state":"rejected","reason":"Answer the time-of-day condition with the actual observation and its scope.",
                 "exact_answer_supported":False,"all_material_claims_supported":False,"scene_checks":[]}
-    repair_anchors=not anchors
+    repair_anchors=not anchors or os.getenv("PURFFLE_PARALLEL_WRITER_DIR") is not None
     schema={"type":"object","properties":{
         "exact_answer_supported":{"type":"boolean"},
         "all_material_claims_supported":{"type":"boolean"},
@@ -468,7 +476,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
             if indexed_production:
                 del fields["properties"]["claim"]
                 fields["required"]=["scene","passage_id","role"]
-        repair_instruction+=(" Earlier quotation formatting failed. For a positive verdict, supply a contiguous exact source "
+        repair_instruction+=(" For a positive verdict, independently select a contiguous exact source "
             "quotation for the central mechanism, with its source ID, one-based scene, exact spoken claim and role mechanism. "
             "Include a second anchor for a distinct surprising fact if applicable. Do not edit the narration. ")
     if passages:
@@ -489,7 +497,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
     try:
         result=llm.complete_json(
             "You are a skeptical scientific fact verifier, not a writing or audience editor. "
-            "Check the exact question and every material claim of the spoken story against the supplied excerpts and proposed quotations. "
+            "Check the exact question and every material claim of the spoken story against the supplied excerpts and proposed quotations. When fresh anchors are requested, judge the actual wording against all passages, not the previous editor’s citation choice. "
             "A quote existing in a source does not mean the quote supports the claim. Reject changes from may to does, correlations to mechanisms, laboratory cell results to proven whole-animal survival, or a tangential fact presented as the answer. "
             "Check all important claims, including those omitted from the proposed anchors. Do not rely on background knowledge. Absence of contradiction is not proof: require a directly supportive passage. "
             "Compare claims across all blocks for conflicting comparisons, reversed causal direction, changing conditions or a transient process described as its equilibrium. Reject a wrong earlier explanation even if the ending is accurate. "

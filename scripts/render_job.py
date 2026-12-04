@@ -185,6 +185,10 @@ def main(*, script_only=False):
         enter('production')
         studio = Studio(s)
         topic=os.environ['VIDEO_TOPIC']
+        if os.getenv("PURFFLE_PARALLEL_STAGE"):
+            from parallel_stages import execute
+            result.update(execute(studio,s,topic))
+            return 0
         from coverage_first import prepare_inputs,draft_for_coverage,CoverageInputError,use_prepared_voice
         from theme_story import draft_theme_story
         from simple_story import draft_story
@@ -297,6 +301,7 @@ def main(*, script_only=False):
             result["countdown_entries"]=footage.get("countdown_entries",[])
         result["audience_quality"]={"scores":chosen.get("scores",{}),
             "target_met":chosen.get("editorial_target_met") is True,
+            "weighted_score":chosen.get("weighted_score"),
             "priority_10_of_10_model_goal_met":all(chosen.get("scores",{}).get(k)==10 for k in
                 ("hook","curiosity","natural_spoken_language","memorable_payoff")),
             "duration_revision_quality_regression":chosen.get("duration_revision_quality_regression") is True,

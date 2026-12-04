@@ -102,7 +102,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     best_quality=None
     team_pool={}
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
-    max_attempts = 4 if duration_check is not None or word_budget is not None else 5
+    parallel=bool(os.getenv("PURFFLE_PARALLEL_WRITER_DIR"))
+    max_attempts = 4 if duration_check is not None or word_budget is not None or parallel else 5
     for attempt in range(max_attempts):
         screenplay = None
         repair_reference_quality=None
@@ -126,7 +127,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     try:
                         targets=(pre_editorial_target if repair_candidate is pre_editorial_candidate else best_targets if repair_candidate is best_candidate else None)
                         kwargs={"target_scenes":targets} if audience_first and targets else {}
-                        candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
+                        ledger=(best_quality or {}).get("independent_claim_review",{}).get("claim_ledger",[])
+                        if parallel and repair_candidate is best_candidate and any(r["status"] in ("unsupported_claim","missing_evidence","ambiguous_context") for r in ledger):
+                            from parallel_stages import repair_sentences
+                            candidate=repair_sentences(studio.llm,topic,settings.language,evidence,repair_candidate,ledger)
+                        else:
+                            candidate = revise_scenes(studio.llm, topic, settings.language, evidence, repair_candidate, feedback or best_revision, **kwargs)
                         if writer_team and repair_candidate is best_candidate:
                             repair_reference_quality=best_quality
                             writer_role["accepted"]=list(dict.fromkeys([*writer_role["accepted"],*sorted(best_writer_models)]))
@@ -223,7 +229,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             target.update(range(1,len(screenplay.scenes)+1))
                         try:
                             with model_role("writer",prefer="gemini-3.1-flash-lite",exclude=set(writer_role["accepted"]),allow_reuse=True) as polish_role:
-                                if severe and draft_writer is not None and duration_candidate is None:
+                                if severe and draft_writer is not None and duration_candidate is None and not parallel:
                                     # Do not keep the academic story's premise,
                                     # vocabulary or sentence structure as a constraint.
                                     revised=draft_writer(studio,topic,settings.language,evidence,
@@ -254,7 +260,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 editor_role["accepted"]=polish_editor["accepted"]
                         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                             quality["audience_rescue_error"]=type(exc).__name__
-                    if (quality["state"]=="passed" or quality.get("fact_review_pending")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                    if (quality["state"]=="passed" or quality.get("fact_review_pending") or (parallel and quality["state"]=="revision_required")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
                         verdict=quality.pop("combined_claim_review",None)
                         if verdict is not None:
@@ -279,7 +285,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         else:
                             from editorial_quality import audit_claim_support
                             preference="qwen/qwen3.8-27b" if settings.language=="en" else None
-                            with model_role("fact_reviewer",prefer=preference,exclude=previous_models,allow_reuse=True) as fact_role:
+                            with model_role("fact_reviewer",prefer=preference,exclude=previous_models,allow_reuse=not writer_team) as fact_role:
                                 verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
                             if verdict["state"]=="unavailable" and fact_role["accepted"]:
                                 # An accepted JSON response can still omit valid source
@@ -344,6 +350,12 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
             if writer_role.get("team_selection"):
                 quality["writer_team_selection"]=writer_role["team_selection"]
+            if quality.get("scores"):
+                from editorial_quality import weighted_score,WEIGHTS
+                quality["weighted_score"]=weighted_score(quality["scores"])
+                quality["weights"]=WEIGHTS
+                if parallel and quality["state"]=="passed" and (quality["weighted_score"]<85 or min(quality["scores"].values())<8):
+                    quality.update(state="revision_required",editorial_target_met=False,revision="Improve only weak audience dimensions; weighted 85/100 and each dimension 8/10 required.")
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
             if writer_team and repair_reference_quality is not None:
@@ -550,6 +562,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # If the editorial answer was complete and the fact reviewer
                     # localized the failure to a subset of blocks, repair those
                     # blocks against the existing evidence before replacing sources.
+                    and not parallel
                     and not (writer_team and best_targets and len(best_targets)<len(screenplay.scenes) and quality.get("exact_question_answered") is True)
                     and (quality.get("exact_question_answered") is False
                          or quality.get("independent_claim_review",{}).get("exact_answer_supported") is False
@@ -596,6 +609,11 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     save_reviewed_script(screenplay, settings.language, topic)
     print("[THEME SCRIPT FIRST] Source-screened story completed before footage search", flush=True)
     if script_only:
+        if parallel:
+            from production_checkpoint import save_approved_story,load_approved_story
+            save_approved_story(stage_cache,topic,settings,screenplay,evidence,quality,search_plan,quality_attempts[:-1])
+            if not load_approved_story(stage_cache,topic,settings):
+                raise RuntimeError("parallel_approved_checkpoint_invalid")
         # Explicit diagnostic mode: no footage, no TTS, no MP4, no publication status.
         return None, screenplay, pick, writer, evidence
     # Production uses an independent montage, not one clip per spoken block.

@@ -360,13 +360,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             import os
             save_reviewed_script(screenplay,settings.language,topic)
             _report(Path(os.getenv("SCIENCE_REPORT",str(Path(report_dir)/"science-report.json"))),
-                    evidence,"audience_editorial_review",checks=data["quality"]["claim_anchors"])
+                    evidence,"audience_editorial_review",checks=data["quality"]["claim_anchors"],claim_ledger=data["quality"]["independent_claim_review"].get("claim_ledger",[]))
             write_json(Path(report_dir)/"editorial-quality-report.json",{"state":"passed",
                 "attempts":data["quality_attempts"]+[data["quality"]],
                 "selected_attempt":data["quality"]["attempt"],"checkpoint_reused":True})
             print("[CHECKPOINT RESUMED] approved story without text-model calls",flush=True)
             result=check(screenplay)
             if result["state"]!="fits":
+                if os.getenv("PURFFLE_PARALLEL_RENDER")=="1":
+                    raise CoverageInputError("coverage_insufficient: preserve independently approved story and voice; no render-stage rewrite")
                 if not shortening_requested and os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1":
                     raise CoverageInputError("coverage_insufficient: resumed approved narration exceeds format duration")
                 budget=max(12,result["next_word_budget"])
