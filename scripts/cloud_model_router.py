@@ -289,7 +289,8 @@ class Router:
                 if role.get("exact_tier"):
                     team_kwargs["exact_tier"]=role["exact_tier"]
             text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
-                temperature=temperature,prefer="quality",budget_seconds=budget,max_tiers=2,
+                temperature=temperature,prefer="quality",budget_seconds=budget,
+                max_tiers=5 if self.writer_team and role and "review" in role["role"] else 2,
                 routing_profile="ranked" if self.ranked_local else "quota_free",role=role["role"] if role else "",excluded=excluded,
                 allow_reuse=bool(role and role["allow_reuse"] and not (self.writer_team and "review" in role["role"])),return_model=True,**team_kwargs)
             validate_json(text,schema)

@@ -76,6 +76,23 @@ def choose_writer_team(llm, prompt):
     outer=current_model_role()
     candidates=[]
     authors=[]
+    # Save real drafts even if the selector or later video stage fails.
+    from pathlib import Path
+    import hashlib
+    report_path=Path(os.getenv("SCIENCE_REPORT","science-report.json")).with_name("writer-team-drafts.json")
+    request_hash=hashlib.sha256(json.dumps(prompt,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    def persist():
+        if not os.getenv("SCIENCE_REPORT"):
+            return
+        from batch import write_json
+        previous={}
+        try:
+            previous=json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError,ValueError):
+            pass
+        previous.setdefault("rounds",{})[request_hash]={"question":prompt.get("question"),"language":prompt.get("language"),"drafts":[{"model":t,"draft":d} for t,d in candidates],"selected_model":selected[0]}
+        write_json(report_path,previous)
+    selected=[None]
     request=json.dumps(prompt,ensure_ascii=False,separators=(",",":"))
     for tier in WRITER_TEAM:
         try:
@@ -86,6 +103,7 @@ def choose_writer_team(llm, prompt):
                 raise RuntimeError("writer assignment mismatch")
             candidates.append((tier,draft))
             authors.extend(assignment["accepted"])
+            persist()
             print("[WRITER TEAM] candidate",tier,"generated",flush=True)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
             print("[WRITER TEAM] candidate",tier,"failed",type(exc).__name__,flush=True)
@@ -115,6 +133,8 @@ def choose_writer_team(llm, prompt):
         raise RuntimeError("writer_team_all_drafts_rejected")
     index=int(verdict["winner"])-1
     winner,result=candidates[index]
+    selected[0]=winner
+    persist()
     # Preserve the provenance of every writer and selector in outer reports.
     if outer is not None:
         outer["accepted"].extend(authors+selector["accepted"])

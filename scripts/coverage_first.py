@@ -101,11 +101,19 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     # Research and narration use the text router on the calling thread.
     # Footage has its own visual context and never calls that shared router.
     # A failed picture search cannot erase the independently reviewed story.
+    serial=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     with ThreadPoolExecutor(max_workers=1,thread_name_prefix="theme-picture") as executor:
-        future=executor.submit(collect_picture)
+        future=None if serial else executor.submit(collect_picture)
         def get_palette(total=None):
+            nonlocal future
+            if serial and future is None:
+                from local_llm import release_instance
+                release_instance()
+                print("[MEMORY PHASE] text finished; starting picture verification",flush=True)
             if total is not None:
                 voice_target[0]=float(total)
+            if future is None:
+                future=executor.submit(collect_picture)
             try:
                 palette=future.result()
             except Exception as exc:
@@ -297,6 +305,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             return try_extend(total) if total>coverage else coverage
         finally:
             release_engines()
+            if __import__('os').getenv('PURFFLE_WRITER_TEAM')=='1':
+                from siglip_review import release_engine
+                release_engine()
     def check(screenplay):
         nonlocal prepared,first_approved_seconds,shortening_requested,shortening_rounds
         publish_progress("coverage_first_story","voice_and_picture_fit")

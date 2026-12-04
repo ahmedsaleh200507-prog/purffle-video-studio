@@ -48,3 +48,11 @@ class WriterTeamTests(unittest.TestCase):
         llm=FakeLLM(fail=WRITER_TEAM[:1])
         choose_writer_team(llm,{"question":"test"})
         self.assertEqual(len(llm.calls[-1][2]["anonymous_candidates"]),2)
+
+    def test_compact_reviewers_available_without_writer_reuse(self):
+        from local_llm import ranked_order
+        with patch.dict("os.environ",{"PURFFLE_WRITER_TEAM":"1"}):
+            order=ranked_order([],512,role="creative_reviewer",excluded={local_model_id(t) for t in WRITER_TEAM})
+        self.assertIn("gemma4e4b",order)
+        self.assertIn("qwen35",order)
+        self.assertFalse(set(order)&set(WRITER_TEAM))

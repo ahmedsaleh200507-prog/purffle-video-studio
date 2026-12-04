@@ -447,6 +447,34 @@ def instance(tier="fast"):
             _INSTANCE=LocalQwen(tier)
         return _INSTANCE
 
+def release_instance():
+    """Stop the owned text server and wait for process exit before vision."""
+    global _INSTANCE
+    with _ROUTER_LOCK:
+        if _INSTANCE is not None:
+            _INSTANCE.close()
+            _INSTANCE=None
+    import gc
+    gc.collect()
+
+def release_vision_for_text():
+    # The writer-team coverage path is serialized, so no visual inference is
+    # running here. Release cached engines before a fresh text server.
+    import sys
+    import gc
+    for module, method in (("visual_language_review","release_engines"),
+                           ("siglip_review","release_engine")):
+        loaded=sys.modules.get(module)
+        if loaded is not None:
+            getattr(loaded,method)()
+    gc.collect()
+    # Return unused malloc arenas where supported; never clear system caches.
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError,AttributeError):
+        pass
+
 def efficient_order(prefer, max_tokens, *, warm=None, cached=()):
     """Measured CPU baseline; quality preference is not a benchmark claim.
     Keep a warm 8B model, use 4B for compact requests, and only consider
@@ -498,6 +526,10 @@ def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse
     # suitable ranked model, never silently demote a writer to a small model.
     if "review" in role:
         order=sorted(order,key=lambda t:t not in ("gemma426b","gptoss20b","inkling2mini","gemma327b"))
+        if os.getenv("PURFFLE_WRITER_TEAM")=="1":
+            # Keep ranked reviewers first, then independent tested compact
+            # reviewers rather than declaring the entire team unavailable.
+            order+=["qwen35","gemma4e4b","quality"]
     if warm in order:
         order=[warm]+[t for t in order if t!=warm]
     excluded=set(excluded)
@@ -535,10 +567,18 @@ def check_ranked_memory(tier):
     try:
         limit=Path("/sys/fs/cgroup/memory.max").read_text().strip()
         if limit!="max":
-            available=min(available,int(limit)-int(Path("/sys/fs/cgroup/memory.current").read_text()))
+            current=int(Path("/sys/fs/cgroup/memory.current").read_text())
+            # Inactive file pages (e.g. previous mmap weights) are reclaimable;
+            # do not count them as permanently resident anonymous memory.
+            stats=dict(line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
+            reclaimable=min(current,int(stats.get("inactive_file",0)))
+            available=min(available,int(limit)-current+reclaimable)
     except (OSError,ValueError):
         pass
-    if available<MODELS[tier][3]+2*1024**3:
+    required=MODELS[tier][3]+2*1024**3
+    print("[LOCAL RAM]",tier,"available_mib=",round(available/1024**2),
+          "required_mib=",round(required/1024**2),flush=True)
+    if available<required:
         raise RuntimeError("Insufficient available RAM for ranked model")
 
 def local_model_id(tier):
@@ -628,6 +668,14 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
         if not order and ranked:
             raise RuntimeError("local_ranked_no_eligible_model")
         failures=[]
+        if ranked and os.getenv("PURFFLE_WRITER_TEAM")=="1":
+            release_vision_for_text()
+            if "review" in role and exact_tier is None:
+                # Try the two preferred heavy reviewers, then compact ones
+                # within the same stage deadline; no change to fact gates.
+                compact=[t for t in order if t in ("qwen35","gemma4e4b","quality")]
+                heavy=[t for t in order if t not in compact]
+                order=heavy[:2]+compact
         if max_tiers is not None:
             order=order[:max(1,int(max_tiers))]
         for tier in order:
@@ -670,7 +718,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                           or detail.startswith("Local Qwen JSON generation failed: ") else type(exc).__name__)
                 print("[LOCAL ROUTER]",tier,"failed",category,flush=True)
                 failures.append(tier+":"+category)
-                if detail!="local_context_overflow" and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
+                if detail not in ("local_context_overflow","Insufficient available RAM for ranked model") and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
                     _FAILED.add(tier)
                 if _INSTANCE is not None:
                     _INSTANCE.close()
