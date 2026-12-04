@@ -35,3 +35,16 @@ def test_no_fabricated_coverage():
     import pytest
     with pytest.raises(RuntimeError,match="insufficient_verified_seconds"):
         choose_best_theme_indices(18.,[5.,5.],[90,90],["lion","lion pride"],{0})
+
+
+def test_baseline_store_is_read_only_copy_of_checkpoint(tmp_path):
+    from production_checkpoint import Checkpoint
+    from theme_montage import compatible_baseline_store
+    source=Checkpoint(tmp_path,"lion","en","old-visual")
+    target=Checkpoint(tmp_path,"lion","en","new-visual")
+    source.put("clips","lion",[{"key":"approved"}])
+    previous=compatible_baseline_store(target,source.root)
+    assert previous.get("clips","lion")==[{"key":"approved"}]
+    assert target.get("clips","lion") is None
+    assert target.root!=previous.root
+    assert compatible_baseline_store(target,target.root) is None

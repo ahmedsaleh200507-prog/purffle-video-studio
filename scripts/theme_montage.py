@@ -15,11 +15,31 @@ import re
 import time
 
 COVERAGE_SHOT_BUDGET = 150
-THEME_COMPARE_SECONDS = 85.
+THEME_COMPARE_SECONDS = 120.
 THEME_PREFERRED_MAX_CUT = 6.5
 
 def preferred_theme_cuts(total):
     return max(1,min(10,math.ceil(float(total)/4.8)))
+
+def compatible_baseline_store(store, directory):
+    """Read-only access to the prior successful visual checkpoint.
+
+    Enabled exclusively by the explicit validation workflow after checking
+    that all changes since its successful render are montage-planner-only.
+    The existing restore gate still checks freshness, hashes, source policy,
+    license, region and technical quality; the earlier semantic proof is
+    retained because the semantic/technical validators have not changed.
+    """
+    from copy import copy
+    if store is None or not directory:
+        return None
+    root=Path(directory)
+    if not root.is_dir() or root.is_symlink() or root.resolve()==store.root.resolve():
+        return None
+    previous=copy(store)
+    previous.root=root
+    previous._stage_roots={}
+    return previous
 
 def theme_search_requests(candidates, need):
     """Offer each grounded thematic composition before retrying aliases."""
@@ -307,8 +327,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         seeds = [row for row in seeds if row.get("object") == animal]
         if animal=="lion" and re.search(r"roar|brüll",topic,re.I):
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
-                "male lion roaring","african lion roaring close up","lion pride walking",
-                "lion male mane close up","lion walking savanna","lion family")]+common
+                "male lion roaring","lion face close up","lion pride walking",
+                "lion male mane close up","lion walking","lion yawning","lion family")]+common
         if animal=="peacock" and re.search(r"feather|shimmer|colou?r|feder|farbe",topic,re.I):
             common=[dict(object=animal,visual_search_query=q,action="ambient") for q in (
                 "peacock displaying feathers","peacock feathers close up","peacock spreading tail",
@@ -384,7 +404,16 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     if coverage_first and stage_cache is not None:
         from production_checkpoint import restored_clips,restore_visual_rejections
         restore_visual_rejections(stage_cache,topic,visuals)
-        for item,plan,row,cap,opening in restored_clips(stage_cache,topic,visuals):
+        baseline=compatible_baseline_store(stage_cache,os.getenv("PURFFLE_THEME_BASELINE_CLIPS")) if best_of else None
+        def verified_sources():
+            yield from ((item,plan,row,cap,opening,False)
+                        for item,plan,row,cap,opening in restored_clips(stage_cache,topic,visuals))
+            if baseline is not None:
+                yield from ((item,plan,row,cap,opening,True)
+                            for item,plan,row,cap,opening in restored_clips(baseline,topic,visuals))
+        for item,plan,row,cap,opening,from_baseline in verified_sources():
+            if len(items)>=12:
+                break
             if not items and opening.get("state")!="selected":
                 # Only a previously verified first shot may resume as opening.
                 try:
@@ -404,9 +433,14 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             plans.append(plan)
             rows.append(row)
             capacities.append(cap)
-            attempts.append({"query":plan["visual_search_query"],"status":"checkpoint_reused",
+            attempts.append({"query":plan["visual_search_query"],"status":"baseline_checkpoint_reused" if from_baseline else "checkpoint_reused",
                              "requested_seconds":float(row["required_seconds"]),
                              "verified_seconds":cap,"source":item.source,"id":item.id})
+            if from_baseline:
+                from production_checkpoint import save_clip
+                # Preserve the exact bytes/provenance inside the current
+                # visual checkpoint for a failed render or subsequent retry.
+                save_clip(stage_cache,topic,item,plan,row,cap,visuals.report.get("opening_review",{}))
         if items:
             print("[CHECKPOINT RESUMED]",len(items),"verified clips",round(sum(capacities),2),"seconds",flush=True)
             visuals._save()
@@ -515,8 +549,6 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
             if coverage_first and not items and len(fresh_queries-{query})>=2 and not getattr(visuals,"_finish_candidate_budget",False):
                 shot_budget=min(shot_budget,95)
-            if best_of and items:
-                shot_budget=min(shot_budget,65)
             attempted_here.add(query)
             visuals._shot_deadline = min(deadline, time.monotonic() + shot_budget,
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),

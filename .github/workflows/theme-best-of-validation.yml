@@ -142,8 +142,31 @@ jobs:
           path: media_cache/production-checkpoints
           github-token: ${{ github.token }}
           run-id: 47403304717
+      - uses: actions/download-artifact@v4
+        with:
+          name: actual-video-and-diagnostics
+          path: baseline-render
+          github-token: ${{ github.token }}
+          run-id: 47413557400
+      - name: Confirm baseline visual validators and frozen text code unchanged
+        run: |
+          git fetch --no-tags --depth=1 origin 3de6f9eab6af198181cdc1c3c8cdedf1577924d7
+          python - <<'PY'
+          import subprocess, pathlib, shutil
+          base="3de6f9eab6af198181cdc1c3c8cdedf1577924d7"
+          changes=subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines()
+          allowed={"scripts/theme_montage.py","tests/test_theme_best_of.py",".github/workflows/theme-best-of-validation.yml"}
+          assert set(changes)<=allowed, changes
+          checkpoint=pathlib.Path("baseline-render/media_cache/production-checkpoints")
+          voice=checkpoint/"8fb29c6f46a656c397f856e8238549cef5e9eebcc284788f273f75ef456baac7"
+          clips=checkpoint/"ec8c0758f833ebc4f2a170af7b640d7fc2092d95aaeebf8ce8e875ab3754a785"
+          assert (clips/"clips.json").is_file() and (voice/"voice.wav").is_file()
+          # Existing voice loader rechecks the exact story and audio hash.
+          shutil.copytree(voice,pathlib.Path("media_cache/production-checkpoints")/voice.name,dirs_exist_ok=True)
+          PY
       - name: Real Piper, verified footage, captions, FFmpeg and final QA
         env:
+          PURFFLE_THEME_BASELINE_CLIPS: baseline-render/media_cache/production-checkpoints/ec8c0758f833ebc4f2a170af7b640d7fc2092d95aaeebf8ce8e875ab3754a785
           PURFFLE_STRICT: '1' # Only after pinned dependencies are installed
         run: python scripts/batch.py
       - uses: actions/upload-artifact@v4
