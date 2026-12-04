@@ -350,11 +350,13 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
             if writer_role.get("team_selection"):
                 quality["writer_team_selection"]=writer_role["team_selection"]
-            if quality.get("scores"):
-                from editorial_quality import weighted_score,WEIGHTS
+            from editorial_quality import weighted_score,WEIGHTS
+            if set(quality.get("scores",{}))==set(WEIGHTS):
                 quality["weighted_score"]=weighted_score(quality["scores"])
                 quality["weights"]=WEIGHTS
-                if parallel and quality["state"]=="passed" and (quality["weighted_score"]<85 or min(quality["scores"].values())<8):
+            if parallel and quality["state"]=="passed":
+                if (quality.get("weighted_score",0)<85 or
+                        min(quality.get("scores",{}).values(),default=0)<8):
                     quality.update(state="revision_required",editorial_target_met=False,revision="Improve only weak audience dimensions; weighted 85/100 and each dimension 8/10 required.")
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
