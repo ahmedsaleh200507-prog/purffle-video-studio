@@ -1,0 +1,16 @@
+name: 'Validation - three-writer lion targeted repair'
+run-name: 'Lion Short | targeted scientific repair and language gate'
+on:
+  push:
+    branches: ['validation/lion-three-writers-targeted-repair']
+    paths: ['.github/workflows/lion-targeted-repair-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lion:
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why do lions roar?'
+      artifact_group: lion-three-writers-targeted-repair
