@@ -515,7 +515,7 @@ def prepare_ranked_disk(root,tier):
     disposable=(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("PURFFLE_EVICT_RUNNER_WEIGHTS")=="1"
                 and workspace and root==(Path(workspace)/".cache/local-llm").resolve())
     if disposable and shutil.disk_usage(root).free<needed:
-        for other in sorted(HEAVY_TIERS):
+        for other in sorted(HEAVY_TIERS|set(WRITER_TEAM)):
             if other==tier:
                 continue
             path=root/(MODELS[other][0]+".gguf")

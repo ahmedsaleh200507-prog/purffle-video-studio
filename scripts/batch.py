@@ -295,7 +295,7 @@ def _restore_footage_ledger(path: Path, previous: bytes | None):
         temp.replace(path)
 
 
-def run_job(index: int, raw: str, out: Path, timeout: int = 1500):
+def run_job(index: int, raw: str, out: Path, timeout: int = 4500 if os.getenv('PURFFLE_WRITER_TEAM')=='1' else 1500):
     target = out / f'video_{index:02d}'
     target.mkdir(parents=True, exist_ok=True)
     result = {'index': index, 'topic': raw, 'original_input': raw, 'status': 'failed',
@@ -529,9 +529,9 @@ def write_consolidated_diagnostics(out: Path, results: list):
 
 # One controller owns inter-attempt recovery. The worker continues to own
 # source, editorial, voice, footage and final-media acceptance decisions.
-# The workflow allows 65 minutes including setup/cache/upload. Limit the
-# total worker budget to 45 minutes and never repeat an exhausted mode.
-MAX_WORKER_SECONDS=2700
+# The writer competition has a larger bounded budget; keep the original
+# budget for all other profiles and never repeat an exhausted mode.
+MAX_WORKER_SECONDS=5400 if os.getenv('PURFFLE_WRITER_TEAM')=='1' else 2700
 RECOVERY_BUDGETS={"text_stage":900,"approved_stages":600}
 
 def _recoverable_job(result):

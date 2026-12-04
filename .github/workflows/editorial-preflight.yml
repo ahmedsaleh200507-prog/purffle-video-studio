@@ -9,6 +9,7 @@ on:
       - 'scripts/theme_story.py'
       - 'scripts/long_script.py'
       - 'tests/test_editorial_quality.py'
+      - 'tests/test_writer_team.py'
       - '.github/workflows/editorial-preflight.yml'
   push:
     branches: [main]
@@ -29,7 +30,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install pytest requests jsonschema
-      - run: python -m pytest -q tests/test_editorial_quality.py -k 'audience_floor or empty_hype' && python -m pytest -q tests/test_long_script.py
+      - run: python -m pytest -q tests/test_editorial_quality.py -k 'audience_floor or empty_hype' && python -m pytest -q tests/test_long_script.py tests/test_writer_team.py tests/test_cloud_model_router.py
   editorial-preflight:
     # A targeted end-to-end replay uses the same topics and free API quotas.
     # Keep the independent text-only diagnostic available on manual runs.

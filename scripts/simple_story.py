@@ -118,6 +118,8 @@ def choose_writer_team(llm, prompt):
     # Preserve the provenance of every writer and selector in outer reports.
     if outer is not None:
         outer["accepted"].extend(authors+selector["accepted"])
+        outer["team_selection"]={"draft_models":authors,"selected_model":local_model_id(winner),
+                                 "selector_models":list(selector["accepted"]),"candidate_count":len(candidates)}
     print("[WRITER TEAM] selected",winner,"from",len(candidates),"independent drafts",
           "selector=",",".join(selector["accepted"]),flush=True)
     return result

@@ -302,6 +302,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                            writer_models=sorted(set(writer_role["accepted"])),
                            editor_models=sorted(set(editor_role["accepted"])),
                            fact_reviewer_models=sorted(set(fact_role["accepted"])))
+            if writer_role.get("team_selection"):
+                quality["writer_team_selection"]=writer_role["team_selection"]
             quality["narration"] = [str(scene.narration) for scene in screenplay.scenes]
             quality["draft_origin"] = str(writer or "model")
             if audience_first and stage_cache is not None and quality["state"]=="revision_required":
