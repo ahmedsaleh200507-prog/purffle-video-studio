@@ -161,6 +161,19 @@ class RouterTests(unittest.TestCase):
             with self.assertRaises(ModelError):
                 bad.request(provider,model,messages=MESSAGES,schema=SCHEMA)
 
+    def test_writer_team_exact_assignment_and_reviewer_exclusions(self):
+        from cloud_model_router import model_role
+        env={"PURFFLE_LOCAL_ONLY":"1","PURFFLE_LOCAL_PROFILE":"ranked","PURFFLE_WRITER_TEAM":"1"}
+        r=Router(env,lambda *a,**k:self.fail("external request"))
+        with patch("local_llm.complete_adaptive",side_effect=[('{"answer":"ok"}',"local:gemma412b"),('{"answer":"ok"}',"local:gemma426b")]) as local:
+            with model_role("writer",exact_tier="gemma412b"):
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertEqual(local.call_args.kwargs["exact_tier"],"gemma412b")
+            with model_role("creative_reviewer",allow_reuse=True):
+                r.complete(MESSAGES,schema=SCHEMA)
+            self.assertFalse(local.call_args.kwargs["allow_reuse"])
+            self.assertTrue({"local:gemma412b","local:qwen35_35b","local:qwen38_27b"}<=local.call_args.kwargs["excluded"])
+
     def test_ranked_compact_output_reservation(self):
         from cloud_model_router import ranked_output_budget
         self.assertEqual(ranked_output_budget({"properties":{"title":{},"narration":{}}},4000),512)

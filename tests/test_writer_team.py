@@ -1,0 +1,50 @@
+import json
+import unittest
+from unittest.mock import patch
+from cloud_model_router import model_role,current_model_role
+from simple_story import choose_writer_team
+from local_llm import WRITER_TEAM,local_model_id
+
+class FakeLLM:
+    def __init__(self,fail=(),verdict="1"):
+        self.fail=set(fail)
+        self.verdict=verdict
+        self.calls=[]
+    def complete_json(self,system,user,schema):
+        role=current_model_role()
+        data=json.loads(user)
+        self.calls.append((role["role"],role["exact_tier"],data))
+        if role["role"]=="writer":
+            tier=role["exact_tier"]
+            if tier in self.fail:
+                raise RuntimeError("test model failure")
+            role["accepted"].append(local_model_id(tier))
+            return {"title":"A lion's call","narration":["A roar carries far.","It signals territory."]}
+        assert set(role["exclude"])=={local_model_id(t) for t in WRITER_TEAM}
+        role["accepted"].append("local:gemma426b")
+        return {"winner":self.verdict,"reason":"supported hook"}
+
+class WriterTeamTests(unittest.TestCase):
+    def test_three_independent_writers_blind_selector_and_provenance(self):
+        llm=FakeLLM()
+        prompt={"question":"Why roar?","language":"en","references":[{"excerpt":"A roar signals territory."}]}
+        with model_role("writer") as outer:
+            result=choose_writer_team(llm,prompt)
+        self.assertEqual(len(result["narration"]),2)
+        self.assertEqual([x[1] for x in llm.calls[:3]],list(WRITER_TEAM))
+        self.assertTrue(all(x[2]==prompt for x in llm.calls[:3]))
+        self.assertEqual(set(outer["accepted"]),{local_model_id(t) for t in WRITER_TEAM}|{"local:gemma426b"})
+        self.assertEqual(len(llm.calls[3][2]["anonymous_candidates"]),3)
+        self.assertTrue(all(set(x)=={"id","title","narration"} for x in llm.calls[3][2]["anonymous_candidates"]))
+    def test_no_single_writer_bypass(self):
+        llm=FakeLLM(fail=WRITER_TEAM[:2])
+        with self.assertRaisesRegex(RuntimeError,"insufficient_candidates"):
+            choose_writer_team(llm,{"question":"test"})
+        self.assertEqual(len(llm.calls),3)
+    def test_editor_can_reject_every_draft(self):
+        with self.assertRaisesRegex(RuntimeError,"all_drafts_rejected"):
+            choose_writer_team(FakeLLM(verdict="none"),{"question":"test"})
+    def test_one_failed_writer_still_needs_two_drafts(self):
+        llm=FakeLLM(fail=WRITER_TEAM[:1])
+        choose_writer_team(llm,{"question":"test"})
+        self.assertEqual(len(llm.calls[-1][2]["anonymous_candidates"]),2)

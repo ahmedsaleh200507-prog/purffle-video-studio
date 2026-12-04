@@ -97,6 +97,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     pre_editorial_target = None
     refreshed = False
     rejected_writers=set()
+    writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     max_attempts = 4 if duration_check is not None or word_budget is not None else 5
     for attempt in range(max_attempts):
         screenplay = None
@@ -242,9 +243,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             # In #61 the same writer/editor gave a conflicting
                             # buoyancy explanation 9/10. Use the existing
                             # fact-only reviewer when independence is lost.
-                            if set(writer_role["accepted"]) & set(editor_role["accepted"]):
+                            if (writer_team and verdict.get("state")=="passed") or set(writer_role["accepted"]) & set(editor_role["accepted"]):
                                 from editorial_quality import audit_claim_support
-                                with model_role("fact_reviewer",exclude=set(writer_role["accepted"]),allow_reuse=False) as independent:
+                                with model_role("fact_reviewer",exclude=previous_models if writer_team else set(writer_role["accepted"]),allow_reuse=False) as independent:
                                     checked=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]))
                                 if checked["state"] in {"passed","rejected"} and independent["accepted"]:
                                     verdict=checked
@@ -252,6 +253,8 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 else:
                                     quality["independent_recheck_unavailable"]=True
                                     quality["editorial_target_met"]=False
+                                    if writer_team:
+                                        verdict={"state":"unavailable","reason":"Independent fact reviewer unavailable"}
                         else:
                             from editorial_quality import audit_claim_support
                             preference="qwen/qwen3.8-27b" if settings.language=="en" else None
@@ -266,7 +269,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 # Prefer a different reviewer, but do not exclude the
                                 # only reachable endpoint from a single corrective
                                 # attempt on the *same* narration.
-                                with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers,allow_reuse=True) as retry_role:
+                                with model_role("fact_reviewer",prefer=preference,exclude=failed_reviewers|previous_models if writer_team else failed_reviewers,allow_reuse=not writer_team) as retry_role:
                                     verdict=audit_claim_support(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),
                                         retry_reason=first_verdict.get("reason","Incomplete review"))
                                 verdict["prior_technical_verdict"]=first_verdict

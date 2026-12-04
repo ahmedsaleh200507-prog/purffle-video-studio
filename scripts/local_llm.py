@@ -479,10 +479,11 @@ TOP100_RANKS={"qwen35_35b":49,"qwen3_30b_instruct":77,"qwen3_32b":81,
               "qwen38_27b":82,"qwen36_27b":83,"glm47flash":86,"gemma426b":87,
               "qwen3_30b":89,"gptoss20b":91,"inkling2mini":95,"gemma327b":100}
 TOP100_ROUTINE=tuple(t for t in TOP100_RANKS if t not in ROUTINE_EXCLUDED)
+WRITER_TEAM=("gemma412b","qwen35_35b","qwen38_27b")
 
 def ranked_context_size(tier):
     # Larger production context requires live validation; smoke tests stay 2k.
-    return 8192 if tier in TOP100_ROUTINE else context_size(tier)
+    return 8192 if tier in TOP100_ROUTINE or tier in WRITER_TEAM else context_size(tier)
 
 def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse=False,cached=()):
     critical=bool(role in ("writer","research_planner","editor") or "review" in role or int(max_tokens)>512)
@@ -492,7 +493,7 @@ def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse
     # Byte count is not token count. In particular English source prose and
     # a large caller output reservation previously excluded every model.
     # Actual template/tokenizer checks run on the chosen local server.
-    order=list(TOP100_ROUTINE)
+    order=list(WRITER_TEAM) if role=="writer" and os.getenv("PURFFLE_WRITER_TEAM")=="1" else list(TOP100_ROUTINE)
     # Ranked cold candidates can be downloaded on demand; reuse a warm
     # suitable ranked model, never silently demote a writer to a small model.
     if "review" in role:
@@ -578,7 +579,7 @@ def quota_free_order(messages, max_tokens, *, role="", warm=None, cached=(),
 
 def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,prefer="quality",
                       budget_seconds=None,max_tiers=None,routing_profile="",role="",
-                      excluded=(),allow_reuse=False,return_model=False):
+                      excluded=(),allow_reuse=False,return_model=False,exact_tier=None):
     """One loaded model at a time. Switch only for infrastructure or invalid JSON.
     Substantive negative scientific reviews are returned as-is, never voted away.
     """
@@ -616,6 +617,10 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                                        excluded=excluded,allow_reuse=allow_reuse,primary=primary)
         elif primary in MODELS and primary not in ("fast","quality"):
             order=[primary]+[tier for tier in order if tier!=primary]
+        if exact_tier is not None:
+            if not ranked or exact_tier not in WRITER_TEAM or role!="writer" or local_model_id(exact_tier) in excluded:
+                raise RuntimeError("local_writer_team_invalid_assignment")
+            order=[exact_tier]
         order=[tier for tier in order if tier not in _FAILED]
         if ranked:
             print("[LOCAL ROUTE]",role or "general","candidates=",",".join(order),
@@ -633,7 +638,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 worker=instance(tier)
                 if quota_free:
                     worker.root.mkdir(parents=True,exist_ok=True)
-                    if ranked and tier in TOP100_ROUTINE:
+                    if ranked and tier in (*TOP100_ROUTINE,*WRITER_TEAM):
                         if not worker.process or worker.process.poll() is not None:
                             check_ranked_memory(tier)
                             prepare_ranked_disk(worker.root,tier)

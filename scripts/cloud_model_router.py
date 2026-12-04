@@ -16,9 +16,9 @@ from contextvars import ContextVar
 _ROLE = ContextVar('text_model_role', default=None)
 
 @contextmanager
-def model_role(role, *, prefer=None, exclude=(), allow_reuse=False):
+def model_role(role, *, prefer=None, exclude=(), allow_reuse=False, exact_tier=None):
     state={'role':role,'prefer':prefer,'exclude':set(exclude),'accepted':[],
-           'allow_reuse':allow_reuse,'reused':[]}
+           'allow_reuse':allow_reuse,'reused':[],'exact_tier':exact_tier}
     token=_ROLE.set(state)
     try:
         yield state
@@ -85,6 +85,10 @@ def model_order(env):
                   if pair not in RETIRED_CLOUD_CANDIDATES and experimental_cloud_allowed(env,*pair))
     return tuple(models)
 
+def current_model_role():
+    return _ROLE.get()
+
+
 def strict_role_active():
     role=_ROLE.get()
     return bool(role and role['exclude'])
@@ -135,7 +139,7 @@ def ranked_output_budget(schema,max_tokens):
     # Limit only known compact schemas; never shrink a documentary chapter
     # or generic unknown request. Validators and factual flags are unchanged.
     fields=set((schema or {}).get("properties",{}))
-    if fields in ({"title","narration"},{"narration"},{"hook"}):
+    if fields in ({"title","narration"},{"narration"},{"hook"},{"winner","reason"}):
         return min(max_tokens,512)
     if {"scores","exact_question_answered","no_unsupported_or_misleading_claims"}<=fields:
         return min(max_tokens,1600)
@@ -148,6 +152,7 @@ class Router:
         env=os.environ if env is None else env
         self.local_only=env.get("PURFFLE_LOCAL_ONLY")=="1"
         self.ranked_local=self.local_only and env.get("PURFFLE_LOCAL_PROFILE")=="ranked"
+        self.writer_team=self.ranked_local and env.get("PURFFLE_WRITER_TEAM")=="1"
         self.keys={provider:("" if self.local_only else env.get(name,"").strip()) for provider,name in KEYS.items()}
         self.models=model_order(env)
         self.allowed_experimental={pair for pair in EXPERIMENTAL_CLOUD_MODELS if experimental_cloud_allowed(env,*pair)}
@@ -276,10 +281,17 @@ class Router:
             if self.ranked_local:
                 max_tokens=ranked_output_budget(schema,max_tokens)
             budget=900 if self.ranked_local else (600 if max_tokens>1600 else 360)
+            team_kwargs={}
+            if self.writer_team and role:
+                from local_llm import WRITER_TEAM,local_model_id
+                if "review" in role["role"]:
+                    excluded=excluded|{local_model_id(t) for t in WRITER_TEAM}
+                if role.get("exact_tier"):
+                    team_kwargs["exact_tier"]=role["exact_tier"]
             text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                 temperature=temperature,prefer="quality",budget_seconds=budget,max_tiers=2,
                 routing_profile="ranked" if self.ranked_local else "quota_free",role=role["role"] if role else "",excluded=excluded,
-                allow_reuse=bool(role and role["allow_reuse"]),return_model=True)
+                allow_reuse=bool(role and role["allow_reuse"] and not (self.writer_team and "review" in role["role"])),return_model=True,**team_kwargs)
             validate_json(text,schema)
             if role and (model in excluded or "local-qwen" in excluded):
                 role["reused"].append(model)
