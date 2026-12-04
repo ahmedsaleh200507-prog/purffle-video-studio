@@ -1,0 +1,16 @@
+name: 'Validation - three-writer lion memory isolation'
+run-name: 'Lion Short | serialized text and vision, three writers'
+on:
+  push:
+    branches: ['validation/lion-three-writers-memory']
+    paths: ['.github/workflows/lion-memory-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lion:
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: 'en|Why do lions roar?'
+      artifact_group: lion-three-writers-memory
