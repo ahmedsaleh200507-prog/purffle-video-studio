@@ -51,6 +51,7 @@ def test_language_specific_word_targets_are_advisory():
     assert whole.narration_target("en")["target_words"]==1770
     assert whole.narration_target("de")["target_words"]==1600
     assert whole.narration_target("en")["word_range_is_advisory"]
+    assert whole.narration_target("en")["duration_is_advisory"]
     assert whole.narration_target("de")["duration_bounds_seconds"]==[540,660]
 
 def test_old_1750_cap_does_not_reject_complete_1805_word_story(monkeypatch):
@@ -138,3 +139,59 @@ def test_variable_fact_coverage_includes_odd_last_segment(monkeypatch):
     blocks,groups,facts=whole.fact_review(None,data,story,set())
     assert sum(n for _,n in seen)==len(blocks)
     assert len(facts)==(len(blocks)+1)//2
+
+
+@pytest.mark.parametrize("seconds",[469.31,523.087,621.61,672.0])
+def test_actual_voice_duration_is_advisory_but_proof_remains_mandatory(monkeypatch,seconds):
+    from production_checkpoint import signature
+    import local_voice
+    story=sample_story()
+    identity={"topic":"How do lions hunt?","language":"en"}
+    blocks=whole.partition_story(story,"en")
+    monkeypatch.setattr(local_voice,"provenance",lambda language:{"model":"test-voice","model_sha256":"a"*64})
+    state="actual_piper_duration_passed" if 540<=seconds<=660 else "actual_piper_duration_outside_target"
+    proof={"state":state,"story_sha256":signature(story),
+           "words":whole.count_words(story),"seconds":seconds,
+           "voice_model":"test-voice","voice_model_sha256":"a"*64,
+           "segments":[{"text_sha256":signature(b),"seconds":seconds/len(blocks),"wav_sha256":"b"*64} for b in blocks]}
+    assert whole.validate_duration_proof(story,identity,proof)==proof
+    if not 540<=seconds<=660:
+        with pytest.raises(ValueError):
+            whole.validate_duration_proof(story,identity,proof,require_duration=True)
+    with pytest.raises(ValueError):
+        whole.validate_duration_proof(story,identity,{**proof,"seconds":seconds+5})
+
+def test_recovery_does_not_need_two_stories_inside_duration_target(tmp_path,monkeypatch):
+    from local_llm import WRITER_TEAM
+    from production_checkpoint import signature
+    story=sample_story()
+    durations=dict(zip(WRITER_TEAM,[523.0,622.0,469.0]))
+    def recover(data,directory,tier,scope):
+        seconds=durations[tier]
+        return {"story":story,"story_sha256":signature(story),
+                "timing_proof":{"state":"actual_piper_duration_passed" if 540<=seconds<=660 else "actual_piper_duration_outside_target",
+                                "seconds":seconds}}
+    monkeypatch.setattr(whole,"OUT",tmp_path/"out")
+    monkeypatch.setattr(whole,"recover_writer",recover)
+    items=whole.resume_all_writers({},tmp_path/"input",{})
+    assert set(items)==set(WRITER_TEAM)
+
+def test_editor_considers_short_story_and_keeps_style_gate(tmp_path,monkeypatch):
+    from local_llm import WRITER_TEAM,local_model_id
+    story=sample_story()
+    tier=WRITER_TEAM[0]
+    items={tier:{"story":story,"model":local_model_id(tier),
+                 "timing_proof":{"state":"actual_piper_duration_outside_target","seconds":469.0}}}
+    data={"scope":{"topic":"How do lions hunt?","language":"en"}}
+    monkeypatch.setattr(whole,"OUT",tmp_path)
+    monkeypatch.setattr(whole,"blind_rank",lambda *a:([tier],{"selector_models":["local:independent"]}))
+    monkeypatch.setattr(whole,"validate_duration_proof",lambda *a,**k:None)
+    seen=[]
+    def style(llm,identity,spoken,excluded):
+        seen.append(spoken)
+        return {"state":"rejected","weighted_score":81,"weak_sentences":[]}
+    monkeypatch.setattr(whole,"style_review",style)
+    monkeypatch.setattr(whole,"fact_review",lambda *a:pytest.fail("rejected style must not reach fact approval"))
+    with pytest.raises(RuntimeError,match="independent style and factual gates"):
+        whole.edit(None,data,items)
+    assert seen==[story]

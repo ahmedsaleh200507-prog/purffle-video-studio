@@ -678,7 +678,11 @@ def main():
         save(output/"script-quality.json",preliminary_qa)
         stage="fixed_piper_voice"
         scene_groups={} if not team and os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
-        audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups)
+        audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups,enforce_duration=not variable)
+        if variable:
+            report["duration_policy"]="approximately_ten_minutes_advisory"
+            report["duration_target_deviation_seconds"]=round(voice_seconds-600,3)
+            report["planned_measured_voice_seconds"]=approval["timing_proof"]["seconds"]
         with (output/"captions.srt").open("w",encoding="utf8") as f:
             for j,(start,end,line) in enumerate(subs,1):
                 f.write(f"{j}\n{srt_time(start)} --> {srt_time(end)}\n{line}\n\n")
@@ -857,7 +861,8 @@ def main():
         final=output/"long-video.mp4"
         finish(scenes,output/"captions.srt",final,work)
         duration,width,height,audible=probe(final)
-        if not (540<=duration<=660 and width==1920 and height==1080 and audible):
+        duration_ok=(math.isfinite(duration) and duration>0 and abs(duration-voice_seconds)<=max(.5,duration*.01)) if variable else 540<=duration<=660
+        if not (duration_ok and width==1920 and height==1080 and audible):
             raise RuntimeError("Final video failed measured duration/1080p/audio validation")
         stage="full_timeline_qa"
         from output_qa import validate_timeline

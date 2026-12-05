@@ -179,7 +179,7 @@ jobs:
       - name: Render exact approved documentary with fixed Piper and real themed video
         run: |
           python scripts/long_video.py --topic "${LONG_SLOT_TOPIC#*|}" --language "${LONG_SLOT_TOPIC%%|*}"
-      - name: Require actual validated 9–11 minute landscape MP4
+      - name: Require actual validated landscape MP4 matching narration
         run: |
           python - <<'PY'
           import json, pathlib, subprocess
@@ -189,8 +189,11 @@ jobs:
           script=json.loads((p/"script.json").read_text())
           assert script["chapters"]==approval["chapters"]
           assert " ".join(c["narration"] for c in script["chapters"])==approval["approved_story"]
-          assert report["status"]=="ok" and report["completed_chapters"]==14
-          assert 540<=report["duration"]<=660
+          assert report["status"]=="ok" and report["completed_chapters"]==len(approval["chapters"])
+          assert 8<=len(approval["chapters"])<=24
+          assert report["duration_policy"]=="approximately_ten_minutes_advisory"
+          assert report["duration"]>0 and report["narration_duration"]>0
+          assert abs(report["duration"]-report["narration_duration"])<=max(.5,report["duration"]*.01)
           assert json.loads((p/"output-qa.json").read_text())["state"]=="passed"
           assert all(c["media_type"]=="video" for c in json.loads((p/"credits.json").read_text()))
           mp4=p/"long-video.mp4"

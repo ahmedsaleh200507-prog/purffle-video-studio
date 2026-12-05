@@ -967,14 +967,16 @@ def validate_approved(data):
         raise ValueError("long script not approved")
     variable=data.get("partition_policy")=="natural-speech-v2"
     if variable:
-        from long_whole_story import check_partition,validate_story,validate_duration_proof
+        from long_whole_story import check_partition,validate_story,validate_duration_proof,partition_story
         chapters=data["chapters"]
         outline=validate_outline({"sections":research_data["outline"]},variable=True)
         if len(chapters)!=len(outline) or any({k:c[k] for k in ("title","visual_subject","visual_search_query")}!=p for c,p in zip(chapters,outline)):
             raise ValueError("whole natural metadata mismatch")
         story=validate_story(data["approved_story"],data["scope"])
         check_partition(story,[c["narration"] for c in chapters],data["scope"]["language"])
-        validate_duration_proof(story,data["scope"],data["timing_proof"])
+        if [c["narration"] for c in chapters]!=partition_story(story,data["scope"]["language"]):
+            raise ValueError("whole narration partition differs from measured audio")
+        validate_duration_proof(story,data["scope"],data["timing_proof"],require_duration=False)
         verify_narration(chapters,data["scope"]["language"],variable=True)
         groups=research_data["groups"]
         if len(groups)!=(len(chapters)+1)//2 or any(not group or len({s["id"] for s in group})!=len(group) or any(not s.get("url") or not s.get("excerpt") for s in group) for group in groups):
