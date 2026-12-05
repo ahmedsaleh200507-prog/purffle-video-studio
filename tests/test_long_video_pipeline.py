@@ -374,7 +374,9 @@ def test_stock_search_fairly_reaches_broad_query_after_initial_rejections(monkey
     chosen = find_stock(12, 43.0, set(), tmp_path, registry=Registry(), topic=topic)
     assert len(chosen) == 4
     assert len(set(searches)) >= 2
-    assert sum(1 for p in seen_paths if int(p) < 100) == 12
+    # The production per-provider cap is three candidates per query.
+    # Check that the first query actually exhausts that cap, then falls back.
+    assert sum(1 for p in seen_paths if int(p) < 100) == 3
     assert all(c[2]["id"] >= 100 for c in chosen)
 
 

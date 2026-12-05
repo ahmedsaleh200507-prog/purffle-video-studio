@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
-  LONG_SLOT_TOPIC: 'en|Why do volcanoes erupt?'
+  LONG_SLOT_TOPIC: 'en|How do lions hunt and survive in the wild?'
   GROQ_API_KEY: ''
   GEMINI_API_KEY: ''
   NVIDIA_API_KEY: ''
