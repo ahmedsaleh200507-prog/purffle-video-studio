@@ -141,3 +141,48 @@ def test_long_revision_scope_preserves_unflagged_chapters(monkeypatch,tmp_path):
     assert all(result[i]["visual_subject"]==chapters[i]["visual_subject"] for i in range(14))
     with pytest.raises(ValueError):
         long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":[str(i) for i in range(1,15)],"revision":"Rewrite"})
+
+
+def test_long_revision_one_segment_at_a_time_and_keeps_scope(monkeypatch,tmp_path):
+    import long_team
+    monkeypatch.setattr(long_team,"OUT",tmp_path)
+    outline=[{"title":f"Chapter number {i+1}","visual_subject":"lion","visual_search_query":"lion close up"} for i in range(14)]
+    chapters=[{**row,"narration":f"Original sentence in chapter {i+1}."} for i,row in enumerate(outline)]
+    data={"scope":{"topic":"How do lions hunt?","language":"en"},"outline":outline,"groups":[[] for _ in range(7)]}
+    calls=[]
+    class Fake:
+        def complete_json(self,system,payload,schema,**kw):
+            from cloud_model_router import _ROLE
+            _ROLE.get()["accepted"].append("local:qwen35_35b")
+            keys=list(payload["editable_chapters"])
+            assert len(keys)==1 and set(schema["required"])==set(keys)
+            calls.append(keys[0])
+            return {k:"New "+v["narration"] for k,v in payload["editable_chapters"].items()}
+    monkeypatch.setattr(long_team,"validate_pair",lambda raw,rows,lang:[{**r,"narration":v["narration"]} for r,v in zip(rows,raw["chapters"])])
+    monkeypatch.setattr(long_team,"validate_script",lambda *a:True)
+    result=long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":["1","3","4"],"revision":"Improve flow"})
+    assert calls==["chapter_1","chapter_3","chapter_4"]
+    assert [i+1 for i in range(14) if result[i]!=chapters[i]]==[1,3,4]
+
+def test_long_revision_falls_back_only_to_pinned_team_and_preserves_partial(monkeypatch,tmp_path):
+    import long_team
+    monkeypatch.setattr(long_team,"OUT",tmp_path)
+    outline=[{"title":f"Chapter number {i+1}","visual_subject":"lion","visual_search_query":"lion close up"} for i in range(14)]
+    chapters=[{**row,"narration":f"Original sentence in chapter {i+1}."} for i,row in enumerate(outline)]
+    data={"scope":{"topic":"How do lions hunt?","language":"en"},"outline":outline,"groups":[[] for _ in range(7)]}
+    class Fake:
+        def complete_json(self,system,payload,schema,**kw):
+            from cloud_model_router import _ROLE
+            role=_ROLE.get()
+            if role["exact_tier"]=="qwen35_35b":
+                raise RuntimeError("local_ranked_models_unavailable: output truncated")
+            assert role["exact_tier"]=="gemma412b"
+            key=next(iter(payload["editable_chapters"]))
+            if key=="chapter_3":
+                raise RuntimeError("local_ranked_models_unavailable: timeout")
+            role["accepted"].append("local:gemma412b")
+            return {key:"New "+payload["editable_chapters"][key]["narration"]}
+    monkeypatch.setattr(long_team,"validate_pair",lambda raw,rows,lang:[{**r,"narration":v["narration"]} for r,v in zip(rows,raw["chapters"])])
+    monkeypatch.setattr(long_team,"validate_script",lambda *a:True)
+    result=long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":["1","3","4"],"revision":"Improve flow"})
+    assert [i+1 for i in range(14) if result[i]!=chapters[i]]==[1]

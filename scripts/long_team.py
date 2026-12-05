@@ -733,13 +733,80 @@ def recover_ranked_review(directory,research_data,items):
     write(OUT/"reused-ranking.json",{"origin":prior["origin"],"ranking":ranking,"styles":styles})
     return ranked,ranking,styles
 
+def editorial_reference_view(research_data):
+    """Reuse genuinely retrieved material across chapter boundaries.
+
+    Original research and writer hashes are checked before this view is
+    built. No generated quotes, new claims or approval are created here.
+    """
+    import re
+    from question_grounding import animal_subjects
+    topic=research_data["scope"]["topic"]
+    wild=bool(animal_subjects(topic) and re.search(r"\b(?:wild|surviv\w*|hunt\w*|jag\w*|überleb\w*)\b",topic,re.I))
+    def relevant(source):
+        if not documentary_reference_ok(topic,source):
+            return False
+        title=source["title"]
+        if wild and not source["id"].startswith("main-") and re.search(
+            r"\b(?:captive|captivity|husbandry|cub.petting|tourism|ex situ|co.infection|dermatophytosis|toxic syndrome|mountain lions?|american lion|puma concolor)\b",title,re.I):
+            return False
+        return True
+    pool={}
+    for group in research_data["groups"]:
+        for source in group:
+            if relevant(source):
+                pool.setdefault(source["url"],source)
+    main=[s for s in pool.values() if s["id"].startswith("main-")]
+    if len(main)<2:
+        # Keep the original validated evidence if the narrower editorial
+        # filter cannot maintain its independent reference coverage.
+        return research_data
+    supplemental=[s for s in pool.values() if not s["id"].startswith("main-")]
+    from topic_footage import words
+    groups=[]
+    for offset in range(0,14,2):
+        themes=words(" ".join(c["title"]+" "+c["visual_search_query"] for c in research_data["outline"][offset:offset+2]))
+        ranked=sorted(supplemental,key=lambda s:(
+            -len(themes & words(s["title"])),
+            -len(themes & words(s["excerpt"])),s["url"]))
+        groups.append(main+ranked[:2])
+    return {**research_data,"groups":groups,
+            "editorial_reference_policy":"cross-chapter-retrieved-references-v2",
+            "original_groups_sha256":signature(research_data["groups"])}
+
+def compact_revision_payload(research_data,original,result,index,style):
+    from science_sources import relevant_extract
+    outline=research_data["outline"]
+    identity=research_data["scope"]
+    chapter=outline[index]
+    query=chapter["title"]
+    refs=[]
+    for source in research_data["groups"][index//2]:
+        excerpt=relevant_extract(source["excerpt"],query,(identity["topic"],chapter["visual_search_query"]),limit=1150)
+        if excerpt:
+            refs.append({"id":source["id"],"title":source["title"],"excerpt":excerpt})
+    # The writer sees the whole arc in compact form but can only replace
+    # one chapter. The prior chapter's ending supplies the spoken transition.
+    return {"topic":identity["topic"],"language":identity["language"],
+            "editor_feedback":style["revision"],"segment_number":index+1,
+            "editorial_goal":"A single story, with a different supported insight in every segment",
+            "full_outline":[c["title"] for c in outline],
+            "editable_chapters":{"chapter_"+str(index+1):original[index]},
+            "previous_ending":" ".join(units(result[index-1]["narration"])[-2:]) if index else "",
+            "following_opening":" ".join(units(original[index+1]["narration"])[:2]) if index<13 else "",
+            "other_segment_summaries":[{"title":c["title"],"idea":" ".join(units(c["narration"])[:1])[:180]}
+                                       for i,c in enumerate(result) if i!=index],
+            "references":refs}
+
 def revised_chapters(llm,research_data,chapters,tier,style):
-    """One bounded repair pass for a long narrative's weak production
-    segments. Preserve every unflagged chapter exactly, all visual metadata,
-    and the original candidate artifact. This is not a full new draft.
+    """One bounded repair pass, one chapter per local completion.
+
+    Prior paired repair exhausted Qwen's output budget. Preserve partial
+    successful edits when another chapter fails; a different pinned team
+    member may repair on infrastructure failure, never act as its reviewer.
     """
     from cloud_model_router import model_role
-    from local_llm import local_model_id
+    from local_llm import local_model_id,WRITER_TEAM
     targets={int(x)-1 for x in style["weak_chapters"]}
     if not targets or not targets<=set(range(14)) or len(targets)>10:
         raise ValueError("long style revision scope too broad")
@@ -747,50 +814,67 @@ def revised_chapters(llm,research_data,chapters,tier,style):
     result=[dict(c) for c in chapters]
     identity=research_data["scope"]
     outline=research_data["outline"]
-    for offset in range(0,14,2):
-        indices=[i for i in (offset,offset+1) if i in targets]
-        if not indices:
-            continue
-        current=[outline[i] for i in indices]
-        schema=obj({"chapter_"+str(i+1):STR for i in indices})
-        payload={"topic":identity["topic"],"language":identity["language"],
-                 "editor_feedback":style["revision"],"full_outline":[c["title"] for c in outline],
-                 "editable_chapters":{"chapter_"+str(i+1):original[i] for i in indices},
-                 "previous_segment":result[min(indices)-1] if min(indices)>0 else None,
-                 "following_segment":original[max(indices)+1] if max(indices)<13 else None,
-                 "other_segment_summaries":[{"title":c["title"],"opening":" ".join(c["narration"].split()[:16])}
-                                            for i,c in enumerate(result) if i not in indices],
-                 "references":research_data["groups"][offset//2]}
-        reason=""
-        for attempt in range(2):
-            try:
-                with model_role("writer",exact_tier=tier) as role:
-                    raw=llm.complete_json(
-                        "Edit ONLY the named weak documentary segments, not the entire film. "
-                        "These are internal production segments, not spoken chapter headings. Preserve the subject and duration of each segment, "
-                        "but make them flow as one compelling 9–11 minute story, combining adjacent segments into a coherent arc. "
-                        "Remove repeated explanations, filler, generic superlatives, tangents and forced cliffhangers. "
-                        "A new segment must add a different useful observation, mechanism, concrete example, or implication. "
-                        "Use a specific supported surprise in the opening, establish the answer early, then deepen it. "
-                        "Retain the strong material and make minimal useful changes; don't duplicate information from neighboring segments. "
-                        "Use natural spoken language, no made-up facts or numbers. Honor supplied source meaning and the editor's feedback where compatible with fixed production segments. "
-                        "English 116–128 spoken words per edited segment; German 108–118 words. "
-                        "Return only the requested keys, each containing revised narration text. "
-                        +("Previous response invalid: "+reason if reason else ""),
-                        payload,schema,max_tokens=1900,temperature=.35)
-                if role["accepted"]!=[local_model_id(tier)] or set(raw)!={"chapter_"+str(i+1) for i in indices}:
-                    raise ValueError("long revision writer or keys mismatch")
-                revised=validate_pair({"chapters":[{"title":outline[i]["title"],"narration":raw["chapter_"+str(i+1)]} for i in indices]},
-                                      current,identity["language"])
-                for i,c in zip(indices,revised):
-                    result[i]=c
+    unavailable=set()
+    attempts=[]
+    for index in sorted(targets):
+        key="chapter_"+str(index+1)
+        payload=compact_revision_payload(research_data,original,result,index,style)
+        # Try the original writer, then at most one existing team member.
+        order=[tier]+[t for t in WRITER_TEAM if t!=tier and t=="gemma412b"]
+        if len(order)==1:
+            order+=["qwen35_35b"] if tier!="qwen35_35b" else ["gemma412b"]
+        success=False
+        for repair_tier in dict.fromkeys(order):
+            if repair_tier in unavailable:
+                continue
+            reason=""
+            for attempt in range(2):
+                record={"chapter":index+1,"repair_model":local_model_id(repair_tier),"attempt":attempt+1}
+                try:
+                    with model_role("writer",exact_tier=repair_tier) as role:
+                        raw=llm.complete_json(
+                            "Revise ONE internal segment of a continuous educational documentary, not the whole film. "
+                            "Write the narration in the requested language: English 112–128 words, German 108–118 words. "
+                            "Start with a concrete unexpected, supported observation if this is segment one; no generic introductions or repeated title. "
+                            "Continue naturally from the previous segment and give the viewer ONE fresh insight. "
+                            "Do not repeat the explanations, numbers, contrasts, or examples already covered in the other segments. "
+                            "The old heading is only planning metadata: do not force a redundant tactic or unusual anecdote into the narration. "
+                            "Replace repetitive details with grounded meaning, practical consequences, or an illuminating comparison. "
+                            "Use clear natural spoken language and avoid generic suspense, exaggerated superlatives, or formulaic endings. "
+                            "The editor feedback is about presentation, NOT evidence. Do not invent examples, measurements, causes, guarantees, or action sequences. "
+                            "A reported observation of one group or place is not universal; qualify it appropriately. "
+                            "Use only the supplied reference meaning for material facts. Never repeat the original paragraph just to meet the word count. "
+                            "Return only the single requested JSON key and its narration string, no analysis. "
+                            +("Previous response invalid: "+reason if reason else ""),
+                            payload,obj({key:STR}),max_tokens=2600,temperature=.25)
+                    if role["accepted"]!=[local_model_id(repair_tier)] or set(raw)!={key}:
+                        raise ValueError("long revision writer or keys mismatch")
+                    revised=validate_pair({"chapters":[{"title":outline[index]["title"],"narration":raw[key]}]},
+                                          [outline[index]],identity["language"])[0]
+                    if revised==original[index]:
+                        raise ValueError("no actual revision")
+                    trial=[dict(c) for c in result]
+                    trial[index]=revised
+                    validate_script(trial,outline,identity["language"])
+                    result[index]=revised
+                    record["state"]="accepted"
+                    attempts.append(record)
+                    success=True
+                    break
+                except (RuntimeError,ValueError,TypeError,KeyError) as exc:
+                    reason=str(exc)[:160]
+                    record.update(state="rejected",reason=reason)
+                    attempts.append(record)
+                    # The shared router marks hard generation failures in
+                    # this process. Do not retry a disqualified model forever.
+                    if isinstance(exc,RuntimeError) and "local_ranked" in reason:
+                        unavailable.add(repair_tier)
+                        break
+            if success:
                 break
-            except (RuntimeError,ValueError,TypeError,KeyError) as exc:
-                reason=str(exc)[:160]
-                if attempt:
-                    raise
         write(OUT/"style-revision-progress.json",{"tier":tier,"target_chapters":sorted(i+1 for i in targets),
-                "completed_through":offset+2,"chapters":result})
+                "completed_through":index+1,"changed_chapters":[i+1 for i in sorted(targets) if result[i]!=original[i]],
+                "attempts":attempts,"chapters":result})
     if any(result[i]!=original[i] for i in range(14) if i not in targets) or result==original:
         raise ValueError("long revision changed unapproved material or made no change")
     validate_script(result,outline,identity["language"])
@@ -806,6 +890,9 @@ def edit(llm,research_data,items):
         ranked,ranking=blind_rank(llm,research_data,items)
         saved_styles={}
     excluded.update(ranking["selector_models"])
+    research_data=editorial_reference_view(research_data)
+    write(OUT/"editorial-reference-view.json",{"groups":[[{"id":s["id"],"url":s["url"],"title":s["title"]} for s in g] for g in research_data["groups"]],
+          "policy":research_data.get("editorial_reference_policy","original_research")})
     attempts=[]
     for tier in ranked[:2]:
         original=items[tier]["chapters"]
