@@ -197,7 +197,7 @@ def writer_reference_payload(data):
     return {"topic":data["scope"]["topic"],"language":data["scope"]["language"],"references":refs}
 
 def collect_whole_stream(lines,deadline,*,progress=None,clock=time.monotonic,
-                         idle_seconds=300):
+                         idle_seconds=300,first_token_seconds=None):
     """Assemble local OpenAI-compatible SSE output, never accept a partial story.
 
     Keep both output channels separate: a model's internal reasoning is not
@@ -224,7 +224,8 @@ def collect_whole_stream(lines,deadline,*,progress=None,clock=time.monotonic,
             now=clock()
             if now>=deadline:
                 raise TimeoutError("whole writer absolute streaming deadline")
-            if now-last_activity>idle_seconds:
+            wait_limit=idle_seconds if events or first_token_seconds is None else first_token_seconds
+            if now-last_activity>wait_limit:
                 raise TimeoutError("whole writer stream made no generation progress")
             if isinstance(line,bytes):
                 line=line.decode("utf8",errors="strict")
@@ -334,14 +335,19 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
                 raise RuntimeError("whole writer time budget exhausted")
             endpoint=f"http://127.0.0.1:{worker.port}/v1/chat/completions"
             if streaming:
-                print("[WHOLE STREAM] local generation starting; 240s socket idle limit, 4500s total attempt budget",flush=True)
+                # Prompt evaluation can be silent for several minutes. Only
+                # this long-only Qwen route gets a wider first-token window.
+                # Socket reads remain bounded; after output starts the
+                # collector checks the 300s progress limit on every event.
+                first_token_seconds=720
+                print("[WHOLE STREAM] local generation starting; 720s first-token/socket limit, 300s progress limit, 4500s total attempt budget",flush=True)
                 with session.post(endpoint,json=payload,stream=True,
-                                  timeout=(5,min(240,remaining-5))) as response:
+                                  timeout=(5,min(first_token_seconds,remaining-5))) as response:
                     response.raise_for_status()
                     # Avoid requests' default 512-byte buffering masking
                     # the activity of a very slow token generator.
                     choice=collect_whole_stream(response.iter_lines(chunk_size=1),
-                            deadline,progress=whole_stream_progress)
+                            deadline,progress=whole_stream_progress,first_token_seconds=first_token_seconds)
             else:
                 response=session.post(endpoint,json=payload,timeout=(5,min(1800,remaining-5)))
                 response.raise_for_status()
@@ -559,37 +565,59 @@ def blind_rank(llm,data,items):
         "mean_score":round(sum(scores[k])/len(scores[k]),2),"whole_comparison_scores":scores[k]} for k in ranked],
         "selector_models":sorted(reviewers),"comparisons":details,"method":"complete_story_pairwise"}
 
-def style_review(llm,identity,story,excluded):
+def validate_style_evidence(raw,units,references):
+    """Ground reviewer anchors in real text; semantic judgment stays independent."""
+    reasons=raw["dimension_reasons"]
+    anchors=raw["dimension_sentence_ids"]
+    if (set(reasons)!=set(team.WEIGHTS) or set(anchors)!=set(team.WEIGHTS)
+        or any(not isinstance(v,str) or not v.strip() for v in reasons.values())
+        or any(k not in units for k in anchors.values())):
+        raise ValueError("missing or invalid independent dimension evidence")
+    surprise_id=raw["surprise_sentence_id"]
+    source_id=raw["surprise_source_id"]
+    sources={r["id"]:r for r in references}
+    if surprise_id not in {"none",*units} or source_id not in {"none",*sources}:
+        raise ValueError("invalid surprise evidence identity")
+    if raw["has_concrete_surprise"] and (surprise_id=="none" or not raw["surprise_example"].strip()):
+        raise ValueError("missing concrete surprise in spoken text")
+    return {"dimension_evidence":{k:units[v] for k,v in anchors.items()},
+            "surprise_evidence":units.get(surprise_id),"surprise_reference":sources.get(source_id)}
+
+
+def style_review(llm,identity,story,excluded,references=None):
     from cloud_model_router import model_role
     from local_llm import MODELS,local_model_id
-    schema=team.obj({"scores":team.SCORES,"dimension_reasons":team.obj({k:team.STR for k in team.WEIGHTS}),
-        "has_concrete_surprise":team.BOOL,"surprise_example":team.STR,"revision":team.STR})
+    references=references or []
+    units={str(i+1):s for i,s in enumerate(sentences(story))}
+    schema=team.obj({
+        "dimension_sentence_ids":team.obj({k:team.enum(units) for k in team.WEIGHTS}),
+        "dimension_reasons":team.obj({k:team.STR for k in team.WEIGHTS}),
+        "surprise_sentence_id":team.enum(["none",*units]),
+        "surprise_source_id":team.enum(["none",*(r["id"] for r in references)]),
+        "surprise_example":team.STR,"has_concrete_surprise":team.BOOL,
+        "scores":team.SCORES,"revision":team.STR})
     forbidden=set(excluded)|{local_model_id(t) for t in MODELS if t!="gptoss20b"}
     with model_role("creative_reviewer",exclude=forbidden) as role:
         raw=llm.complete_json(
-            "Judge this complete unbroken popular-science documentary independently as a demanding viewer-retention editor. "
-            "For EACH dimension, first identify a concrete strength or weakness from the actual narration and then assign its own absolute score. "
-            "hook: first seconds; curiosity: sustained reasons to keep listening and new discoveries; natural_spoken_language: effortless spoken rhythm; "
-            "surprising_true_fact: concrete unexpected information rather than hype; complete_exact_answer: actually answers every part of the question; "
-            "coherent_story: causal narrative progression without repetition; memorable_payoff: a specific earned ending. "
-            "1-3 fundamentally weak, 4-5 substantial problems, 6-7 adequate but needs work, 8 strong, 9 excellent, 10 exceptional. "
-            "Do not default every dimension to a common score or force different scores when evidence supports equal ones. Do not consider any target passing score or author identity. "
-            "Give a concise distinct reason referencing a concrete phrase, passage or omission for every dimension. Name one actual surprising detail if present, otherwise explain its absence. "
-            "Penalize generic openings, filler, repeated conclusions, unsupported-sounding precision and moralizing. Faithful analogies and accessible simplification are welcome. "
-            "A separate scientific reviewer checks material facts; do not claim independent factual verification here. "
-            "Give actionable feedback about the whole narrative, not sentence numbers or a rewrite. Return concise JSON only.",
-            {"topic":identity["topic"],"language":identity["language"],"story":story},
-            schema,max_tokens=2600)
+            "Independently judge the ENTIRE continuous spoken documentary as a demanding viewer-retention editor. Read all sentences and the supplied real research excerpts before judging. "
+            "For every dimension, select a representative actual sentence ID and give a concise distinct reason grounded in that passage and the rest of the story. Do not invent quotations or claim a subject is omitted without checking the complete narrative. For an omission, anchor the closest related passage and explain what is missing. "
+            "hook: first seconds; curiosity: sustained discovery; natural_spoken_language: effortless spoken rhythm; surprising_true_fact: concrete unexpected information rather than hype; complete_exact_answer: actually answers every part of the question; coherent_story: progression without repetition; memorable_payoff: a specific earned ending. "
+            "Score independently: 1-3 fundamentally weak, 4-5 substantial problems, 6-7 adequate but needs work, 8 strong, 9 excellent, 10 exceptional. Do not default to identical scores, force unequal scores, consider a passing target, or assume an author's identity. "
+            "For surprise, select a real sentence and the most relevant supplied reference ID if one supports it, or none if no reference supports it. A scientific claim need not be cited aloud; do not penalize absence of spoken citations, headings or technical vocabulary if the explanation is clear. "
+            "Do not require subheadings, a fixed structure, scientific-paper style or facts unrelated to the exact question. Reward accessible precision, qualified claims and meaningful narrative movement. "
+            "A separate scientific reviewer independently checks factual support. Here distinguish an editorial weakness from a factual concern and do not declare a claim fabricated simply because an excerpt is incomplete. "
+            "Return concise evidence, reasons, seven scores and actionable whole-story feedback, not a rewrite.",
+            {"topic":identity["topic"],"language":identity["language"],
+             "story_sentences":units,"research_references":references},
+            schema,max_tokens=2300)
     if role["accepted"]!=["local:gptoss20b"]:
         raise RuntimeError("whole GPT-OSS review unavailable")
+    write(OUT/("whole-style-raw-"+signature(story)+".json"),
+          {"story_sha256":signature(story),"references":references,"raw":raw})
+    evidence=validate_style_evidence(raw,units,references)
     scores=team.numeric_scores(raw["scores"])
-    reasons=raw["dimension_reasons"]
-    if set(reasons)!=set(team.WEIGHTS) or any(not isinstance(v,str) or not v.strip() for v in reasons.values()):
-        raise ValueError("missing independent dimension reasoning")
-    if raw["has_concrete_surprise"] and not raw["surprise_example"].strip():
-        raise ValueError("missing concrete surprise example")
     score=team.weighted_score(scores)
-    return {**raw,"scores":scores,"weak_sentences":[],"weighted_score":score,"models":role["accepted"],
+    return {**raw,**evidence,"scores":scores,"weak_sentences":[],"weighted_score":score,"models":role["accepted"],
         "story_sha256":signature(story),
         "state":"passed" if score>=85 and min(scores.values())>=8 and raw["has_concrete_surprise"] else "rejected"}
 
@@ -678,6 +706,8 @@ def edit(llm,data,items,*,recovered=None):
     else:
         ranked,ranking,saved_styles=recovered
     excluded={local_model_id(t) for t in WRITER_TEAM}|set(ranking["selector_models"])
+    from long_whole_polish import editorial_references
+    references=editorial_references(data,review=True)
     attempts=[]
     for tier in ranked:
         original=items[tier]["story"]
@@ -688,7 +718,7 @@ def edit(llm,data,items,*,recovered=None):
         # an editorial veto. Both inside/outside-target proofs are valid.
         print("[WHOLE EDITOR] measured duration",tier,round(timing["seconds"],1),timing["state"],flush=True)
         try:
-            style=saved_styles.get(tier) or style_review(llm,data["scope"],story,excluded)
+            style=saved_styles.get(tier) or style_review(llm,data["scope"],story,excluded,references)
         except (RuntimeError,ValueError,TypeError,KeyError) as exc:
             attempts.append({"tier":tier,"state":"style_review_unavailable","error_type":type(exc).__name__,"timing_proof":timing,"story":story})
             write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
@@ -703,10 +733,11 @@ def edit(llm,data,items,*,recovered=None):
                 import sys
                 from long_whole_polish import polish_story
                 revised=polish_story(sys.modules[__name__],data,story,tier,style)
-                checked=style_review(llm,data["scope"],revised,excluded)
-                record["repair_review"]=checked
                 record["repair_story"]=revised
                 record["original_style"]=style
+                write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
+                checked=style_review(llm,data["scope"],revised,excluded,references)
+                record["repair_review"]=checked
                 story,style=revised,checked
             except (RuntimeError,ValueError,TypeError,KeyError) as exc:
                 record["repair_error"]=type(exc).__name__

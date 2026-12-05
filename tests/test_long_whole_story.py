@@ -187,7 +187,7 @@ def test_editor_considers_short_story_and_keeps_style_gate(tmp_path,monkeypatch)
     monkeypatch.setattr(whole,"blind_rank",lambda *a:([tier],{"selector_models":["local:independent"]}))
     monkeypatch.setattr(whole,"validate_duration_proof",lambda *a,**k:None)
     seen=[]
-    def style(llm,identity,spoken,excluded):
+    def style(llm,identity,spoken,excluded,references=None):
         seen.append(spoken)
         return {"state":"rejected","weighted_score":81,"weak_sentences":[]}
     monkeypatch.setattr(whole,"style_review",style)
@@ -278,3 +278,59 @@ def test_full_polish_cannot_rescore_same_words(monkeypatch):
     for unchanged in (story,story.upper(),story.replace(".","!")):
         with pytest.raises(ValueError,match="did not change"):
             validate_revised_story(whole,story,{},{"story":unchanged})
+
+def test_long_stream_separate_first_token_and_progress_budgets():
+    events=[_event('{"story":"A lion hunts."}'),_event(finish="stop"),"data: [DONE]"]
+    ticks=iter([0,420,421,422,423])
+    result=whole.collect_whole_stream(events,1000,clock=lambda:next(ticks),first_token_seconds=720)
+    assert result["finish_reason"]=="stop"
+    ticks=iter([0,420,721,722])
+    with pytest.raises(TimeoutError):
+        whole.collect_whole_stream(events,1000,clock=lambda:next(ticks),first_token_seconds=720)
+
+
+def test_style_anchors_resolve_real_sentences_and_sources():
+    units={"1":"A lion stalks its prey.","2":"A pride can split into smaller groups."}
+    refs=[{"id":"ref-1","title":"Research","excerpt":"Lion prides fragment into small hunting groups."}]
+    raw={"dimension_reasons":{k:"Concrete reason" for k in whole.team.WEIGHTS},
+         "dimension_sentence_ids":{k:"1" for k in whole.team.WEIGHTS},
+         "has_concrete_surprise":True,"surprise_example":"Small groups",
+         "surprise_sentence_id":"2","surprise_source_id":"ref-1"}
+    result=whole.validate_style_evidence(raw,units,refs)
+    assert result["dimension_evidence"]["hook"]==units["1"]
+    assert result["surprise_evidence"]==units["2"]
+    assert result["surprise_reference"]==refs[0]
+    raw["dimension_sentence_ids"]["hook"]="999"
+    with pytest.raises(ValueError,match="dimension evidence"):
+        whole.validate_style_evidence(raw,units,refs)
+
+
+def test_latest_revision_recovery_verifies_exact_negative_checkpoint(tmp_path,monkeypatch):
+    from production_checkpoint import signature,write
+    from long_whole_polish import recover_latest_revision
+    original=sample_story()
+    revised=original.replace("spoken","clear")
+    tier="gemma412b"
+    original_style={"state":"rejected"}
+    scores={k:6 for k in whole.team.WEIGHTS}
+    style={"state":"rejected","story_sha256":signature(revised),"models":["local:gptoss20b"],
+           "scores":scores,"weighted_score":whole.team.weighted_score(scores)}
+    checkpoint={"ranking":{"ranked":[]},"research_sha256":"test"}
+    directory=tmp_path/"prior"
+    out=tmp_path/"out"
+    monkeypatch.setattr(whole,"OUT",out)
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    monkeypatch.setenv("PURFFLE_WHOLE_LATEST_RECOVERY",str(directory))
+    write(out/"reused-editor-checkpoint.json",checkpoint)
+    write(directory/"reused-editor-checkpoint.json",checkpoint)
+    entry={"tier":tier,"original_story_sha256":signature(original),"story":revised,
+           "repair_story":revised,"style":style,"repair_review":style,"original_style":original_style}
+    write(directory/"editorial-report.json",{"ranking":checkpoint["ranking"],"attempts":[entry]})
+    row={"state":"accepted_for_independent_review","original_story_sha256":signature(original),
+         "raw":{"story":revised},"revised_story":revised,"revised_story_sha256":signature(revised)}
+    write(directory/f"whole-polish-{tier}.json",[row])
+    assert recover_latest_revision(whole,{"scope":{}},original,tier,original_style)[:2]==(revised,style)
+    row["revised_story_sha256"]="wrong"
+    write(directory/f"whole-polish-{tier}.json",[row])
+    with pytest.raises(ValueError,match="identity mismatch"):
+        recover_latest_revision(whole,{"scope":{}},original,tier,original_style)

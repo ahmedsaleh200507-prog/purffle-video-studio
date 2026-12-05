@@ -1,4 +1,4 @@
-name: Resume whole narrative editor with full source-aware revision
+name: Resume grounded whole narrative revision from saved drafts
 on:
   push:
     branches: [validation/long-documentary-team]
@@ -70,7 +70,13 @@ jobs:
           run-id: 47559598149
           github-token: ${{ github.token }}
           path: whole-polish-recovery
-      - name: Restore exact drafts, blind ranking, prior edits; revise complete story and independently recheck
+      - uses: actions/download-artifact@v4
+        with:
+          name: long-editor-diagnostics
+          run-id: 47569660137
+          github-token: ${{ github.token }}
+          path: whole-latest-recovery
+      - name: Restore exact drafts and latest revisions; improve with source-grounded independent review
         env:
           PURFFLE_LONG_STAGE: resume_polish
           PURFFLE_WHOLE_WRITER_ORIGIN_RUN: '47518386657'
@@ -79,6 +85,15 @@ jobs:
           PURFFLE_WHOLE_EDITOR_ORIGIN_SHA: '7c6c9459de907b47ca135e5fc26eb84ca409ed1a'
           PURFFLE_WHOLE_EDITOR_RECOVERY: whole-editor-recovery
           PURFFLE_WHOLE_POLISH_RECOVERY: whole-polish-recovery
+          PURFFLE_WHOLE_LATEST_RECOVERY: whole-latest-recovery
+          PURFFLE_WHOLE_EDITOR_FOCUS: >-
+            Read ref-1 and ref-2 for stalking, ambush, prey-dependent tactics, social bonds and male coalitions.
+            Ref-4: Serengeti prides split into small hunting groups; little evidence of cooperative hunting except Cape buffalo;
+            population stability is a model prediction, not universal proof. Ref-6: Hwange zebras leave waterholes at sunset,
+            reducing night-time encounters. Ref-1: the Botswana elephant calf example is one documented pride, not a general strategy.
+            Ref-5: higher predator density was associated with weakened responses in 2024, not heightened vigilance.
+            Ref-7: DNA study assessed parentage and relatedness, not millennia of pride stability.
+            Develop distinct, connected discoveries rather than repeating teamwork.
         run: python scripts/long_whole_story.py
       - uses: actions/upload-artifact@v4
         if: always()
