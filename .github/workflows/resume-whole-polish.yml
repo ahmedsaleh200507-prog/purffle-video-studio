@@ -1,4 +1,4 @@
-name: Resume whole narrative editor with bounded source-aware polish
+name: Resume whole narrative editor with full source-aware revision
 on:
   push:
     branches: [validation/long-documentary-team]
@@ -64,7 +64,13 @@ jobs:
           run-id: 47556774741
           github-token: ${{ github.token }}
           path: whole-editor-recovery
-      - name: Restore exact blind ranking and negative style reviews; polish and independently recheck
+      - uses: actions/download-artifact@v4
+        with:
+          name: long-editor-diagnostics
+          run-id: 47559598149
+          github-token: ${{ github.token }}
+          path: whole-polish-recovery
+      - name: Restore exact drafts, blind ranking, prior edits; revise complete story and independently recheck
         env:
           PURFFLE_LONG_STAGE: resume_polish
           PURFFLE_WHOLE_WRITER_ORIGIN_RUN: '47518386657'
@@ -72,6 +78,7 @@ jobs:
           PURFFLE_WHOLE_EDITOR_ORIGIN_RUN: '47556774741'
           PURFFLE_WHOLE_EDITOR_ORIGIN_SHA: '7c6c9459de907b47ca135e5fc26eb84ca409ed1a'
           PURFFLE_WHOLE_EDITOR_RECOVERY: whole-editor-recovery
+          PURFFLE_WHOLE_POLISH_RECOVERY: whole-polish-recovery
         run: python scripts/long_whole_story.py
       - uses: actions/upload-artifact@v4
         if: always()

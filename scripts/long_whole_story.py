@@ -562,27 +562,34 @@ def blind_rank(llm,data,items):
 def style_review(llm,identity,story,excluded):
     from cloud_model_router import model_role
     from local_llm import MODELS,local_model_id
-    units=sentences(story)
-    schema=team.obj({"scores":team.SCORES,"has_concrete_surprise":team.BOOL,
-        "weak_sentences":team.arr(team.enum([str(i+1) for i in range(len(units))])),
-        "revision":team.STR})
+    schema=team.obj({"scores":team.SCORES,"dimension_reasons":team.obj({k:team.STR for k in team.WEIGHTS}),
+        "has_concrete_surprise":team.BOOL,"surprise_example":team.STR,"revision":team.STR})
     forbidden=set(excluded)|{local_model_id(t) for t in MODELS if t!="gptoss20b"}
     with model_role("creative_reviewer",exclude=forbidden) as role:
         raw=llm.complete_json(
-            "Judge this complete unbroken popular-science documentary as a demanding viewer-retention editor. "
-            "Evaluate the opening, sustained curiosity, natural spoken rhythm, genuinely surprising information, exact answer, coherent narrative and memorable ending. "
-            "8 strong, 9 excellent, 10 exceptional. Do not reward repetition, generic suspense, filler or false precision. "
-            "Faithful analogies and accessible simplification are welcome. A separate fact reviewer checks material facts. "
-            "Return concise JSON. If improvement is needed, identify up to eight specific sentence numbers and one short editorial suggestion; do not rewrite the story. "
-            "The viewer hears a single continuous narrative, not technical segment labels.",
-            {"topic":identity["topic"],"language":identity["language"],
-             "story_sentences":{str(i+1):s for i,s in enumerate(units)}},
+            "Judge this complete unbroken popular-science documentary independently as a demanding viewer-retention editor. "
+            "For EACH dimension, first identify a concrete strength or weakness from the actual narration and then assign its own absolute score. "
+            "hook: first seconds; curiosity: sustained reasons to keep listening and new discoveries; natural_spoken_language: effortless spoken rhythm; "
+            "surprising_true_fact: concrete unexpected information rather than hype; complete_exact_answer: actually answers every part of the question; "
+            "coherent_story: causal narrative progression without repetition; memorable_payoff: a specific earned ending. "
+            "1-3 fundamentally weak, 4-5 substantial problems, 6-7 adequate but needs work, 8 strong, 9 excellent, 10 exceptional. "
+            "Do not default every dimension to a common score or force different scores when evidence supports equal ones. Do not consider any target passing score or author identity. "
+            "Give a concise distinct reason referencing a concrete phrase, passage or omission for every dimension. Name one actual surprising detail if present, otherwise explain its absence. "
+            "Penalize generic openings, filler, repeated conclusions, unsupported-sounding precision and moralizing. Faithful analogies and accessible simplification are welcome. "
+            "A separate scientific reviewer checks material facts; do not claim independent factual verification here. "
+            "Give actionable feedback about the whole narrative, not sentence numbers or a rewrite. Return concise JSON only.",
+            {"topic":identity["topic"],"language":identity["language"],"story":story},
             schema,max_tokens=2600)
     if role["accepted"]!=["local:gptoss20b"]:
         raise RuntimeError("whole GPT-OSS review unavailable")
     scores=team.numeric_scores(raw["scores"])
+    reasons=raw["dimension_reasons"]
+    if set(reasons)!=set(team.WEIGHTS) or any(not isinstance(v,str) or not v.strip() for v in reasons.values()):
+        raise ValueError("missing independent dimension reasoning")
+    if raw["has_concrete_surprise"] and not raw["surprise_example"].strip():
+        raise ValueError("missing concrete surprise example")
     score=team.weighted_score(scores)
-    return {**raw,"scores":scores,"weighted_score":score,"models":role["accepted"],
+    return {**raw,"scores":scores,"weak_sentences":[],"weighted_score":score,"models":role["accepted"],
         "story_sha256":signature(story),
         "state":"passed" if score>=85 and min(scores.values())>=8 and raw["has_concrete_surprise"] else "rejected"}
 
@@ -689,30 +696,24 @@ def edit(llm,data,items,*,recovered=None):
         record={"tier":tier,"original_story_sha256":signature(original),"style":style,"story":story,"timing_proof":timing}
         attempts.append(record)
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
-        if style["state"]!="passed" and (recovered is None or tier in ranked[:2]):
+        if style["state"]!="passed":
             try:
-                # A nonempty feedback string with missing or excessive
-                # sentence IDs used to silently suppress all improvement.
-                # Actual source-aware bounded ranges address the story, not
-                # merely the reviewer output formatting.
+                # Author edits the entire story; recovered proposals are
+                # advisory and no sentence-number budget gates creative work.
                 import sys
                 from long_whole_polish import polish_story
                 revised=polish_story(sys.modules[__name__],data,story,tier,style)
                 checked=style_review(llm,data["scope"],revised,excluded)
                 record["repair_review"]=checked
                 record["repair_story"]=revised
-                if checked["weighted_score"]>=style["weighted_score"] and all(checked["scores"][k]>=style["scores"][k]-1 for k in team.WEIGHTS):
-                    story,style=revised,checked
+                record["original_style"]=style
+                story,style=revised,checked
             except (RuntimeError,ValueError,TypeError,KeyError) as exc:
                 record["repair_error"]=type(exc).__name__
         record.update(story=story,style=style)
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
         if style["state"]!="passed":
             continue
-        if story!=original:
-            timing=measure_story_duration(story,data["scope"],require_duration=False)
-            record["timing_proof"]=timing
-            write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
         blocks,groups,facts=fact_review(llm,data,story,excluded|{"local:gptoss20b"})
         record["facts"]=facts
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
@@ -720,6 +721,10 @@ def edit(llm,data,items,*,recovered=None):
             # A negative scientific verdict is not overridden by another
             # model. Preserve the draft, and only try the other ranked story.
             continue
+        if story!=original:
+            timing=measure_story_duration(story,data["scope"],require_duration=False)
+            record["timing_proof"]=timing
+            write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
         approved={"scope":data["scope"],"writing_policy":POLICY,"story":story,
                   "story_sha256":signature(story),"style":style,"facts":facts,
                   "state":"whole_story_approved"}

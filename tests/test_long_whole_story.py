@@ -212,18 +212,24 @@ def test_polish_changes_only_declared_ranges_and_preserves_every_other_sentence(
     assert revised==" ".join(["A better opening."]+original[2:68]+["A better ending."])
     assert covered==92
 
-def test_polish_rejects_overlap_or_excessive_scope(monkeypatch):
+def test_historical_polish_rejects_overlap_but_has_no_edit_budget(monkeypatch):
     from long_whole_polish import apply_revisions
     monkeypatch.setattr(whole,"validate_story",lambda story,identity:story)
     story=sample_story()
     identity={"topic":"How do lions hunt?","language":"en"}
     def row(a,b):
         return {"first_sentence":str(a),"last_sentence":str(b),"replacement":"New sentence.","reason":"Edit"}
-    for rows in ([row(1,8),row(7,12),row(69,70)],
-                 [row(1,18),row(19,36),row(69,70)],
-                 [row(1,2),row(3,4)]):
-        with pytest.raises(ValueError):
-            apply_revisions(whole,story,identity,{"editorial_summary":"Polish","revisions":rows})
+    with pytest.raises(ValueError,match="overlap"):
+        apply_revisions(whole,story,identity,{"revisions":[row(1,8),row(7,12)]})
+    rows=[row(i,i) for i in range(1,11)]+[row(11,60)]
+    revised,covered=apply_revisions(whole,story,identity,{"revisions":rows})
+    assert covered>whole.count_words(story)*.45
+    assert revised!=story
+    original=whole.sentences(story)
+    same={"first_sentence":"1","last_sentence":"1","replacement":original[0],"reason":"unchanged"}
+    revised,covered=apply_revisions(whole,story,identity,{"revisions":[same,row(2,2)]})
+    assert revised.startswith(original[0]+" New sentence.")
+    assert covered==23
 
 def test_recovered_negative_editor_review_is_not_replayed_as_approval(tmp_path,monkeypatch):
     from local_llm import WRITER_TEAM,local_model_id
@@ -247,3 +253,28 @@ def test_recovered_negative_editor_review_is_not_replayed_as_approval(tmp_path,m
     with pytest.raises(RuntimeError,match="independent style and factual gates"):
         whole.edit(None,{"scope":identity},items,recovered=([tier],{"selector_models":["local:independent"]},{tier:saved}))
     assert seen==[saved]
+
+def test_full_author_revision_has_no_sentence_scope_or_edit_budget(monkeypatch,tmp_path):
+    import long_whole_polish as polish
+    story=sample_story()
+    revised=story.replace("spoken","clear")
+    data={"scope":{"topic":"How do lions hunt?","language":"en"},"sources":[]}
+    monkeypatch.setattr(whole,"OUT",tmp_path)
+    monkeypatch.delenv("PURFFLE_WHOLE_POLISH_RECOVERY",raising=False)
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    def complete(tier,system,payload,schema,**kwargs):
+        assert payload["original_story"]==story
+        assert payload["editor_feedback"]=="Improve flow."
+        assert schema==whole.SCHEMA
+        assert "story_sentences" not in payload and "editable_sentences" not in payload
+        return {"story":revised}
+    monkeypatch.setattr(whole,"exact_whole_completion",complete)
+    assert polish.polish_story(whole,data,story,"gemma412b",{"revision":"Improve flow."})==revised
+
+def test_full_polish_cannot_rescore_same_words(monkeypatch):
+    from long_whole_polish import validate_revised_story
+    story=sample_story()
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    for unchanged in (story,story.upper(),story.replace(".","!")):
+        with pytest.raises(ValueError,match="did not change"):
+            validate_revised_story(whole,story,{},{"story":unchanged})
