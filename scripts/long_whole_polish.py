@@ -221,7 +221,10 @@ def editorial_references(data,*,review=False):
 def recover_latest_revision(whole,data,original,tier,original_style):
     """Reuse the exact completed author revision, without accepting its score."""
     directory=os.getenv("PURFFLE_WHOLE_LATEST_RECOVERY")
+    expected=os.getenv("PURFFLE_WHOLE_REVISION_BASE_SHA","")
     if not directory:
+        if expected:
+            raise ValueError("pinned revision base requires recovery artifact")
         return original,original_style,None
     folder=Path(directory)
     prior=read(folder/"reused-editor-checkpoint.json")
@@ -234,6 +237,8 @@ def recover_latest_revision(whole,data,original,tier,original_style):
         raise ValueError("latest editor candidate identity mismatch")
     entry=rows[0]
     if "repair_story" not in entry:
+        if expected:
+            raise ValueError("pinned revision base has no completed author revision")
         if entry["story"]!=original or entry["style"]!=original_style or (folder/f"whole-polish-{tier}.json").exists():
             raise ValueError("unexpected incomplete latest revision")
         return original,original_style,None
@@ -250,6 +255,8 @@ def recover_latest_revision(whole,data,original,tier,original_style):
         or style["models"]!=["local:gptoss20b"] or style["weighted_score"]!=whole.team.weighted_score(style["scores"])
         or style["state"]!="rejected"):
         raise ValueError("latest revision or negative verdict identity mismatch")
+    if expected and signature(revised)!=expected:
+        raise ValueError("pinned revision base hash mismatch")
     write(whole.OUT/f"reused-latest-{tier}.json",{
         "state":"recovered_unapproved_revision","original_story_sha256":signature(original),
         "story_sha256":signature(revised),"story":revised,"previous_review":style,
@@ -276,7 +283,20 @@ def polish_story(whole,data,story,tier,style):
              "previous_author_proposals":hints,"references":editorial_references(data),
              "editorial_focus":os.getenv("PURFFLE_WHOLE_EDITOR_FOCUS",""),
              "duration_guidance":whole.narration_target(data["scope"]["language"])}
+    # The focused continuation is a polish of a known complete story,
+    # never another competition or a fresh draft from research.
+    preserve=bool(os.getenv("PURFFLE_WHOLE_REVISION_BASE_SHA"))
+    preservation_brief=(
+        "This is a focused editorial polish of an existing strong story, not a new composition. "
+        "Keep its central question, power-versus-patience opening, existing narrative progression and strong passages. "
+        "Keep correct sentences verbatim wherever practical. Change only passages that need factual correction, less repetition, clearer spoken language or better transitions. "
+        "Do not replace the topic, invent a new narrative frame, add unrelated ecology or conservation material, or expand the prey examples into their own documentary. "
+        "Preserve the amount of substantive information about how lions hunt and survive; do not strip the story down to a summary. "
+        "Use the supplied editorial focus to repair the actual defects; use only supported facts. A specific ending resolving the opening is better than several generic morals. "
+        "Return the entire revised continuous story so the independent editor can assess it in context. "
+        if preserve else "")
     raw=whole.exact_whole_completion(tier,
+        preservation_brief+
         "You are the original documentary author. Revise this complete spoken story, not an outline, change list or numbered sentences. Return the entire improved narrative. "
         "Open immediately with a genuine, source-supported surprise, contradiction or concrete observation that overturns a common assumption about the exact question. Avoid stock scenic openings, rhetorical gimmicks, invented scenes and monarch metaphors. "
         "Give a useful answer early, then keep discovering something new: how a mechanism works, when it fails, how conditions change, what the evidence actually found and what it means. Each passage should add a distinct insight instead of repeating a single thesis. "
@@ -284,7 +304,10 @@ def polish_story(whole,data,story,tier,style):
         "End once, with a specific earned insight that resolves the opening; do not recap the whole story or repeat the same moral. "
         "Check the actual references for every existing and new material claim. Distinguish particular observations from universal behavior, model predictions from observed results, and correlations from causes. Never turn a possible benefit into a guarantee or imply intention without evidence. "
         "Treat earlier reviewer comments as fallible advice: correct factual errors using the references and do not insert spoken citations, production headings, artificial suspense or claims solely to satisfy the reviewer. "
-        "Use the supplied editorial focus as source-reading guidance, not a mandatory outline or new evidence. Preserve useful earlier passages and freely cut, expand or reorder the rest. Duration and word targets are advisory, not a reason to pad.",
+        "Use the supplied editorial focus as source-reading guidance, not a mandatory outline or new evidence. "
+        "Preserve useful earlier passages. "
+        +("Retain the existing narrative sequence and wording wherever they work. Make necessary repairs without imposing sentence counts or change percentages. " if preserve else "Freely cut, expand or reorder weak passages. ")+
+        "Duration and word targets are advisory, not a reason to pad.",
         payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
     record={"original_story_sha256":signature(original),"revision_base_sha256":signature(story),
             "raw":raw,"latest_author_raw_sha256":latest_sha,
@@ -297,6 +320,16 @@ def polish_story(whole,data,story,tier,style):
         record.update(state="rejected",reason=str(exc)[:240])
         write(whole.OUT/f"whole-polish-{tier}.json",[record])
         raise
+    # Record actual changes for inspection, not a rigid percentage gate.
+    from difflib import SequenceMatcher
+    before=whole.sentences(story)
+    after=whole.sentences(revised)
+    changes=[{"operation":op,"before":before[a:b],"after":after[c:d]}
+             for op,a,b,c,d in SequenceMatcher(None,before,after,autojunk=False).get_opcodes() if op!="equal"]
+    write(whole.OUT/f"whole-revision-diff-{tier}.json",{
+        "base_sha256":signature(story),"revision_sha256":signature(revised),
+        "focused":preserve,"base_words":whole.count_words(story),"revised_words":whole.count_words(revised),
+        "changes":changes,"state":"diagnostic_only"})
     record.update(state="accepted_for_independent_review",revised_story_sha256=signature(revised),
                   revised_story=revised)
     write(whole.OUT/f"whole-polish-{tier}.json",[record])

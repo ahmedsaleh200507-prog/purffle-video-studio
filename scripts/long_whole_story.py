@@ -605,6 +605,7 @@ def style_review(llm,identity,story,excluded,references=None):
             "Score independently: 1-3 fundamentally weak, 4-5 substantial problems, 6-7 adequate but needs work, 8 strong, 9 excellent, 10 exceptional. Do not default to identical scores, force unequal scores, consider a passing target, or assume an author's identity. "
             "For surprise, select a real sentence and the most relevant supplied reference ID if one supports it, or none if no reference supports it. A scientific claim need not be cited aloud; do not penalize absence of spoken citations, headings or technical vocabulary if the explanation is clear. "
             "Do not require subheadings, a fixed structure, scientific-paper style or facts unrelated to the exact question. Reward accessible precision, qualified claims and meaningful narrative movement. "
+            "Assess whether every extended example advances the exact central question; penalize topic drift, tangents, repeated explanations and generic endings in the appropriate existing dimensions. "
             "A separate scientific reviewer independently checks factual support. Here distinguish an editorial weakness from a factual concern and do not declare a claim fabricated simply because an excerpt is incomplete. "
             "Return concise evidence, reasons, seven scores and actionable whole-story feedback, not a rewrite.",
             {"topic":identity["topic"],"language":identity["language"],
@@ -698,6 +699,15 @@ def annotate_approved_story(llm,data,story,blocks):
     outline=team.normalize_team_outline({"sections":[raw["segment_"+str(i+1)] for i in range(len(blocks))]},variable=True)
     return [{**o,"narration":b} for o,b in zip(outline,blocks)],outline
 
+def editorial_attempt_order(ranked,saved_styles,*,target=None):
+    """Select a specific continuation without altering the historical ranking."""
+    if not target:
+        return ranked
+    if target not in ranked or target not in saved_styles:
+        raise ValueError("focused continuation requires a restored ranked candidate")
+    return [target]
+
+
 def edit(llm,data,items,*,recovered=None):
     from local_llm import WRITER_TEAM,local_model_id
     if recovered is None:
@@ -709,7 +719,10 @@ def edit(llm,data,items,*,recovered=None):
     from long_whole_polish import editorial_references
     references=editorial_references(data,review=True)
     attempts=[]
-    for tier in ranked:
+    target=os.getenv("PURFFLE_WHOLE_REVISION_TIER","")
+    if target and not os.getenv("PURFFLE_WHOLE_REVISION_BASE_SHA"):
+        raise ValueError("focused continuation requires pinned base hash")
+    for tier in editorial_attempt_order(ranked,saved_styles,target=target):
         original=items[tier]["story"]
         story=original
         timing=items[tier].get("timing_proof") or measure_story_duration(story,data["scope"],require_duration=False)

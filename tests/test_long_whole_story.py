@@ -330,7 +330,31 @@ def test_latest_revision_recovery_verifies_exact_negative_checkpoint(tmp_path,mo
          "raw":{"story":revised},"revised_story":revised,"revised_story_sha256":signature(revised)}
     write(directory/f"whole-polish-{tier}.json",[row])
     assert recover_latest_revision(whole,{"scope":{}},original,tier,original_style)[:2]==(revised,style)
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA",signature(revised))
+    assert recover_latest_revision(whole,{"scope":{}},original,tier,original_style)[:2]==(revised,style)
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA","wrong")
+    with pytest.raises(ValueError,match="pinned revision base hash mismatch"):
+        recover_latest_revision(whole,{"scope":{}},original,tier,original_style)
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA",signature(revised))
     row["revised_story_sha256"]="wrong"
     write(directory/f"whole-polish-{tier}.json",[row])
     with pytest.raises(ValueError,match="identity mismatch"):
         recover_latest_revision(whole,{"scope":{}},original,tier,original_style)
+
+def test_focused_editor_preserves_historical_ranking_and_selects_only_target():
+    ranked=["gemma412b","qwen35_35b","qwen38_27b"]
+    saved={t:{} for t in ranked}
+    assert whole.editorial_attempt_order(ranked,saved,target="qwen38_27b")==["qwen38_27b"]
+    assert ranked==["gemma412b","qwen35_35b","qwen38_27b"]
+    assert whole.editorial_attempt_order(ranked,saved)==ranked
+    with pytest.raises(ValueError,match="restored ranked candidate"):
+        whole.editorial_attempt_order(ranked,{},target="qwen38_27b")
+
+
+def test_pinned_revision_rejects_missing_recovery(monkeypatch):
+    from long_whole_polish import recover_latest_revision
+    monkeypatch.delenv("PURFFLE_WHOLE_LATEST_RECOVERY",raising=False)
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA","a"*64)
+    with pytest.raises(ValueError,match="requires recovery artifact"):
+        recover_latest_revision(whole,{},sample_story(),"qwen38_27b",{})
+
