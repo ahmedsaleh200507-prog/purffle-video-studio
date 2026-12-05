@@ -73,8 +73,16 @@ jobs:
               cp "writer-artifacts/long-writer-$tier/candidate.json" "long-stage-writers/$tier/"
             fi
           done
-      - name: Blind selection, GPT-OSS retention editor and practical factual review
+      - name: Restore completed blind ranking and original GPT-OSS verdict
+        uses: actions/download-artifact@v4
+        with:
+          name: long-editor-diagnostics
+          run-id: 47501141890
+          github-token: ${{ github.token }}
+          path: long-ranking-recovery
+      - name: Recover blind ranking, revise weak segments and independently review
         env:
+          PURFFLE_LONG_RANKING_RECOVERY: long-ranking-recovery
           PURFFLE_LONG_STAGE: editor
           PURFFLE_PARALLEL_WRITER_DIR: long-stage-writers
           PURFFLE_LONG_EDITOR_ORIGIN_RUN: '47462996274'

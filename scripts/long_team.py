@@ -542,6 +542,11 @@ def style_review(llm,identity,chapters,excluded):
     from cloud_model_router import model_role
     schema=obj({"scores":SCORES,"has_concrete_surprise":BOOL,
                 "weak_chapters":arr(enum(str(i) for i in range(1,15))),"revision":STR})
+    from local_llm import MODELS,local_model_id
+    # Reserve GPT-OSS for this role. A valid rejection is final; do not shop
+    # among other models for a higher score. More output budget avoids the
+    # observed length-truncated review of the second full documentary.
+    excluded=set(excluded)|{local_model_id(t) for t in MODELS if t!="gptoss20b"}
     with model_role("creative_reviewer",exclude=excluded) as role:
         r=llm.complete_json(
             "Judge the entire 9–11 minute documentary as a demanding viewer-retention editor. "
@@ -551,10 +556,12 @@ def style_review(llm,identity,chapters,excluded):
             "Do not inflate scores or reward repetition, padding, generic suspense or academic jargon. "
             "The final chapter must pay off the opening. Use native spoken English or German. "
             "Accept faithful metaphors and simplifications; a separate science reviewer checks material facts. "
-            "Give the exact weak chapter numbers and a focused revision if necessary.",
+            "The 14 production segments are invisible to the listener; assess the continuous narrative, not the number of segments. "
+            "Give the exact weak segment numbers and one concise focused revision (at most 120 words). "
+            "Do not repeat the story in your response. Return compact JSON.",
             {"topic":identity["topic"],"language":identity["language"],
              "chapters":[{"title":c["title"],"narration":c["narration"]} for c in chapters]},
-            schema,max_tokens=1400)
+            schema,max_tokens=2600)
     if role["accepted"]!=["local:gptoss20b"]:
         raise RuntimeError("long GPT-OSS retention editor unavailable")
     scores=numeric_scores(r["scores"])
@@ -659,27 +666,175 @@ def repair(llm,research_data,chapters,tier,targets,notes):
     validate_script(result,research_data["outline"],identity["language"])
     return result
 
+def recover_ranked_review(directory,research_data,items):
+    """Reuse only an actual complete blind comparison of these exact writers.
+
+    The artifact comes from the specific earlier CI run. Original writer and
+    research hashes must match; score arithmetic and all seven pairs must
+    agree with the separately saved raw ranking attempts. No new scores are
+    generated here and the earlier negative style verdict is not waived.
+    """
+    from local_llm import local_model_id,WRITER_TEAM
+    directory=Path(directory)
+    prior=read(directory/"editor-resume.json")
+    report=read(directory/"editorial-report.json")
+    blind=read(directory/"blind-ranking.json")
+    attempts=read(directory/"blind-ranking-attempts.json")
+    original={**research_data,"scope":research_data["research_origin"]}
+    original.pop("research_origin",None)
+    if (prior.get("origin")!=original["scope"] or prior.get("research_sha256")!=signature(original)
+        or prior.get("state")!="original_writer_artifacts_revalidated"):
+        raise ValueError("prior ranking research identity mismatch")
+    expected={tier:{"model":item["model"],"candidate_sha256":signature(item),"chapters":len(item["chapters"])}
+              for tier,item in items.items()}
+    if prior.get("restored_writers")!=expected:
+        raise ValueError("prior ranking candidates differ")
+    ranking=report["ranking"]
+    details=ranking["pairs"]
+    if not blind.get("complete") or blind["details"]!=details or len(details)!=7:
+        raise ValueError("prior blind ranking incomplete")
+    ids=[str(i+1) for i in range(len(items))]
+    scores={key:[] for key in ids}
+    reviewers=set()
+    for i,pair in enumerate(details,1):
+        passed=[a for a in attempts if a["pair"]==i and a["state"]=="passed"]
+        if len(passed)!=1 or pair["pair"]!=i:
+            raise ValueError("prior blind review attempt mismatch")
+        if fixed_ranking_rows(passed[0]["returned"],ids)!=pair["ranking"]:
+            raise ValueError("prior blind ranking changed")
+        reviewers.update(passed[0]["models"])
+        for row in pair["ranking"]:
+            scores[row["id"]].append(weighted_score(row["scores"]))
+    forbidden={local_model_id(t) for t in WRITER_TEAM}|{"local:gptoss20b"}
+    if not reviewers or reviewers&forbidden or set(ranking["selector_models"])!=reviewers:
+        raise ValueError("prior selector independence invalid")
+    entries=ranking["ranked"]
+    if len(entries)!=len(items) or {e["model"] for e in entries}!={v["model"] for v in items.values()}:
+        raise ValueError("prior ranking missing a writer")
+    computed=sorted(scores.values(),key=lambda x:(sum(x),min(x)),reverse=True)
+    if [e["pair_scores"] for e in entries]!=computed or any(
+            e["mean_score"]!=round(sum(e["pair_scores"])/7,2) for e in entries):
+        raise ValueError("prior weighted ranking invalid")
+    # The model-to-anonymous ID mapping was recorded in the original ranked
+    # report produced from the exact candidate hashes above.
+    by_model={v["model"]:k for k,v in items.items()}
+    ranked=[by_model[e["model"]] for e in entries]
+    styles={}
+    for attempt in report["attempts"]:
+        tier=attempt["tier"]
+        if tier not in items or attempt["chapters"]!=items[tier]["chapters"]:
+            continue
+        style=attempt["style"]
+        score=weighted_score(style["scores"])
+        if (style["models"]!=["local:gptoss20b"] or score!=style["weighted_score"]
+                or style["state"]!=("passed" if score>=85 and min(style["scores"].values())>=8 and style["has_concrete_surprise"] else "rejected")):
+            raise ValueError("prior GPT-OSS verdict invalid")
+        styles[tier]=style
+    write(OUT/"reused-ranking.json",{"origin":prior["origin"],"ranking":ranking,"styles":styles})
+    return ranked,ranking,styles
+
+def revised_chapters(llm,research_data,chapters,tier,style):
+    """One bounded repair pass for a long narrative's weak production
+    segments. Preserve every unflagged chapter exactly, all visual metadata,
+    and the original candidate artifact. This is not a full new draft.
+    """
+    from cloud_model_router import model_role
+    from local_llm import local_model_id
+    targets={int(x)-1 for x in style["weak_chapters"]}
+    if not targets or not targets<=set(range(14)) or len(targets)>10:
+        raise ValueError("long style revision scope too broad")
+    original=[dict(c) for c in chapters]
+    result=[dict(c) for c in chapters]
+    identity=research_data["scope"]
+    outline=research_data["outline"]
+    for offset in range(0,14,2):
+        indices=[i for i in (offset,offset+1) if i in targets]
+        if not indices:
+            continue
+        current=[outline[i] for i in indices]
+        schema=obj({"chapter_"+str(i+1):STR for i in indices})
+        payload={"topic":identity["topic"],"language":identity["language"],
+                 "editor_feedback":style["revision"],"full_outline":[c["title"] for c in outline],
+                 "editable_chapters":{"chapter_"+str(i+1):original[i] for i in indices},
+                 "previous_segment":result[min(indices)-1] if min(indices)>0 else None,
+                 "following_segment":original[max(indices)+1] if max(indices)<13 else None,
+                 "other_segment_summaries":[{"title":c["title"],"opening":" ".join(c["narration"].split()[:16])}
+                                            for i,c in enumerate(result) if i not in indices],
+                 "references":research_data["groups"][offset//2]}
+        reason=""
+        for attempt in range(2):
+            try:
+                with model_role("writer",exact_tier=tier) as role:
+                    raw=llm.complete_json(
+                        "Edit ONLY the named weak documentary segments, not the entire film. "
+                        "These are internal production segments, not spoken chapter headings. Preserve the subject and duration of each segment, "
+                        "but make them flow as one compelling 9–11 minute story, combining adjacent segments into a coherent arc. "
+                        "Remove repeated explanations, filler, generic superlatives, tangents and forced cliffhangers. "
+                        "A new segment must add a different useful observation, mechanism, concrete example, or implication. "
+                        "Use a specific supported surprise in the opening, establish the answer early, then deepen it. "
+                        "Retain the strong material and make minimal useful changes; don't duplicate information from neighboring segments. "
+                        "Use natural spoken language, no made-up facts or numbers. Honor supplied source meaning and the editor's feedback where compatible with fixed production segments. "
+                        "English 116–128 spoken words per edited segment; German 108–118 words. "
+                        "Return only the requested keys, each containing revised narration text. "
+                        +("Previous response invalid: "+reason if reason else ""),
+                        payload,schema,max_tokens=1900,temperature=.35)
+                if role["accepted"]!=[local_model_id(tier)] or set(raw)!={"chapter_"+str(i+1) for i in indices}:
+                    raise ValueError("long revision writer or keys mismatch")
+                revised=validate_pair({"chapters":[{"title":outline[i]["title"],"narration":raw["chapter_"+str(i+1)]} for i in indices]},
+                                      current,identity["language"])
+                for i,c in zip(indices,revised):
+                    result[i]=c
+                break
+            except (RuntimeError,ValueError,TypeError,KeyError) as exc:
+                reason=str(exc)[:160]
+                if attempt:
+                    raise
+        write(OUT/"style-revision-progress.json",{"tier":tier,"target_chapters":sorted(i+1 for i in targets),
+                "completed_through":offset+2,"chapters":result})
+    if any(result[i]!=original[i] for i in range(14) if i not in targets) or result==original:
+        raise ValueError("long revision changed unapproved material or made no change")
+    validate_script(result,outline,identity["language"])
+    return result
+
 def edit(llm,research_data,items):
     from local_llm import WRITER_TEAM,local_model_id
     excluded={local_model_id(t) for t in WRITER_TEAM}
-    ranked,ranking=blind_rank(llm,research_data,items)
+    recovery=os.getenv("PURFFLE_LONG_RANKING_RECOVERY")
+    if recovery:
+        ranked,ranking,saved_styles=recover_ranked_review(recovery,research_data,items)
+    else:
+        ranked,ranking=blind_rank(llm,research_data,items)
+        saved_styles={}
     excluded.update(ranking["selector_models"])
     attempts=[]
     for tier in ranked[:2]:
         original=items[tier]["chapters"]
         chapters=original
-        style=style_review(llm,research_data["scope"],chapters,excluded)
-        # One small editorial repair, not another full writer pass.
-        if style["state"]!="passed" and 0<len(set(style["weak_chapters"]))<=2:
-            targets={c:[str(j+1) for j in range(len(units(chapters[int(c)-1]["narration"])))][:3] for c in set(style["weak_chapters"])}
+        try:
+            style=saved_styles.get(tier) or style_review(llm,research_data["scope"],chapters,excluded)
+        except (RuntimeError,ValueError,KeyError,TypeError) as exc:
+            attempts.append({"tier":tier,"state":"style_review_unavailable","error_type":type(exc).__name__})
+            write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
+            continue
+        initial_style=style
+        # A long-form story can need more than two small edits. Revise only
+        # weak segments in bounded pairs, retaining the original and the
+        # unflagged segments. The real 85/100 gate is unchanged.
+        if style["state"]!="passed" and 0<len(set(style["weak_chapters"]))<=10:
             try:
-                revised=repair(llm,research_data,chapters,tier,targets,style["revision"])
+                if len(set(style["weak_chapters"]))<=2:
+                    targets={c:[str(j+1) for j in range(len(units(chapters[int(c)-1]["narration"])))][:3] for c in set(style["weak_chapters"])}
+                    revised=repair(llm,research_data,chapters,tier,targets,style["revision"])
+                else:
+                    revised=revised_chapters(llm,research_data,chapters,tier,style)
                 checked=style_review(llm,research_data["scope"],revised,excluded)
+                write(OUT/"style-revision-result.json",{"tier":tier,"original":style,"revised":checked,
+                      "chapters":revised})
                 if checked["weighted_score"]>=style["weighted_score"] and all(checked["scores"][k]>=style["scores"][k]-1 for k in WEIGHTS):
                     chapters,style=revised,checked
             except (RuntimeError,ValueError,KeyError,TypeError) as exc:
                 print("[LONG STYLE REPAIR REJECTED]",type(exc).__name__,flush=True)
-        report={"tier":tier,"style":style,"chapters":chapters}
+        report={"tier":tier,"initial_style":initial_style,"style":style,"chapters":chapters}
         attempts.append(report)
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
         if style["state"]!="passed":

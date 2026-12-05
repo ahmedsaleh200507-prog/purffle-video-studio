@@ -119,3 +119,25 @@ def test_long_fixed_fact_review_never_passes_missing_chapter_or_evidence():
             fixed_fact_rows(bad,sentences,{"real"})
     negative={**valid,"supported":False,"bad_sentences":["1"],"reason":"Incorrect material claim."}
     assert not fixed_fact_rows({**raw,"chapter_2":negative},sentences,{"real"})[1]["supported"]
+
+
+def test_long_revision_scope_preserves_unflagged_chapters(monkeypatch,tmp_path):
+    import long_team
+    from cloud_model_router import current_model_role
+    from types import SimpleNamespace
+    monkeypatch.setattr(long_team,"OUT",tmp_path)
+    outline=[{"title":f"Chapter number {i+1}","visual_subject":"lion","visual_search_query":"lion close up"} for i in range(14)]
+    chapters=[{**row,"narration":f"Original sentence in chapter {i+1}."} for i,row in enumerate(outline)]
+    data={"scope":{"topic":"How do lions hunt?","language":"en"},"outline":outline,"groups":[[] for _ in range(7)]}
+    class Fake:
+        def complete_json(self,system,payload,schema,**kw):
+            from cloud_model_router import _ROLE
+            _ROLE.get()["accepted"].append("local:qwen35_35b")
+            return {k:"New "+v["narration"] for k,v in payload["editable_chapters"].items()}
+    monkeypatch.setattr(long_team,"validate_pair",lambda raw,rows,lang:[{**r,"narration":v["narration"]} for r,v in zip(rows,raw["chapters"])])
+    monkeypatch.setattr(long_team,"validate_script",lambda *a:True)
+    result=long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":["1","3","4"],"revision":"Improve flow"})
+    assert [i+1 for i in range(14) if result[i]!=chapters[i]]==[1,3,4]
+    assert all(result[i]["visual_subject"]==chapters[i]["visual_subject"] for i in range(14))
+    with pytest.raises(ValueError):
+        long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":[str(i) for i in range(1,15)],"revision":"Rewrite"})
