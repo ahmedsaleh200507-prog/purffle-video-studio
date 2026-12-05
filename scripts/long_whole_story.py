@@ -222,6 +222,98 @@ def writer_reference_payload(data):
             refs.append({"id":source["id"],"title":source["title"],"excerpt":excerpt})
     return {"topic":data["scope"]["topic"],"language":data["scope"]["language"],"references":refs}
 
+def collect_whole_stream(lines,deadline,*,progress=None,clock=time.monotonic,
+                         idle_seconds=300):
+    """Assemble local OpenAI-compatible SSE output, never accept a partial story.
+
+    Keep both output channels separate: a model's internal reasoning is not
+    narration. Only an explicit normal stop and complete SSE terminator
+    make a result eligible for JSON/schema checks. The caller also sets a
+    finite socket idle timeout, so a completely silent connection cannot
+    keep the runner alive indefinitely.
+    """
+    parts=[]
+    size=0
+    thought_size=0
+    events=0
+    finish=None
+    started=last_activity=last_report=clock()
+    ended=False
+    def report(state):
+        if progress is not None:
+            progress({"state":state,"content_chars":size,
+                "reasoning_chars":thought_size,"events":events,
+                "elapsed_seconds":round(clock()-started,1),
+                "finish_reason":finish},"".join(parts))
+    try:
+        for line in lines:
+            now=clock()
+            if now>=deadline:
+                raise TimeoutError("whole writer absolute streaming deadline")
+            if now-last_activity>idle_seconds:
+                raise TimeoutError("whole writer stream made no generation progress")
+            if isinstance(line,bytes):
+                line=line.decode("utf8",errors="strict")
+            if not line.startswith("data:"):
+                continue
+            data=line[5:].strip()
+            if data=="[DONE]":
+                ended=True
+                break
+            row=json.loads(data)
+            if row.get("error"):
+                raise RuntimeError("local streaming server reported an error")
+            choices=row.get("choices",[])
+            if not choices:
+                continue
+            if len(choices)!=1 or choices[0].get("index",0)!=0:
+                raise ValueError("unexpected whole writer stream choice")
+            event=choices[0]
+            delta=event.get("delta") or {}
+            content=delta.get("content") or ""
+            thought=delta.get("reasoning_content") or delta.get("reasoning") or ""
+            if not isinstance(content,str) or not isinstance(thought,str):
+                raise ValueError("non-text whole writer stream delta")
+            if content or thought:
+                if finish is not None:
+                    raise ValueError("whole writer output after finish")
+                last_activity=now
+                events+=1
+                if content:
+                    parts.append(content)
+                    size+=len(content)
+                thought_size+=len(thought)
+                if size+thought_size>256000:
+                    raise ValueError("whole writer stream exceeded diagnostic byte budget")
+            reason=event.get("finish_reason")
+            if reason is not None:
+                if finish is not None and finish!=reason:
+                    raise ValueError("conflicting whole writer finish reasons")
+                finish=reason
+                if finish!="stop":
+                    raise ValueError("whole writer streaming generation did not finish normally")
+            if now-last_report>=60:
+                report("generating")
+                last_report=now
+        if clock()>=deadline or not ended or finish!="stop" or not parts:
+            raise ValueError("whole writer stream incomplete")
+        report("complete_stream")
+        return {"finish_reason":finish,"message":{"content":"".join(parts)}}
+    except Exception:
+        report("incomplete_stream")
+        raise
+
+def whole_stream_progress(record,partial):
+    # This file is diagnostic only. Never promote incomplete output to a
+    # candidate. No reasoning text, credentials, or raw HTTP bodies saved.
+    write(OUT/"whole-stream-progress.json",record)
+    if partial:
+        write(OUT/"whole-stream-partial.json",{"state":"diagnostic_only",
+                                               "partial_json_text":partial})
+    print("[WHOLE STREAM]",record["state"],"seconds=",record["elapsed_seconds"],
+          "content_chars=",record["content_chars"],
+          "reasoning_chars=",record["reasoning_chars"],flush=True)
+
 def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.4):
     """Long-only local inference timeout, using the existing pinned engine.
 
@@ -242,7 +334,12 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
     prepare_ranked_disk(worker.root,tier)
     worker.context=ranked_context_size(tier)
     worker.check_context=True
-    deadline=time.monotonic()+2100
+    # Qwen 3.8's prior two non-streaming requests each timed out at
+    # 1800 seconds, without visibility into whether tokens were arriving.
+    # Only the dense Qwen 3.8 long writer uses the longer progress-aware
+    # request. All other writer timings and frozen Shorts stay unchanged.
+    streaming=tier=="qwen38_27b"
+    deadline=time.monotonic()+(4500 if streaming else 2100)
     attempt=Attempt(tier,"whole_documentary_writer",worker.root.parent,lambda:worker)
     status,category="failed","interrupted"
     try:
@@ -251,7 +348,7 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
             {"role":"system","content":system},
             {"role":"user","content":json.dumps(user,ensure_ascii=False,separators=(",",":"))}],temperature)
         payload={"model":worker.model,"messages":messages,"temperature":temperature,
-                 "max_tokens":max_tokens,"stream":False,
+                 "max_tokens":max_tokens,"stream":streaming,
                  "chat_template_kwargs":{"enable_thinking":False},
                  "response_format":{"type":"json_schema","json_schema":{"name":"continuous_documentary","schema":schema,"strict":True}}}
         payload.update(model_generation_options(tier,max_tokens))
@@ -261,10 +358,20 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
             remaining=deadline-time.monotonic()
             if remaining<=5:
                 raise RuntimeError("whole writer time budget exhausted")
-            response=session.post(f"http://127.0.0.1:{worker.port}/v1/chat/completions",
-                json=payload,timeout=(5,min(1800,remaining-5)))
-            response.raise_for_status()
-            choice=response.json()["choices"][0]
+            endpoint=f"http://127.0.0.1:{worker.port}/v1/chat/completions"
+            if streaming:
+                print("[WHOLE STREAM] local generation starting; 240s socket idle limit, 4500s total attempt budget",flush=True)
+                with session.post(endpoint,json=payload,stream=True,
+                                  timeout=(5,min(240,remaining-5))) as response:
+                    response.raise_for_status()
+                    # Avoid requests' default 512-byte buffering masking
+                    # the activity of a very slow token generator.
+                    choice=collect_whole_stream(response.iter_lines(chunk_size=1),
+                            deadline,progress=whole_stream_progress)
+            else:
+                response=session.post(endpoint,json=payload,timeout=(5,min(1800,remaining-5)))
+                response.raise_for_status()
+                choice=response.json()["choices"][0]
         if time.monotonic()>deadline or choice.get("finish_reason")!="stop":
             raise ValueError("whole story output incomplete")
         result=json.loads(choice["message"]["content"])
@@ -365,7 +472,10 @@ def draft(data,tier):
     profile=narration_target(identity["language"])
     payload["narration_target"]=profile
     attempts=[]
-    for i in range(2):
+    # A full Qwen 3.8 streaming attempt is expensive. Do not silently
+    # repeat a 75-minute request. Keep the actual failure for inspection.
+    max_attempts=1 if tier=="qwen38_27b" else 2
+    for i in range(max_attempts):
         try:
             raw=exact_whole_completion(tier,
                 "You are a superb documentary storyteller for a curious general audience. "
@@ -390,7 +500,7 @@ def draft(data,tier):
         except (RuntimeError,ValueError,TypeError,KeyError,OSError) as exc:
             attempts.append({"attempt":i+1,"reason":str(exc)[:180]})
             write(OUT/"writer-attempts.json",attempts)
-            if i:
+            if i+1>=max_attempts:
                 raise
             continue
         result={"scope":identity,"writing_policy":POLICY,"tier":tier,"model":local_model_id(tier),
@@ -630,11 +740,18 @@ def main():
     stage=os.environ["PURFFLE_LONG_STAGE"]
     if stage=="research":
         research(identity)
-    elif stage=="recover_writer":
+    elif stage in ("recover_writer","retry_writer"):
         origin={**identity,"revision":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_SHA"],
                 "run_id":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_RUN"]}
         data=team.load_bundle(INPUT/"research.json",origin)
-        recover_writer(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],os.environ["PURFFLE_LONG_TIER"],identity)
+        if stage=="recover_writer":
+            recover_writer(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],os.environ["PURFFLE_LONG_TIER"],identity)
+        else:
+            # Keep original research/candidate scope so the independently
+            # authored Qwen/Gemma drafts remain directly comparable.
+            result=draft(data,os.environ["PURFFLE_LONG_TIER"])
+            result["writer_retry_scope"]=identity
+            team.save_bundle(OUT/"candidate.json",result)
     else:
         data=team.load_bundle(INPUT/"research.json",identity)
         validate_research(data,identity)

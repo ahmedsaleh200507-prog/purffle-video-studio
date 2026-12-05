@@ -76,3 +76,38 @@ def test_voice_duration_proof_must_match_exact_story_and_duration(monkeypatch):
     for bad in ({**proof,"seconds":661},{**proof,"story_sha256":"wrong"},{**proof,"voice_model":"wrong"}):
         with pytest.raises(ValueError):
             whole.validate_duration_proof(story,identity,bad)
+
+
+def _event(content="",thought="",finish=None):
+    import json
+    return "data: "+json.dumps({"choices":[{"index":0,
+        "delta":{"content":content,"reasoning_content":thought},
+        "finish_reason":finish}]})
+
+def test_whole_stream_assembles_only_complete_narration():
+    events=[_event(thought="internal"),_event('{"story":'),
+            _event('"A lion hunts."}'),_event(finish="stop"),"data: [DONE]"]
+    seen=[]
+    result=whole.collect_whole_stream(events,1000,clock=lambda:0,
+                                      progress=lambda record,partial:seen.append(record))
+    assert result["message"]["content"]=='{"story":"A lion hunts."}'
+    assert result["finish_reason"]=="stop"
+    assert seen[-1]["state"]=="complete_stream"
+    assert seen[-1]["reasoning_chars"]==8
+
+@pytest.mark.parametrize("events",[
+    [_event('{"story":"unfinished'),"data: [DONE]"],
+    [_event('{"story":"A lion hunts."}'),_event(finish="length"),"data: [DONE]"],
+    [_event('{"story":"A lion hunts."}'),_event(finish="stop")],
+    [_event(finish="stop"),"data: [DONE]"],
+])
+def test_whole_stream_rejects_partial_or_abnormal_stop(events):
+    with pytest.raises(ValueError):
+        whole.collect_whole_stream(events,1000,clock=lambda:0)
+
+def test_whole_stream_idle_and_total_deadlines_are_bounded():
+    for deadline,ticks in [(1000,[0,301,301]),(100,[0,101,101])]:
+        clock=iter(ticks)
+        with pytest.raises(TimeoutError):
+            whole.collect_whole_stream([_event("late")],deadline,
+                clock=lambda:next(clock))
