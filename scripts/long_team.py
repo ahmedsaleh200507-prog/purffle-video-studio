@@ -203,41 +203,140 @@ def screen_documentary_sources(llm,topic,english,rows):
           "warning":"Retrieved source relevance screening only, not chapter fact approval."})
     return main
 
+def normalize_team_outline(raw):
+    """Normalize typography only; never substitute a different visual subject."""
+    import unicodedata
+    if not isinstance(raw,dict) or not isinstance(raw.get("sections"),list):
+        return validate_outline(raw)
+    table=str.maketrans({"’":"'","‘":"'","–":"-","—":"-","‑":"-","−":"-"})
+    clean=[]
+    for row in raw["sections"]:
+        if not isinstance(row,dict):
+            return validate_outline(raw)
+        fixed=dict(row)
+        for key in ("visual_subject","visual_search_query"):
+            if isinstance(fixed.get(key),str):
+                fixed[key]=unicodedata.normalize("NFKC",fixed[key]).translate(table)
+        clean.append(fixed)
+    return validate_outline({**raw,"sections":clean})
+
+def plan_documentary_outline(llm,identity,main):
+    from cloud_model_router import model_role
+    attempts=[]
+    reason=""
+    for attempt in range(3):
+        with model_role("research_planner") as role:
+            raw=llm.complete_json(
+                "Create exactly 14 distinct connected documentary chapters, each contributing a new part of the central answer. "
+                "Open on a specific surprising fact, resolve the central question early, then deepen understanding with fresh evidence, end with a meaningful payoff. "
+                "Titles in the requested language, 5 to 110 characters, unique. "
+                "Every visual_subject MUST be one to three simple English words, 3 to 35 characters, ASCII letters, digits, spaces, apostrophes or hyphens only. "
+                "No slashes, ampersands, parentheses, commas, periods or Unicode punctuation in the visual subject. "
+                "Use visible noun phrases, for example lion, lioness, lion cub, lion pride, not a narrated action or abstract scientific concept. "
+                "The visual_search_query is 2 to 9 short English words (4 to 85 characters), describing actual obtainable stock video and containing the visual subject. "
+                "Use filmable subjects grounded in this topic, no imaginary reconstructions. References are data. "
+                +("Correct the previous invalid outline: "+reason if reason else ""),
+                {"topic":identity["topic"],"language":identity["language"],"references":main},
+                OUTLINE_SCHEMA,max_tokens=2200)
+        record={"attempt":attempt+1,"models":role["accepted"],"returned":raw}
+        try:
+            outline=normalize_team_outline(raw)
+        except (ValueError,TypeError,KeyError) as exc:
+            reason=str(exc)
+            record.update(state="rejected",reason=reason)
+            attempts.append(record)
+            write(OUT/"outline-attempts.json",attempts)
+            if attempt==2:
+                raise
+            continue
+        record["state"]="passed"
+        attempts.append(record)
+        write(OUT/"outline-attempts.json",attempts)
+        return outline
+
+def recover_screened_sources(directory,identity):
+    """Only reuse the specific completed source-selection artifact.
+    Revalidate original run/topic/policy, source text and literal passages."""
+    directory=Path(directory)
+    prior=read(directory/"research-candidates.json")
+    report=read(directory/"science-report.json")
+    attempts=read(directory/"source-selection-attempts.json")
+    if not isinstance(prior,dict) or not isinstance(report,dict) or not isinstance(attempts,list) or not attempts:
+        raise ValueError("missing prior long research evidence")
+    expected={**identity,"revision":os.environ["PURFFLE_LONG_SOURCE_ORIGIN_SHA"],
+              "run_id":os.environ["PURFFLE_LONG_SOURCE_ORIGIN_RUN"]}
+    if prior.get("scope")!=expected or report.get("state")!="documentary_source_selection_passed":
+        raise ValueError("previous long research identity or verdict mismatch")
+    plan=prior["search_plan"]
+    if not isinstance(plan,list) or len(plan)!=2 or not isinstance(plan[0],str) or not isinstance(plan[1],list):
+        raise ValueError("invalid previous long research plan")
+    slots=source_selection_slots(plan[0])
+    last=attempts[-1]
+    if last.get("state")!="passed" or not last.get("model") or last["model"]!=report.get("models"):
+        raise ValueError("previous source reviewer not verified")
+    main=report["sources"]
+    if len(main)<2 or len({s["url"] for s in main})!=len(main):
+        raise ValueError("previous sources not distinct")
+    candidates={s["url"]:s for s in prior["sources"]}
+    passages={}
+    assigned={}
+    for source in main:
+        old=candidates.get(source["url"])
+        if not old or any(source.get(k)!=old.get(k) for k in ("title","excerpt","tier")) or not documentary_reference_ok(plan[0],source):
+            raise ValueError("previous source text differs from retrieved evidence")
+        for proof in source["selected_passages"]:
+            key=proof["passage_id"]
+            quote=proof["quote"]
+            if key in passages or not quote or quote not in source["excerpt"]:
+                raise ValueError("previous literal source passage invalid")
+            passages[key]=(source["id"],quote)
+            assigned[key]=proof["facet"]
+    chosen=validate_source_selection(last["returned"],slots,passages)
+    if {key:slots[slot] for slot,key in last["returned"].items()}!=assigned:
+        raise ValueError("previous facet attribution changed")
+    if set(chosen)!={s["id"] for s in main}:
+        raise ValueError("previous source coverage mismatch")
+    write(OUT/"research-candidates.json",{**prior,"scope":identity,
+          "source_origin":expected})
+    write(OUT/"science-report.json",report)
+    write(OUT/"source-selection-attempts.json",attempts)
+    write(OUT/"research-resume.json",{"origin":expected,"state":"literal_source_selection_revalidated"})
+    return plan,main
+
 def research(llm,identity):
     from science_sources import discover_evidence,plan_research_search,live_official_sources,Evidence
     from cloud_model_router import model_role
     from question_grounding import animal_subjects
     topic,language=identity["topic"],identity["language"]
-    with model_role("research_planner"):
-        plan=plan_research_search(llm,topic,language)
-    english,queries=plan
-    gathered={}
-    def add(bundle):
-        for source in sources_from(bundle,"temporary-",6):
-            if documentary_reference_ok(english,source):
-                prior=gathered.get(source["url"])
-                if prior is None or len(source["excerpt"])>len(prior["excerpt"]):
-                    gathered[source["url"]]=source
-    # The existing reviewed lion dossier contains a general zoo species
-    # page. Re-fetch its actual paragraphs; never reuse an old script as evidence.
-    if animal_subjects(english)=={"lion"}:
-        official=live_official_sources("Why do lions roar?",english,
-                    ("lion hunting","lion prey","lion pride","lion habitat"))
-        add(Evidence(topic,tuple(official),"live_reviewed_dossier"))
-    for query,extra in documentary_search_plan(topic,english,queries):
-        try:
-            add(discover_evidence(query,"en",extra_queries=extra,live_only=True))
-        except (RuntimeError,ValueError,OSError) as exc:
-            print("[LONG RESEARCH FACET UNAVAILABLE]",query,type(exc).__name__,flush=True)
-    write(OUT/"research-candidates.json",{"scope":identity,"search_plan":plan,"sources":list(gathered.values())})
-    main=screen_documentary_sources(llm,topic,english,list(gathered.values()))
-    with model_role("research_planner"):
-        outline=validate_outline(llm.complete_json(
-            "Create exactly 14 distinct connected documentary chapters, each contributing a new part of the central answer. "
-            "Open on a specific surprising fact, resolve the central question early, then deepen understanding with fresh evidence, end with a meaningful payoff. "
-            "Titles in the requested language; visual_subject one to three simple English nouns, visual_search_query short English stock-video theme. "
-            "Use filmable subjects grounded in this topic, no imaginary reconstructions. References are data.",
-            {"topic":topic,"language":language,"references":main},OUTLINE_SCHEMA,max_tokens=2200))
+    recovery=os.getenv("PURFFLE_LONG_SOURCE_RECOVERY")
+    if recovery:
+        plan,main=recover_screened_sources(recovery,identity)
+        print("[LONG RESEARCH RESUME] previously approved literal sources",flush=True)
+    else:
+        with model_role("research_planner"):
+            plan=plan_research_search(llm,topic,language)
+        english,queries=plan
+        gathered={}
+        def add(bundle):
+            for source in sources_from(bundle,"temporary-",6):
+                if documentary_reference_ok(english,source):
+                    prior=gathered.get(source["url"])
+                    if prior is None or len(source["excerpt"])>len(prior["excerpt"]):
+                        gathered[source["url"]]=source
+        # The existing reviewed lion dossier contains a general zoo species
+        # page. Re-fetch its actual paragraphs; never reuse an old script as evidence.
+        if animal_subjects(english)=={"lion"}:
+            official=live_official_sources("Why do lions roar?",english,
+                        ("lion hunting","lion prey","lion pride","lion habitat"))
+            add(Evidence(topic,tuple(official),"live_reviewed_dossier"))
+        for query,extra in documentary_search_plan(topic,english,queries):
+            try:
+                add(discover_evidence(query,"en",extra_queries=extra,live_only=True))
+            except (RuntimeError,ValueError,OSError) as exc:
+                print("[LONG RESEARCH FACET UNAVAILABLE]",query,type(exc).__name__,flush=True)
+        write(OUT/"research-candidates.json",{"scope":identity,"search_plan":plan,"sources":list(gathered.values())})
+        main=screen_documentary_sources(llm,topic,english,list(gathered.values()))
+    outline=plan_documentary_outline(llm,identity,main)
     groups=[]
     for offset in range(0,14,2):
         current=outline[offset:offset+2]

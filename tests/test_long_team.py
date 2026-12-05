@@ -73,3 +73,23 @@ def test_fixed_source_slots_require_distinct_real_passages_and_sources():
     for bad in ({"hunting":"p1"},{**valid,"survival":"none"},{**valid,"survival":"p1"},{**valid,"survival":"p4"},{**valid,"survival":"invented"}):
         with pytest.raises(ValueError):
             validate_source_selection(bad,slots,passages)
+
+
+def test_long_outline_normalizes_typography_without_changing_subject():
+    from long_team import normalize_team_outline
+    raw={"sections":[{"title":f"Chapter number {i+1}","visual_subject":"lion’s mane",
+                      "visual_search_query":"lion’s mane close-up"} for i in range(14)]}
+    result=normalize_team_outline(raw)
+    assert len(result)==14 and result[0]["visual_subject"]=="lion's mane"
+    assert result[0]["visual_search_query"]=="lion's mane close-up"
+    raw["sections"][0]["visual_subject"]="lion / tiger"
+    with pytest.raises(ValueError):
+        normalize_team_outline(raw)
+
+def test_long_outline_does_not_accept_missing_or_duplicate_chapters():
+    from long_team import normalize_team_outline
+    row={"title":"Lions in the wild","visual_subject":"lion","visual_search_query":"lion grassland"}
+    with pytest.raises(ValueError):
+        normalize_team_outline({"sections":[row]*14})
+    with pytest.raises(ValueError):
+        normalize_team_outline({"sections":[row]*13})
