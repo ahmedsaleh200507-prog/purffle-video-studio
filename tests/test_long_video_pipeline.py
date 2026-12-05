@@ -119,7 +119,7 @@ def test_stock_fallback_keeps_three_distinct_real_sources_without_faking(monkeyp
         SimpleNamespace(source="pixabay", id=i, text="Real volcano eruption lava closeup",
                         url=f"https://example.org/{i}.mp4",
                         extra={"license": {
-                            "creator": "Stock contributor", "id": "PIXABAY",
+                            "creator": "Stock contributor", "id": "PIXABAY", "url": "https://pixabay.com/service/license-summary/", "attribution_required": False,
                             "source_page": f"https://pixabay.com/{i}",
                         }})
         for i in range(3)
@@ -153,7 +153,7 @@ def test_long_chapter_completes_with_single_long_licensed_visual_match(monkeypat
         text="Volcano eruption lava moving footage",
         url="https://example.org/volcano-moving.mp4",
         extra={"license": {
-            "creator": "Contributor", "id": "PIXABAY",
+            "creator": "Contributor", "id": "PIXABAY", "url": "https://pixabay.com/service/license-summary/", "attribution_required": False,
             "source_page": "https://pixabay.com/videos/example/"}})
     class Registry:
         def search(self, provider, query):
@@ -185,7 +185,7 @@ def test_long_chapter_still_rejects_single_too_short_clip(monkeypatch, tmp_path)
         source="pixabay", id="short-1",
         text="Volcano eruption lava footage",
         url="https://example.org/short.mp4",
-        extra={"license": {"creator": "Contributor", "id": "PIXABAY",
+        extra={"license": {"creator": "Contributor", "id": "PIXABAY", "url": "https://pixabay.com/service/license-summary/", "attribution_required": False,
                            "source_page": "https://pixabay.com/videos/example/"}})
     class Registry:
         def search(self, provider, query):
@@ -313,7 +313,7 @@ def test_fire_and_ice_requires_glacier_in_provider_title(monkeypatch, tmp_path):
     candidates = [
         SimpleNamespace(source="pixabay", id=i, text=title,
                         url=f"https://example.org/{i}.mp4",
-                        extra={"license":{"creator":"Provider","id":"PIXABAY",
+                        extra={"license":{"creator":"Provider","id":"PIXABAY", "url": "https://pixabay.com/service/license-summary/", "attribution_required": False,
                                           "source_page":f"https://pixabay.com/{i}"}})
         for i,title in enumerate(("river bridge", "glacier mountain",
                                   "glacier ice", "glacial ice sheet"), 1)
@@ -349,7 +349,7 @@ def test_stock_search_fairly_reaches_broad_query_after_initial_rejections(monkey
         return SimpleNamespace(
             source="pixabay", id=i, text=title,
             url=f"https://example.org/{i}.mp4",
-            extra={"license":{"creator":"Contributor","id":"PIXABAY",
+            extra={"license":{"creator":"Contributor","id":"PIXABAY", "url": "https://pixabay.com/service/license-summary/", "attribution_required": False,
                               "source_page":f"https://pixabay.com/{i}"}})
     class Registry:
         def search(self, provider, query):
@@ -463,6 +463,7 @@ def test_long_stock_can_complete_with_real_wikimedia_video_without_pexels(monkey
             url=f"https://upload.wikimedia.org/fake-test-clip-{i}.webm",
             extra={"license":{
                 "id":"CC-BY-4.0","creator":"Documented contributor",
+                "url":"https://creativecommons.org/licenses/by/4.0/", "attribution_required":True,
                 "source_page":f"https://commons.wikimedia.org/wiki/File:Octopus_{i}.webm"
             }})
         for i in range(3)
@@ -494,6 +495,7 @@ def test_long_stock_can_complete_with_real_wikimedia_video_without_pexels(monkey
     assert len(clips)==3
     assert all(credit["source"]=="wikimedia-video" for _,_,credit in clips)
     assert all(credit["license"]=="CC-BY-4.0" for _,_,credit in clips)
+    assert all(credit["license_url"]=="https://creativecommons.org/licenses/by/4.0/" and credit["attribution_required"] for _,_,credit in clips)
     assert "pexels" not in seen_searches and "wikimedia-video" in seen_searches
     assert all(credit["visual_check"]=="local_clip_screening" for _,_,credit in clips)
 
