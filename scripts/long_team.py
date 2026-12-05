@@ -977,6 +977,15 @@ def validate_approved(data):
         or style["weighted_score"]<85 or min(scores.values())<8 or not style["has_concrete_surprise"]):
         raise ValueError("long editorial approval invalid")
     facts=data["facts"]
+    if data.get("editorial_policy")=="continuous-narrative-v1":
+        from long_whole_story import check_partition
+        story=data["approved_story"]
+        blocks=[c["narration"] for c in data["chapters"]]
+        check_partition(story,blocks,data["scope"]["language"])
+        if data.get("approved_story_sha256")!=signature(story) or style.get("story_sha256")!=signature(story):
+            raise ValueError("approved whole story identity mismatch")
+        if len(facts)!=7 or any(f.get("spoken_pair_sha256")!=signature(blocks[i*2:i*2+2]) for i,f in enumerate(facts)):
+            raise ValueError("approved whole story fact review identity mismatch")
     if len(facts)!=7:
         raise ValueError("long independent factual coverage incomplete")
     for i,f in enumerate(facts):

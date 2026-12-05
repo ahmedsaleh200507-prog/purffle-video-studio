@@ -1,0 +1,9 @@
+# Continuous long documentary validation
+
+This separate development workflow replaces the prior chapter-first experiment. It does not modify any Shorts runtime, model pins, or the successful Shorts branch. The existing MAIN remains unchanged.
+
+The prior live research artifact is revalidated by exact run, topic, revision, checksum and literal source selection. The old fourteen-chapter outline is deliberately excluded from writer input. Each of three pinned independent writers produces one complete 1500–1750 word story; at least two must finish. The long-only local inference adapter retains verified model weights, context checks, local-only transport, memory/disk guards and resource telemetry, with a bounded 35-minute attempt and 30-minute request limit. This extended timeout is not applied to Shorts.
+
+Whole-story head-to-head blind ranking, followed by GPT-OSS 20B on the entire story, retains the 85/100 threshold and minimum 8 in each dimension. One targeted sentence repair is allowed for style without changing other speech. Independent practical fact review uses temporary audit blocks. A rejected factual verdict is never replaced with an automatic approval. Only after the entire narration passes both checks is production metadata generated. The technical fourteen-segment partition must concatenate to the exact approved story; the renderer checks its hashes and fact-audit coverage. Existing landscape theme montage, Piper, timed SRT, final MP4 and 9–11 minute checks remain mandatory.
+
+The first integration benchmark uses the same lion question so improvement is comparable. It is not a production deployment. Previous unsuccessful long tests and successful short artifacts remain preserved. The workflow reuses a specific prior research run and therefore must be generalized before production use.
