@@ -203,22 +203,22 @@ def screen_documentary_sources(llm,topic,english,rows):
           "warning":"Retrieved source relevance screening only, not chapter fact approval."})
     return main
 
-def normalize_team_outline(raw):
+def normalize_team_outline(raw, *, variable=False):
     """Normalize typography only; never substitute a different visual subject."""
     import unicodedata
     if not isinstance(raw,dict) or not isinstance(raw.get("sections"),list):
-        return validate_outline(raw)
+        return validate_outline(raw,variable=variable)
     table=str.maketrans({"’":"'","‘":"'","–":"-","—":"-","‑":"-","−":"-"})
     clean=[]
     for row in raw["sections"]:
         if not isinstance(row,dict):
-            return validate_outline(raw)
+            return validate_outline(raw,variable=variable)
         fixed=dict(row)
         for key in ("visual_subject","visual_search_query"):
             if isinstance(fixed.get(key),str):
                 fixed[key]=unicodedata.normalize("NFKC",fixed[key]).translate(table)
         clean.append(fixed)
-    return validate_outline({**raw,"sections":clean})
+    return validate_outline({**raw,"sections":clean},variable=variable)
 
 def plan_documentary_outline(llm,identity,main):
     from cloud_model_router import model_role
@@ -965,7 +965,22 @@ def validate_approved(data):
     research_data=data["research"]
     if data["state"]!="approved" or research_data["scope"]!=data["scope"]:
         raise ValueError("long script not approved")
-    validate_script(data["chapters"],validate_research(research_data),data["scope"]["language"])
+    variable=data.get("partition_policy")=="natural-speech-v2"
+    if variable:
+        from long_whole_story import check_partition,validate_story,validate_duration_proof
+        chapters=data["chapters"]
+        outline=validate_outline({"sections":research_data["outline"]},variable=True)
+        if len(chapters)!=len(outline) or any({k:c[k] for k in ("title","visual_subject","visual_search_query")}!=p for c,p in zip(chapters,outline)):
+            raise ValueError("whole natural metadata mismatch")
+        story=validate_story(data["approved_story"],data["scope"])
+        check_partition(story,[c["narration"] for c in chapters],data["scope"]["language"])
+        validate_duration_proof(story,data["scope"],data["timing_proof"])
+        verify_narration(chapters,data["scope"]["language"],variable=True)
+        groups=research_data["groups"]
+        if len(groups)!=(len(chapters)+1)//2 or any(not group or len({s["id"] for s in group})!=len(group) or any(not s.get("url") or not s.get("excerpt") for s in group) for group in groups):
+            raise ValueError("whole natural source coverage invalid")
+    else:
+        validate_script(data["chapters"],validate_research(research_data),data["scope"]["language"])
     writers=set(data["writer_models"])
     permitted={local_model_id(t) for t in WRITER_TEAM}
     selectors=set(data["ranking"]["selector_models"])
@@ -984,16 +999,18 @@ def validate_approved(data):
         check_partition(story,blocks,data["scope"]["language"])
         if data.get("approved_story_sha256")!=signature(story) or style.get("story_sha256")!=signature(story):
             raise ValueError("approved whole story identity mismatch")
-        if len(facts)!=7 or any(f.get("spoken_pair_sha256")!=signature(blocks[i*2:i*2+2]) for i,f in enumerate(facts)):
+        if len(facts)!=(len(blocks)+1)//2 or any(f.get("spoken_pair_sha256")!=signature(blocks[i*2:i*2+2]) for i,f in enumerate(facts)):
             raise ValueError("approved whole story fact review identity mismatch")
-    if len(facts)!=7:
+    expected_pairs=(len(data["chapters"])+1)//2 if variable else 7
+    if len(facts)!=expected_pairs:
         raise ValueError("long independent factual coverage incomplete")
     for i,f in enumerate(facts):
         allowed={s["id"] for s in research_data["groups"][i]}
         rows=f["reviews"]
+        expected_chapters={str(j+1) for j in range(2*i,min(2*i+2,len(data["chapters"])))}
         if (f["pair"]!=i+1 or f["state"]!="passed" or not f["models"]
                 or set(f["models"])&(permitted|selectors|{"local:gptoss20b"})
-                or len(rows)!=2 or {r["chapter"] for r in rows}!={str(2*i+1),str(2*i+2)}
+                or len(rows)!=len(expected_chapters) or {r["chapter"] for r in rows}!=expected_chapters
                 or any(not r["supported"] or not r["source_ids"] or not set(r["source_ids"])<=allowed
                        or r["bad_sentences"] or not r["reason"].strip() for r in rows)):
             raise ValueError("long factual approval invalid")

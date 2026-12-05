@@ -19,8 +19,8 @@ class DocumentaryQualityError(RuntimeError):
     pass
 
 
-def verify_narration(chapters, language: str = "en") -> dict:
-    if not isinstance(chapters, list) or len(chapters) != 14:
+def verify_narration(chapters, language: str = "en", *, variable=False) -> dict:
+    if not isinstance(chapters, list) or (not 8<=len(chapters)<=24 if variable else len(chapters)!=14):
         raise DocumentaryQualityError("long_requires_14_substantive_chapters")
     utterances = []
     titles = []
@@ -39,11 +39,11 @@ def verify_narration(chapters, language: str = "en") -> dict:
         counts.append(len(words))
     if len(set(utterances)) != len(utterances):
         raise DocumentaryQualityError("long_repeated_narration_chapters")
-    if len(set(titles)) != 14:
+    if len(set(titles)) != len(chapters):
         raise DocumentaryQualityError("long_repeated_chapter_titles")
     # Protect against near-duplicate chapters with only changed intro text.
     # Small common 5-grams are normal; a large overlap is not.
-    for i in range(14):
+    for i in range(len(chapters)):
         tokens = utterances[i].split()
         a = {" ".join(tokens[x:x+7]) for x in range(len(tokens)-6)}
         for j in range(i):
@@ -62,15 +62,15 @@ def verify_narration(chapters, language: str = "en") -> dict:
             "narration_not_repeated":True}
 
 
-def verify_finished(video, chapters, credits, *, language="en") -> dict:
-    proof = verify_narration(chapters, language)
+def verify_finished(video, chapters, credits, *, language="en", variable=False) -> dict:
+    proof = verify_narration(chapters, language,variable=variable)
     if not isinstance(credits, list):
         raise DocumentaryQualityError("long_real_footage_credits_missing")
     verified = [c for c in credits if isinstance(c, dict)
                 and c.get("visual_check") == "local_clip_screening"
                 and c.get("source") and c.get("id") is not None]
     unique = {(c["source"], str(c["id"])) for c in verified}
-    if len(verified) < 14 or len(unique) < 10:
+    if len(verified) < max(14,len(chapters)) or len(unique) < 10:
         raise DocumentaryQualityError(
             f"long_insufficient_real_video_variety_verified={len(verified)}"
             f"_unique={len(unique)}")

@@ -12,7 +12,7 @@ def test_partition_preserves_every_spoken_word():
     blocks=whole.partition_story(story,"en")
     assert len(blocks)==14
     assert " ".join(blocks)==story
-    assert all(90<=whole.count_words(b)<=135 for b in blocks)
+    assert all(80<=whole.count_words(b)<=155 for b in blocks)
 
 def test_partition_cannot_change_narration():
     story=sample_story()
@@ -71,7 +71,7 @@ def test_voice_duration_proof_must_match_exact_story_and_duration(monkeypatch):
     proof={"state":"actual_piper_duration_passed","story_sha256":signature(story),
            "words":whole.count_words(story),"seconds":602,
            "voice_model":"test-voice","voice_model_sha256":"a"*64,
-           "segments":[{"text_sha256":signature(b),"seconds":43,"wav_sha256":"b"*64} for b in blocks]}
+           "segments":[{"text_sha256":signature(b),"seconds":602/len(blocks),"wav_sha256":"b"*64} for b in blocks]}
     assert whole.validate_duration_proof(story,identity,proof)==proof
     for bad in ({**proof,"seconds":661},{**proof,"story_sha256":"wrong"},{**proof,"voice_model":"wrong"}):
         with pytest.raises(ValueError):
@@ -111,3 +111,30 @@ def test_whole_stream_idle_and_total_deadlines_are_bounded():
         with pytest.raises(TimeoutError):
             whole.collect_whole_stream([_event("late")],deadline,
                 clock=lambda:next(clock))
+
+
+def test_natural_partition_not_fixed_fourteen():
+    story=" ".join(" ".join([f"Observation{i}"]+["spoken"]*17+["detail."]) for i in range(71))
+    assert whole.count_words(story)==1349
+    blocks=whole.partition_story(story,"en")
+    assert len(blocks)!=14
+    assert " ".join(blocks)==story
+    assert all(80<=whole.count_words(b)<=155 for b in blocks)
+
+def test_variable_outline_keeps_old_strict_default():
+    from long_generic import validate_outline
+    raw={"sections":[{"title":f"Distinct title {i}","visual_subject":"lion","visual_search_query":"lion close up"} for i in range(12)]}
+    with pytest.raises(ValueError):
+        validate_outline(raw)
+    assert len(validate_outline(raw,variable=True))==12
+
+def test_variable_fact_coverage_includes_odd_last_segment(monkeypatch):
+    story=" ".join(" ".join([f"Observation{i}"]+["spoken"]*17+["detail."]) for i in range(66))
+    data={"scope":{"language":"en"},"sources":[]}
+    seen=[]
+    monkeypatch.setattr(whole,"audit_groups",lambda d,b:[[] for i in range(0,len(b),2)])
+    monkeypatch.setattr(whole.team,"fact_pair",lambda llm,identity,chapters,references,offset,excluded:seen.append((offset,len(chapters))) or {"state":"passed"})
+    monkeypatch.setattr(whole,"write",lambda *a:None)
+    blocks,groups,facts=whole.fact_review(None,data,story,set())
+    assert sum(n for _,n in seen)==len(blocks)
+    assert len(facts)==(len(blocks)+1)//2

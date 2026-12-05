@@ -165,7 +165,7 @@ def real_word_captions(speech, chapter_start):
     return captions
 
 
-def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
+def narrate(data,work,language="en",checkpoint=None,scene_groups=None,*,enforce_duration=True):
     if language not in ("en","de"):
         raise RuntimeError("Only English or German long documentaries are supported")
     from local_voice import synthesize as piper_synthesize
@@ -216,9 +216,9 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
         audios.append((path,duration))
         lines.extend((offset+a,offset+b,line) for a,b,line in captions)
         offset+=duration
-        print(f"[VOICE] language={language} chapter={i+1}/14 "
+        print(f"[VOICE] language={language} chapter={i+1}/{len(data)} "
               f"seconds={duration:.1f}",flush=True)
-    if not 540<=offset<=660:
+    if enforce_duration and not 540<=offset<=660:
         raise RuntimeError(
             f"Real {language} narration duration={offset:.1f}s "
             "outside 9-11 min; no silent padding")
@@ -655,10 +655,12 @@ def main():
             print("[LONG SOURCES FALLBACK]", str(exc), flush=True)
         stage="script"
         identity=[a.topic,a.language]
+        variable=False
         if team:
             from long_team import load_bundle,scope,validate_approved
             approval=load_bundle(os.environ["PURFFLE_LONG_APPROVED"],scope(a.topic,a.language))
             text=validate_approved(approval)
+            variable=approval.get("partition_policy")=="natural-speech-v2"
             save(output/"editorial-approval.json",approval)
             report["editorial_score"]=approval["style"]["weighted_score"]
             report["script_policy"]="long_team_practical"
@@ -670,7 +672,7 @@ def main():
             else:
                 print("[SCRIPT RESUME] complete script",flush=True)
         from long_quality_gate import verify_narration
-        preliminary_qa=verify_narration(text,a.language)
+        preliminary_qa=verify_narration(text,a.language,variable=variable)
         checkpoint.put("complete-script",identity,text)
         save(output/"script.json",{"language":a.language,"chapters":text})
         save(output/"script-quality.json",preliminary_qa)
@@ -723,7 +725,7 @@ def main():
                     recovery_chapters.append(i+1)
                 resumed_chapters.append(i+1)
                 record_completed(i+1,saved_path)
-                print(f"[CHAPTER RESUME] {i+1}/14",flush=True)
+                print(f"[CHAPTER RESUME] {i+1}/{len(text)}",flush=True)
                 continue
             used_before=set(used)
             still_before=set(still_ids)
@@ -839,7 +841,7 @@ def main():
                 Path(scene).unlink(missing_ok=True)
                 print(f"[CHAPTER DEFERRED] {i+1} {type(check_error).__name__}",flush=True)
                 continue
-            print(f"[RENDER] {i+1}/14",flush=True)
+            print(f"[RENDER] {i+1}/{len(text)}",flush=True)
             stage="real_stock"
         report.update(resumed_chapters=resumed_chapters,failed_chapters=failed_chapters,
                       completed_chapters=len(scenes))
@@ -849,7 +851,7 @@ def main():
             for path in sorted(work.glob("theme-*.json")):
                 theme_reports.append(json.loads(path.read_text(encoding="utf-8")))
             save(output/"theme-montage-report.json",theme_reports)
-        if failed_chapters or len(scenes)!=14:
+        if failed_chapters or len(scenes)!=len(text):
             raise RuntimeError("documentary has missing chapters; verified completed chapters saved: "+str(failed_chapters))
         stage="final_mp4"
         final=output/"long-video.mp4"
@@ -876,7 +878,7 @@ def main():
             "photo_uses":sum(c.get("media_type")=="photo" for c in credits),
             "illustration_uses":sum(c.get("media_type")=="illustration" for c in credits),
             "recovery_chapters":recovery_chapters}
-            if recovery_chapters else verify_finished(final,text,credits,language=a.language))
+            if recovery_chapters else verify_finished(final,text,credits,language=a.language,variable=variable))
         save(output/"documentary-quality.json",publishing_qa)
         report.update(status="review" if recovery_chapters else "ok",mp4="long-video.mp4",duration=duration,
                       clips=len(credits),narration_duration=voice_seconds,

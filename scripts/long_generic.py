@@ -60,11 +60,11 @@ def check_long_topic(raw: str, language: str) -> str:
     return topic
 
 
-def validate_outline(data) -> list[dict]:
+def validate_outline(data, *, variable=False) -> list[dict]:
     if not isinstance(data, dict) or set(data) != {"sections"}:
         raise ValueError("outline_invalid_object")
     sections = data["sections"]
-    if not isinstance(sections, list) or len(sections) != 14:
+    if not isinstance(sections, list) or (not 8<=len(sections)<=24 if variable else len(sections)!=14):
         raise ValueError("outline_must_have_exactly_14_chapters")
     output = []
     seen = set()

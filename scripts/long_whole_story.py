@@ -63,80 +63,54 @@ def validate_story(text,identity):
         raise ValueError("whole narration incomplete ending")
     return text
 
-def partition_story(text,language):
-    """Dynamic programming over actual sentence boundaries; no model rewrite."""
-    units=sentences(text)
-    sizes=[count_words(s) for s in units]
-    prefix=[0]
-    for size in sizes:
-        prefix.append(prefix[-1]+size)
-    target=prefix[-1]/14
-    low,high=SPOKEN_BOUNDS[language]
-    states={0:(0.,[])}
-    for part in range(14):
-        next_states={}
-        for start,(cost,cuts) in states.items():
-            for end in range(start+1,len(units)+1):
-                n=prefix[end]-prefix[start]
-                if n>high:
-                    break
-                if n<low:
-                    continue
-                remaining=prefix[-1]-prefix[end]
-                if not (13-part)*low<=remaining<=(13-part)*high:
-                    continue
-                value=cost+(n-target)**2
-                if end not in next_states or value<next_states[end][0]:
-                    next_states[end]=(value,cuts+[end])
-        states=next_states
-    if len(units) not in states:
-        # Some unusually long sentences prevent 14 balanced whole-sentence
-        # chunks. Use real clause boundaries, never synthesize or delete words.
-        return partition_clauses(text,language)
-    result=[]
-    start=0
-    for end in states[len(units)][1]:
-        result.append(" ".join(units[start:end]))
-        start=end
-    return check_partition(text,result,language)
+PARTITION_POLICY="natural-speech-v2"
+SEGMENT_LIMITS=(8,24)
 
-def partition_clauses(text,language):
-    units=re.split(r"(?<=[.!?;,:])\s+|(?<=[.!?][\"'”’])\s+",canonical(text))
-    units=[u for u in units if u]
-    sizes=[count_words(s) for s in units]
-    prefix=[0]
-    for size in sizes:
-        prefix.append(prefix[-1]+size)
-    low,high=SPOKEN_BOUNDS[language]
-    target=prefix[-1]/14
-    states={0:(0.,[])}
-    for part in range(14):
-        next_states={}
-        for start,(cost,cuts) in states.items():
-            for end in range(start+1,len(units)+1):
-                n=prefix[end]-prefix[start]
-                if n>high:
-                    break
-                if n<low or not (13-part)*low<=prefix[-1]-prefix[end]<=(13-part)*high:
-                    continue
-                penalty=0 if re.search(r"[.!?][\"'”’]?$",units[end-1]) else 200
-                value=cost+(n-target)**2+penalty
-                if end not in next_states or value<next_states[end][0]:
-                    next_states[end]=(value,cuts+[end])
-        states=next_states
-    if len(units) not in states:
-        raise ValueError("whole story cannot be partitioned at safe speech boundaries")
-    blocks=[]
-    start=0
-    for end in states[len(units)][1]:
-        blocks.append(" ".join(units[start:end]))
-        start=end
-    return check_partition(text,blocks,language)
+def partition_story(text,language):
+    """Choose a practical count of natural speech blocks, not a writing quota."""
+    text=canonical(text)
+    for units in (sentences(text),re.split(r"(?<=[.!?;,:])\s+|(?<=[.!?][\"'”’])\s+",text)):
+        units=[u for u in units if u]
+        prefix=[0]
+        for unit in units:
+            prefix.append(prefix[-1]+count_words(unit))
+        total=prefix[-1]
+        low,high=80,155
+        preferred=max(SEGMENT_LIMITS[0],min(SEGMENT_LIMITS[1],round(total/115)))
+        counts=sorted(range(SEGMENT_LIMITS[0],SEGMENT_LIMITS[1]+1),key=lambda n:(abs(n-preferred),n))
+        for count in counts:
+            if not count*low<=total<=count*high:
+                continue
+            target=total/count
+            states={0:(0.,[])}
+            for part in range(count):
+                next_states={}
+                for start,(cost,cuts) in states.items():
+                    for end in range(start+1,len(units)+1):
+                        n=prefix[end]-prefix[start]
+                        if n>high:
+                            break
+                        remaining=total-prefix[end]
+                        if n<low or not (count-part-1)*low<=remaining<=(count-part-1)*high:
+                            continue
+                        penalty=0 if re.search(r"[.!?][\"'”’]?$",units[end-1]) else 200
+                        value=cost+(n-target)**2+penalty
+                        if end not in next_states or value<next_states[end][0]:
+                            next_states[end]=(value,cuts+[end])
+                states=next_states
+            if len(units) not in states:
+                continue
+            blocks=[]
+            begin=0
+            for end in states[len(units)][1]:
+                blocks.append(" ".join(units[begin:end]))
+                begin=end
+            return check_partition(text,blocks,language)
+    raise ValueError("whole story cannot be partitioned at safe speech boundaries")
 
 def check_partition(text,blocks,language):
-    low,high=SPOKEN_BOUNDS[language]
-    if len(blocks)!=14 or any(not low<=count_words(s)<=high for s in blocks):
-        raise ValueError("invalid post-approval production partition")
+    if not SEGMENT_LIMITS[0]<=len(blocks)<=SEGMENT_LIMITS[1] or any(not 80<=count_words(b)<=155 for b in blocks):
+        raise ValueError("invalid post-approval natural speech partition")
     if " ".join(blocks)!=canonical(text):
         raise ValueError("post-approval segmentation changed spoken text")
     return blocks
@@ -387,7 +361,7 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
         attempt.finish(status,category)
         worker.close()
 
-def measure_story_duration(story,identity):
+def measure_story_duration(story,identity,*,require_duration=True):
     """Measure exact unchanged speech using the existing production Piper.
 
     Technical blocks are used only for a dry-run of speech timing. They do
@@ -404,9 +378,9 @@ def measure_story_duration(story,identity):
     try:
         with tempfile.TemporaryDirectory(prefix="long-duration-") as directory:
             audio,_,seconds=narrate([{"narration":b} for b in blocks],
-                                    Path(directory),identity["language"])
+                                    Path(directory),identity["language"],enforce_duration=False)
             voice=provenance(identity["language"])
-            proof={"state":"actual_piper_duration_passed","story_sha256":signature(story),
+            proof={"state":"actual_piper_duration_passed" if 540<=seconds<=660 else "actual_piper_duration_outside_target","partition_policy":PARTITION_POLICY,"story_sha256":signature(story),
                    "words":n,"target":profile,"seconds":seconds,
                    "words_per_minute":round(n*60/seconds,2),
                    "voice_model":voice["model"],"voice_model_sha256":voice["model_sha256"],
@@ -417,21 +391,24 @@ def measure_story_duration(story,identity):
         write(OUT/"duration-rejected.json",{"state":"duration_or_voice_unverified",
             "words":n,"story_sha256":signature(story),"reason":str(exc)[:240],"target":profile})
         raise
-    validate_duration_proof(story,identity,proof)
+    validate_duration_proof(story,identity,proof,require_duration=False)
     write(OUT/"measured-duration.json",proof)
+    if require_duration and proof["state"]!="actual_piper_duration_passed":
+        raise ValueError(f"actual Piper duration {seconds:.1f}s outside 540-660 seconds")
     return proof
 
-def validate_duration_proof(story,identity,proof):
+def validate_duration_proof(story,identity,proof,*,require_duration=True):
     from local_voice import provenance
     voice=provenance(identity["language"])
     blocks=partition_story(story,identity["language"])
     parts=proof["segments"]
     seconds=proof["seconds"]
-    if (proof.get("state")!="actual_piper_duration_passed" or
+    valid_state="actual_piper_duration_passed" if 540<=seconds<=660 else "actual_piper_duration_outside_target"
+    if (proof.get("state")!=valid_state or (require_duration and valid_state!="actual_piper_duration_passed") or
         proof.get("story_sha256")!=signature(story) or proof.get("words")!=count_words(story) or
         proof.get("voice_model")!=voice["model"] or proof.get("voice_model_sha256")!=voice["model_sha256"] or
-        not isinstance(seconds,(int,float)) or not 540<=seconds<=660 or
-        len(parts)!=14 or any(p["text_sha256"]!=signature(b) or
+        not isinstance(seconds,(int,float)) or not 0<seconds<=1800 or
+        len(parts)!=len(blocks) or any(p["text_sha256"]!=signature(b) or
             not 20<=p["seconds"]<=110 or not re.fullmatch(r"[a-f0-9]{64}",p["wav_sha256"])
             for p,b in zip(parts,blocks)) or
         abs(sum(p["seconds"] for p in parts)-seconds)>.02):
@@ -454,7 +431,7 @@ def recover_writer(data,directory,tier,recovery_scope):
         raise ValueError("recovered raw story has no matching inference evidence")
     story=validate_story(prior["raw"]["story"],identity)
     team.save_bundle(OUT/"original-whole-draft.json",prior)
-    timing=measure_story_duration(story,identity)
+    timing=measure_story_duration(story,identity,require_duration=False)
     result={"scope":identity,"writing_policy":POLICY,"tier":tier,"model":local_model_id(tier),
             "model_sha256":MODELS[tier][2],"research_sha256":signature(data),
             "story":story,"story_sha256":signature(story),"timing_proof":timing,
@@ -638,7 +615,7 @@ def patch_story(llm,data,story,tier,ids,notes):
 def audit_groups(data,blocks):
     from topic_footage import words,STOP
     groups=[]
-    for offset in range(0,14,2):
+    for offset in range(0,len(blocks),2):
         terms=words(" ".join(blocks[offset:offset+2]))-STOP
         sources=data["sources"]
         # Retain two original official sources plus the most relevant
@@ -656,7 +633,7 @@ def fact_review(llm,data,story,excluded):
     groups=audit_groups(data,blocks)
     chapters=[{"narration":b} for b in blocks]
     facts=[]
-    for offset in range(0,14,2):
+    for offset in range(0,len(blocks),2):
         result=team.fact_pair(llm,data["scope"],chapters[offset:offset+2],groups[offset//2],offset,excluded)
         result["spoken_pair_sha256"]=signature(blocks[offset:offset+2])
         facts.append(result)
@@ -667,20 +644,20 @@ def annotate_approved_story(llm,data,story,blocks):
     from cloud_model_router import model_role
     check_partition(story,blocks,data["scope"]["language"])
     schema=team.obj({"segment_"+str(i+1):team.obj({"title":team.STR,
-            "visual_subject":team.STR,"visual_search_query":team.STR}) for i in range(14)})
+            "visual_subject":team.STR,"visual_search_query":team.STR}) for i in range(len(blocks))})
     with model_role("research_planner") as role:
         raw=llm.complete_json(
             "The spoken story is already approved. Do NOT write or change a single spoken word. "
-            "For each of fourteen supplied technical rendering segments, return a unique short internal title in the requested language and a visually meaningful stock footage theme. "
+            "For each supplied technical rendering segment, return a unique short internal title in the requested language and a visually meaningful stock footage theme. "
             "visual_subject: one to three simple English words, 3 to 35 characters, ASCII letters/digits/spaces/hyphen/apostrophe only. "
             "visual_search_query: 2 to 9 short English words, contains the filmable subject. "
             "Prefer real filmable animals, habitat or natural objects relevant to the segment; not abstract mechanisms, imaginary events or sentence-by-sentence matching. "
-            "Return all fourteen metadata keys, not narration.",
+            "Return every supplied metadata key, not narration.",
             {"topic":data["scope"]["topic"],"language":data["scope"]["language"],
              "approved_segments":{"segment_"+str(i+1):b for i,b in enumerate(blocks)}},
             schema,max_tokens=2300)
     write(OUT/"whole-visual-metadata.json",raw)
-    outline=team.normalize_team_outline({"sections":[raw["segment_"+str(i+1)] for i in range(14)]})
+    outline=team.normalize_team_outline({"sections":[raw["segment_"+str(i+1)] for i in range(len(blocks))]},variable=True)
     return [{**o,"narration":b} for o,b in zip(outline,blocks)],outline
 
 def edit(llm,data,items):
@@ -688,9 +665,15 @@ def edit(llm,data,items):
     ranked,ranking=blind_rank(llm,data,items)
     excluded={local_model_id(t) for t in WRITER_TEAM}|set(ranking["selector_models"])
     attempts=[]
-    for tier in ranked[:2]:
+    for tier in ranked:
         original=items[tier]["story"]
         story=original
+        timing=items[tier].get("timing_proof") or measure_story_duration(story,data["scope"],require_duration=False)
+        validate_duration_proof(story,data["scope"],timing,require_duration=False)
+        if timing["state"]!="actual_piper_duration_passed":
+            attempts.append({"tier":tier,"state":"outside_duration_target","timing_proof":timing,"story":story})
+            write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
+            continue
         style=style_review(llm,data["scope"],story,excluded)
         record={"tier":tier,"original_story_sha256":signature(original),"style":style,"story":story}
         attempts.append(record)
@@ -708,6 +691,12 @@ def edit(llm,data,items):
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
         if style["state"]!="passed":
             continue
+        if story!=original:
+            timing=measure_story_duration(story,data["scope"],require_duration=False)
+            if timing["state"]!="actual_piper_duration_passed":
+                record.update(state="revised_duration_outside_target",timing_proof=timing)
+                write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
+                continue
         blocks,groups,facts=fact_review(llm,data,story,excluded|{"local:gptoss20b"})
         record["facts"]=facts
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
@@ -725,11 +714,42 @@ def edit(llm,data,items):
         approval={"scope":data["scope"],"research":research_data,"chapters":chapters,
             "selected_model":items[tier]["model"],"writer_models":[v["model"] for v in items.values()],
             "ranking":ranking,"style":style,"facts":facts,"state":"approved",
-            "editorial_policy":POLICY,"approved_story":story,"approved_story_sha256":signature(story)}
+            "editorial_policy":POLICY,"partition_policy":PARTITION_POLICY,"timing_proof":timing,"approved_story":story,"approved_story_sha256":signature(story)}
         team.validate_approved(approval)
         team.save_bundle(OUT/"approved-long.json",approval)
         return approval
     raise RuntimeError("whole narrative did not pass independent style and factual gates")
+
+def resume_all_writers(data,directory,new_scope):
+    """Restore three complete exact drafts from their explicitly pinned runs.
+
+    No writer inference runs here. Raw JSON and real telemetry must match
+    original research scope. A shorter complete draft can be compared but
+    cannot be approved if the actual audio is outside the target.
+    """
+    global OUT
+    from local_llm import WRITER_TEAM
+    base=Path(directory)
+    items={}
+    reports=[]
+    for tier in WRITER_TEAM:
+        saved_out=OUT
+        # Each recovery's diagnostic files have their own directory.
+        OUT=saved_out/"restored"/tier
+        OUT.mkdir(parents=True,exist_ok=True)
+        try:
+            row=recover_writer(data,base/tier,tier,new_scope)
+            items[tier]=row
+            reports.append({"tier":tier,"state":"restored","words":count_words(row["story"]),
+                "timing_proof":row["timing_proof"],"story_sha256":row["story_sha256"]})
+        except (ValueError,RuntimeError,KeyError,TypeError,OSError) as exc:
+            reports.append({"tier":tier,"state":"not_eligible","reason":str(exc)[:240]})
+        finally:
+            OUT=saved_out
+            write(OUT/"restored-writers.json",reports)
+    if len(items)<2 or sum(row["timing_proof"]["state"]=="actual_piper_duration_passed" for row in items.values())<2:
+        raise RuntimeError("need two independent actual-duration-eligible stories")
+    return items
 
 def main():
     from long_batch_slot import parse_long_slot
@@ -740,11 +760,16 @@ def main():
     stage=os.environ["PURFFLE_LONG_STAGE"]
     if stage=="research":
         research(identity)
-    elif stage in ("recover_writer","retry_writer"):
+    elif stage in ("recover_writer","retry_writer","resume_all"):
         origin={**identity,"revision":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_SHA"],
                 "run_id":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_RUN"]}
         data=team.load_bundle(INPUT/"research.json",origin)
-        if stage=="recover_writer":
+        if stage=="resume_all":
+            items=resume_all_writers(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],identity)
+            # Keep original candidate evidence, but scope approval to this run.
+            current={**data,"scope":identity,"research_origin":origin}
+            edit(team.Local(),current,items)
+        elif stage=="recover_writer":
             recover_writer(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],os.environ["PURFFLE_LONG_TIER"],identity)
         else:
             # Keep original research/candidate scope so the independently
