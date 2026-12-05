@@ -14,13 +14,26 @@ from pathlib import Path
 import long_team as team
 from production_checkpoint import read,write,signature
 from writer_preflight import preflight_issues
-from long_generic import SPOKEN_BOUNDS
+from long_generic import SPOKEN_BOUNDS,SPOKEN_TOTAL
 from long_script import count_words
 
 OUT=team.OUT
 INPUT=team.INPUT
 POLICY="continuous-narrative-v1"
 SCHEMA=team.obj({"story":team.STR})
+
+# Planning estimates, not measured production guarantees. Existing Joe and
+# Thorsten samples suggest about 177 and 160 words/minute respectively.
+# The content determines the exact word count. Real audio, not this estimate,
+# decides whether a candidate fits the unchanged 9–11 minute contract.
+NARRATION_TARGETS={"en":{"words":1770,"suggested":[1590,1890]},
+                   "de":{"words":1600,"suggested":[1440,1760]}}
+
+def narration_target(language):
+    profile=NARRATION_TARGETS[language]
+    return {"target_words":profile["words"],"suggested_word_range":list(profile["suggested"]),
+            "target_seconds":600,"duration_bounds_seconds":[540,660],
+            "word_range_is_advisory":True}
 
 def canonical(text):
     if not isinstance(text,str):
@@ -36,8 +49,12 @@ def sentences(text):
 def validate_story(text,identity):
     text=canonical(text)
     units=sentences(text)
-    if not 1500<=count_words(text)<=1750 or len(units)<28:
-        raise ValueError("whole documentary requires 1500-1750 words of continuous speech")
+    low,high=SPOKEN_TOTAL[identity["language"]]
+    n=count_words(text)
+    # This broad structural guard follows the existing fourteen-segment
+    # renderer capacity; the preferred word range is NOT an editorial gate.
+    if not low<=n<=high or len(units)<28:
+        raise ValueError(f"whole story structural capacity {low}-{high} words; actual={n}")
     if preflight_issues({"title":identity["topic"],"narration":units},identity["language"]):
         raise ValueError("whole documentary duplicates speech or mixes languages")
     if re.search(r"(?i)\b(?:subscribe|like this video|abonnier\w*|chapter\s+\d+|kapitel\s+\d+)\b",text):
@@ -263,6 +280,81 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
         attempt.finish(status,category)
         worker.close()
 
+def measure_story_duration(story,identity):
+    """Measure exact unchanged speech using the existing production Piper.
+
+    Technical blocks are used only for a dry-run of speech timing. They do
+    not constrain writing or assign visual themes. Real rendering retains
+    its own independent actual-duration validation.
+    """
+    import tempfile
+    from local_voice import provenance
+    from long_video import narrate
+    from production_checkpoint import digest
+    blocks=partition_story(story,identity["language"])
+    n=count_words(story)
+    profile=narration_target(identity["language"])
+    try:
+        with tempfile.TemporaryDirectory(prefix="long-duration-") as directory:
+            audio,_,seconds=narrate([{"narration":b} for b in blocks],
+                                    Path(directory),identity["language"])
+            voice=provenance(identity["language"])
+            proof={"state":"actual_piper_duration_passed","story_sha256":signature(story),
+                   "words":n,"target":profile,"seconds":seconds,
+                   "words_per_minute":round(n*60/seconds,2),
+                   "voice_model":voice["model"],"voice_model_sha256":voice["model_sha256"],
+                   "segments":[{"text_sha256":signature(b),"seconds":duration,
+                                "wav_sha256":digest(path)}
+                               for b,(path,duration) in zip(blocks,audio)]}
+    except (RuntimeError,ValueError,OSError) as exc:
+        write(OUT/"duration-rejected.json",{"state":"duration_or_voice_unverified",
+            "words":n,"story_sha256":signature(story),"reason":str(exc)[:240],"target":profile})
+        raise
+    validate_duration_proof(story,identity,proof)
+    write(OUT/"measured-duration.json",proof)
+    return proof
+
+def validate_duration_proof(story,identity,proof):
+    from local_voice import provenance
+    voice=provenance(identity["language"])
+    blocks=partition_story(story,identity["language"])
+    parts=proof["segments"]
+    seconds=proof["seconds"]
+    if (proof.get("state")!="actual_piper_duration_passed" or
+        proof.get("story_sha256")!=signature(story) or proof.get("words")!=count_words(story) or
+        proof.get("voice_model")!=voice["model"] or proof.get("voice_model_sha256")!=voice["model_sha256"] or
+        not isinstance(seconds,(int,float)) or not 540<=seconds<=660 or
+        len(parts)!=14 or any(p["text_sha256"]!=signature(b) or
+            not 20<=p["seconds"]<=110 or not re.fullmatch(r"[a-f0-9]{64}",p["wav_sha256"])
+            for p,b in zip(parts,blocks)) or
+        abs(sum(p["seconds"] for p in parts)-seconds)>.02):
+        raise ValueError("whole story actual narration duration proof invalid")
+    return proof
+
+def recover_writer(data,directory,tier,recovery_scope):
+    """Revalidate the original successful inference, not regenerate or cut it."""
+    from local_llm import MODELS,WRITER_TEAM,local_model_id
+    identity=data["scope"]
+    validate_research(data,identity)
+    if tier not in WRITER_TEAM:
+        raise ValueError("unapproved recovered writer")
+    directory=Path(directory)
+    prior=team.load_bundle(directory/"raw-whole-draft.json",identity)
+    if prior.get("tier")!=tier or set(prior["raw"])!={"story"}:
+        raise ValueError("wrong recovered writer")
+    attempts=[json.loads(line) for line in (directory/"model-attempts.jsonl").read_text().splitlines() if line.strip()]
+    if not attempts or attempts[-1].get("model")!=tier or attempts[-1].get("role")!="whole_documentary_writer" or attempts[-1].get("status")!="accepted_json":
+        raise ValueError("recovered raw story has no matching inference evidence")
+    story=validate_story(prior["raw"]["story"],identity)
+    team.save_bundle(OUT/"original-whole-draft.json",prior)
+    timing=measure_story_duration(story,identity)
+    result={"scope":identity,"writing_policy":POLICY,"tier":tier,"model":local_model_id(tier),
+            "model_sha256":MODELS[tier][2],"research_sha256":signature(data),
+            "story":story,"story_sha256":signature(story),"timing_proof":timing,
+            "original_draft_sha256":signature(prior),"writer_recovery_scope":recovery_scope}
+    team.save_bundle(OUT/"candidate.json",result)
+    return result
+
 def draft(data,tier):
     from local_llm import MODELS,WRITER_TEAM,local_model_id
     identity=data["scope"]
@@ -270,12 +362,16 @@ def draft(data,tier):
     if tier not in WRITER_TEAM:
         raise ValueError("unapproved writer")
     payload=writer_reference_payload(data)
+    profile=narration_target(identity["language"])
+    payload["narration_target"]=profile
     attempts=[]
     for i in range(2):
         try:
             raw=exact_whole_completion(tier,
                 "You are a superb documentary storyteller for a curious general audience. "
-                "Write ONE continuous, original spoken narrative, 1550–1700 words in the requested language. "
+                f"Write ONE continuous, original spoken narrative in the requested language, aiming for about {profile['target_words']} words. "
+                "The word count is an approximate planning goal for ten minutes, not an exact quota. "
+                "Prefer a well-told, complete story near the supplied target over padding or artificial shortening. "
                 "No chapters, headings, lists, scene notes, visual descriptions for editors, or calls to subscribe. "
                 "You choose the storytelling structure freely. The viewer should immediately discover a concrete surprising contrast or question, receive a useful answer early, then keep discovering new insights. "
                 "Follow a natural cause-and-effect story that develops rather than repeating the same idea. "
@@ -290,7 +386,8 @@ def draft(data,tier):
                 payload,SCHEMA)
             team.save_bundle(OUT/"raw-whole-draft.json",{"scope":identity,"tier":tier,"raw":raw})
             story=validate_story(raw["story"],identity)
-        except (RuntimeError,ValueError,TypeError,KeyError) as exc:
+            timing=measure_story_duration(story,identity)
+        except (RuntimeError,ValueError,TypeError,KeyError,OSError) as exc:
             attempts.append({"attempt":i+1,"reason":str(exc)[:180]})
             write(OUT/"writer-attempts.json",attempts)
             if i:
@@ -298,7 +395,7 @@ def draft(data,tier):
             continue
         result={"scope":identity,"writing_policy":POLICY,"tier":tier,"model":local_model_id(tier),
                 "model_sha256":MODELS[tier][2],"research_sha256":signature(data),
-                "story":story,"story_sha256":signature(story)}
+                "story":story,"story_sha256":signature(story),"timing_proof":timing}
         team.save_bundle(OUT/"candidate.json",result)
         return result
 
@@ -313,6 +410,8 @@ def candidates(data,directory):
                 or row["story_sha256"]!=signature(row["story"])):
                 raise ValueError("whole writer provenance mismatch")
             validate_story(row["story"],data["scope"])
+            if "timing_proof" in row:
+                validate_duration_proof(row["story"],data["scope"],row["timing_proof"])
             out[tier]=row
         except (ValueError,RuntimeError,KeyError,TypeError):
             print("[WHOLE WRITER NOT ELIGIBLE]",tier,flush=True)
@@ -531,6 +630,11 @@ def main():
     stage=os.environ["PURFFLE_LONG_STAGE"]
     if stage=="research":
         research(identity)
+    elif stage=="recover_writer":
+        origin={**identity,"revision":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_SHA"],
+                "run_id":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_RUN"]}
+        data=team.load_bundle(INPUT/"research.json",origin)
+        recover_writer(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],os.environ["PURFFLE_LONG_TIER"],identity)
     else:
         data=team.load_bundle(INPUT/"research.json",identity)
         validate_research(data,identity)
