@@ -37,3 +37,20 @@ def test_pair_rejects_changed_heading():
     outline=[{"title":"Real chapter","visual_search_query":"volcano","visual_subject":"volcano"}]
     with pytest.raises(ValueError,match="heading"):
         validate_pair({"chapters":[{"title":"Fake chapter","narration":"x "*120}]},outline,"en")
+
+
+def test_animal_documentary_filters_art_and_keeps_real_behavior():
+    from long_team import documentary_reference_ok
+    topic="How do lions hunt and survive in the wild?"
+    for title in ("The Lion Hunt (Delacroix)","The Lion Hunt (Rubens)","Lion Hunt of Ashurbanipal"):
+        assert not documentary_reference_ok(topic,{"title":title,"url":"https://example.org/a","excerpt":"Lions are shown fighting hunters in a detailed depiction. "*5})
+    assert documentary_reference_ok(topic,{"title":"Fission-Fusion Group Dynamics and Cooperative Hunting Stabilise Social Carnivore Populations.","url":"https://example.org/research","excerpt":"Serengeti lions fragment into small hunting groups. Data from the Serengeti ecosystem demonstrate that lion prides typically fragment into small hunting groups."})
+
+def test_compound_animal_question_has_distinct_retrieval_facets():
+    from long_team import documentary_search_plan,documentary_facets
+    topic="How do lions hunt and survive in the wild?"
+    rows=documentary_search_plan(topic,topic,())
+    assert len(rows)>=3
+    assert any("lion hunting behavior" in qs for _,qs in rows)
+    assert any("lion social behavior" in qs for _,qs in rows)
+    assert documentary_facets(topic)==["hunting","survival"]
