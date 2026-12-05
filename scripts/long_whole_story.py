@@ -663,9 +663,13 @@ def annotate_approved_story(llm,data,story,blocks):
     outline=team.normalize_team_outline({"sections":[raw["segment_"+str(i+1)] for i in range(len(blocks))]},variable=True)
     return [{**o,"narration":b} for o,b in zip(outline,blocks)],outline
 
-def edit(llm,data,items):
+def edit(llm,data,items,*,recovered=None):
     from local_llm import WRITER_TEAM,local_model_id
-    ranked,ranking=blind_rank(llm,data,items)
+    if recovered is None:
+        ranked,ranking=blind_rank(llm,data,items)
+        saved_styles={}
+    else:
+        ranked,ranking,saved_styles=recovered
     excluded={local_model_id(t) for t in WRITER_TEAM}|set(ranking["selector_models"])
     attempts=[]
     for tier in ranked:
@@ -677,7 +681,7 @@ def edit(llm,data,items):
         # an editorial veto. Both inside/outside-target proofs are valid.
         print("[WHOLE EDITOR] measured duration",tier,round(timing["seconds"],1),timing["state"],flush=True)
         try:
-            style=style_review(llm,data["scope"],story,excluded)
+            style=saved_styles.get(tier) or style_review(llm,data["scope"],story,excluded)
         except (RuntimeError,ValueError,TypeError,KeyError) as exc:
             attempts.append({"tier":tier,"state":"style_review_unavailable","error_type":type(exc).__name__,"timing_proof":timing,"story":story})
             write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
@@ -685,11 +689,18 @@ def edit(llm,data,items):
         record={"tier":tier,"original_story_sha256":signature(original),"style":style,"story":story,"timing_proof":timing}
         attempts.append(record)
         write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
-        if style["state"]!="passed" and 0<len(set(style["weak_sentences"]))<=8:
+        if style["state"]!="passed" and (recovered is None or tier in ranked[:2]):
             try:
-                revised=patch_story(llm,data,story,tier,style["weak_sentences"],style["revision"])
+                # A nonempty feedback string with missing or excessive
+                # sentence IDs used to silently suppress all improvement.
+                # Actual source-aware bounded ranges address the story, not
+                # merely the reviewer output formatting.
+                import sys
+                from long_whole_polish import polish_story
+                revised=polish_story(sys.modules[__name__],data,story,tier,style)
                 checked=style_review(llm,data["scope"],revised,excluded)
                 record["repair_review"]=checked
+                record["repair_story"]=revised
                 if checked["weighted_score"]>=style["weighted_score"] and all(checked["scores"][k]>=style["scores"][k]-1 for k in team.WEIGHTS):
                     story,style=revised,checked
             except (RuntimeError,ValueError,TypeError,KeyError) as exc:
@@ -765,11 +776,20 @@ def main():
     stage=os.environ["PURFFLE_LONG_STAGE"]
     if stage=="research":
         research(identity)
-    elif stage in ("recover_writer","retry_writer","resume_all"):
+    elif stage in ("recover_writer","retry_writer","resume_all","resume_polish"):
         origin={**identity,"revision":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_SHA"],
                 "run_id":os.environ["PURFFLE_WHOLE_WRITER_ORIGIN_RUN"]}
         data=team.load_bundle(INPUT/"research.json",origin)
-        if stage=="resume_all":
+        if stage=="resume_polish":
+            import sys
+            from long_whole_polish import restore_editor_checkpoint
+            prior_scope={**identity,"revision":os.environ["PURFFLE_WHOLE_EDITOR_ORIGIN_SHA"],
+                        "run_id":os.environ["PURFFLE_WHOLE_EDITOR_ORIGIN_RUN"]}
+            items,ranked,ranking,styles=restore_editor_checkpoint(sys.modules[__name__],data,
+                os.environ["PURFFLE_WHOLE_EDITOR_RECOVERY"],prior_scope)
+            current={**data,"scope":identity,"research_origin":origin}
+            edit(team.Local(),current,items,recovered=(ranked,ranking,styles))
+        elif stage=="resume_all":
             items=resume_all_writers(data,os.environ["PURFFLE_WHOLE_WRITER_RECOVERY"],identity)
             # Keep original candidate evidence, but scope approval to this run.
             current={**data,"scope":identity,"research_origin":origin}

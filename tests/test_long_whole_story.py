@@ -191,7 +191,59 @@ def test_editor_considers_short_story_and_keeps_style_gate(tmp_path,monkeypatch)
         seen.append(spoken)
         return {"state":"rejected","weighted_score":81,"weak_sentences":[]}
     monkeypatch.setattr(whole,"style_review",style)
+    import long_whole_polish
+    monkeypatch.setattr(long_whole_polish,"polish_story",lambda *a: (_ for _ in ()).throw(ValueError("mock rejected repair")))
     monkeypatch.setattr(whole,"fact_review",lambda *a:pytest.fail("rejected style must not reach fact approval"))
     with pytest.raises(RuntimeError,match="independent style and factual gates"):
         whole.edit(None,data,items)
     assert seen==[story]
+
+
+def test_polish_changes_only_declared_ranges_and_preserves_every_other_sentence(monkeypatch):
+    from long_whole_polish import apply_revisions
+    story=sample_story()
+    identity={"topic":"How do lions hunt?","language":"en"}
+    monkeypatch.setattr(whole,"validate_story",lambda story,identity:story)
+    original=whole.sentences(story)
+    raw={"editorial_summary":"Improve hook and payoff","revisions":[
+        {"first_sentence":"1","last_sentence":"2","replacement":"A better opening.","reason":"Clear hook"},
+        {"first_sentence":"69","last_sentence":"70","replacement":"A better ending.","reason":"Specific payoff"}]}
+    revised,covered=apply_revisions(whole,story,identity,raw)
+    assert revised==" ".join(["A better opening."]+original[2:68]+["A better ending."])
+    assert covered==92
+
+def test_polish_rejects_overlap_or_excessive_scope(monkeypatch):
+    from long_whole_polish import apply_revisions
+    monkeypatch.setattr(whole,"validate_story",lambda story,identity:story)
+    story=sample_story()
+    identity={"topic":"How do lions hunt?","language":"en"}
+    def row(a,b):
+        return {"first_sentence":str(a),"last_sentence":str(b),"replacement":"New sentence.","reason":"Edit"}
+    for rows in ([row(1,8),row(7,12),row(69,70)],
+                 [row(1,18),row(19,36),row(69,70)],
+                 [row(1,2),row(3,4)]):
+        with pytest.raises(ValueError):
+            apply_revisions(whole,story,identity,{"editorial_summary":"Polish","revisions":rows})
+
+def test_recovered_negative_editor_review_is_not_replayed_as_approval(tmp_path,monkeypatch):
+    from local_llm import WRITER_TEAM,local_model_id
+    story=sample_story()
+    tier=WRITER_TEAM[0]
+    items={tier:{"story":story,"model":local_model_id(tier),
+                 "timing_proof":{"state":"actual_piper_duration_outside_target","seconds":469.0}}}
+    identity={"topic":"How do lions hunt?","language":"en"}
+    saved={"state":"rejected","weighted_score":80,"weak_sentences":[],"revision":"Tighten hook."}
+    monkeypatch.setattr(whole,"OUT",tmp_path)
+    monkeypatch.setattr(whole,"validate_duration_proof",lambda *a,**k:None)
+    monkeypatch.setattr(whole,"blind_rank",lambda *a:pytest.fail("saved blind comparison must not rerun"))
+    monkeypatch.setattr(whole,"style_review",lambda *a:pytest.fail("unchanged negative draft must not be rescored"))
+    monkeypatch.setattr(whole,"fact_review",lambda *a:pytest.fail("unapproved story must not reach factual approval"))
+    import long_whole_polish
+    seen=[]
+    def reject_polish(*args):
+        seen.append(args[-1])
+        raise ValueError("invalid polish")
+    monkeypatch.setattr(long_whole_polish,"polish_story",reject_polish)
+    with pytest.raises(RuntimeError,match="independent style and factual gates"):
+        whole.edit(None,{"scope":identity},items,recovered=([tier],{"selector_models":["local:independent"]},{tier:saved}))
+    assert seen==[saved]
