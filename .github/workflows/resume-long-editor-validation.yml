@@ -80,8 +80,17 @@ jobs:
           run-id: 47501141890
           github-token: ${{ github.token }}
           path: long-ranking-recovery
-      - name: Recover blind ranking, revise weak segments and independently review
+      - name: Restore best rejected complete story from prior long test
+        uses: actions/download-artifact@v4
+        with:
+          name: long-editor-diagnostics
+          run-id: 47508003598
+          github-token: ${{ github.token }}
+          path: long-story-recovery
+      - name: Recover prior draft and rebuild source-led story arc
         env:
+          PURFFLE_LONG_STORY_RECOVERY: long-story-recovery
+          PURFFLE_LONG_STORY_ORIGIN_RUN: '47508003598'
           PURFFLE_LONG_RANKING_RECOVERY: long-ranking-recovery
           PURFFLE_LONG_STAGE: editor
           PURFFLE_PARALLEL_WRITER_DIR: long-stage-writers

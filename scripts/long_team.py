@@ -890,6 +890,11 @@ def edit(llm,research_data,items):
         ranked,ranking=blind_rank(llm,research_data,items)
         saved_styles={}
     excluded.update(ranking["selector_models"])
+    story_recovery=os.getenv("PURFFLE_LONG_STORY_RECOVERY")
+    if story_recovery:
+        import sys
+        from long_story_rescue import run
+        return run(sys.modules[__name__],llm,research_data,items,ranked,ranking,excluded,story_recovery)
     research_data=editorial_reference_view(research_data)
     write(OUT/"editorial-reference-view.json",{"groups":[[{"id":s["id"],"url":s["url"],"title":s["title"]} for s in g] for g in research_data["groups"]],
           "policy":research_data.get("editorial_reference_policy","original_research")})

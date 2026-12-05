@@ -186,3 +186,24 @@ def test_long_revision_falls_back_only_to_pinned_team_and_preserves_partial(monk
     monkeypatch.setattr(long_team,"validate_script",lambda *a:True)
     result=long_team.revised_chapters(Fake(),data,chapters,"qwen35_35b",{"weak_chapters":["1","3","4"],"revision":"Improve flow"})
     assert [i+1 for i in range(14) if result[i]!=chapters[i]]==[1]
+
+
+def test_source_story_plan_requires_seven_beats_and_distinct_real_passages():
+    import long_team
+    from long_story_rescue import validate_story_plan
+    sources={"a":{"url":"https://example.org/a"},"b":{"url":"https://example.org/b"}}
+    passages={f"p{i}":("a" if i%2 else "b",f"An actual retrieved passage number {i}.") for i in range(1,15)}
+    def segment(i):
+        return {"title":f"Distinct segment {i}","focus":f"New insight {i}",
+                "visual_subject":"lion","visual_search_query":"lion close up","passage_id":f"p{i}"}
+    plan={f"beat_{i}":{"beat":f"Story beat {i}","first":segment(2*i-1),"second":segment(2*i)} for i in range(1,8)}
+    result=validate_story_plan(long_team,plan,sources,passages)
+    assert len(result)==14 and result[0]["quote"]==passages["p1"][1]
+    import copy
+    for invalid in ("p1","invented"):
+        bad=copy.deepcopy(plan)
+        bad["beat_7"]["second"]["passage_id"]=invalid
+        with pytest.raises(ValueError):
+            validate_story_plan(long_team,bad,sources,passages)
+    with pytest.raises(ValueError):
+        validate_story_plan(long_team,{k:v for k,v in plan.items() if k!="beat_7"},sources,passages)
