@@ -10,3 +10,5 @@ The first development benchmark is en|How do lions hunt and survive in the wild?
 
 
 Long research now retrieves complementary animal-behavior and habitat evidence before source screening. Art/history collisions are excluded, literal passage IDs must support at least two independent references and two complementary facets, and compound hunting/survival questions must cover both facets. Chapter-level independent factual review remains mandatory. This change is confined to the long path; the existing Shorts source gate is unchanged.
+
+The source selector uses three fixed evidence slots rather than a variable-length array. Every slot must refer to a real distinct passage, and at least two sources must contribute. Invalid selections are recorded and retried once; there is no automatic approval. Known animal-name collisions (sea lions, fictional lions and human hunting) are rejected in the long documentary path.

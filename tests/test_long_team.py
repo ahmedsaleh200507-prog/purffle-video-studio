@@ -54,3 +54,22 @@ def test_compound_animal_question_has_distinct_retrieval_facets():
     assert any("lion hunting behavior" in qs for _,qs in rows)
     assert any("lion social behavior" in qs for _,qs in rows)
     assert documentary_facets(topic)==["hunting","survival"]
+
+
+def test_long_lion_research_rejects_remaining_real_wrong_domain_titles():
+    from long_team import documentary_reference_ok
+    topic="How do lions hunt and survive in the wild?"
+    for title in ("Sea lion","South American sea lion","Steller sea lion","The Lion King","Big-game hunting","Bunting (animal behavior)"):
+        assert not documentary_reference_ok(topic,{"title":title,"url":"https://example.org/ref","excerpt":"Lions are mentioned in this reference. "*8})
+
+def test_fixed_source_slots_require_distinct_real_passages_and_sources():
+    from long_team import source_selection_slots,validate_source_selection
+    slots=source_selection_slots("How do lions hunt and survive in the wild?")
+    assert set(slots)=={"hunting","survival","supporting_evidence"}
+    passages={"p1":("zoo-a","actual hunting passage"),"p2":("zoo-b","actual survival passage"),
+              "p3":("zoo-a","actual context passage"),"p4":("zoo-a","another passage")}
+    valid={"hunting":"p1","survival":"p2","supporting_evidence":"p3"}
+    assert validate_source_selection(valid,slots,passages)["zoo-b"][0]["quote"]=="actual survival passage"
+    for bad in ({"hunting":"p1"},{**valid,"survival":"none"},{**valid,"survival":"p1"},{**valid,"survival":"p4"},{**valid,"survival":"invented"}):
+        with pytest.raises(ValueError):
+            validate_source_selection(bad,slots,passages)
