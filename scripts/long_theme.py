@@ -1,0 +1,155 @@
+"""Independent landscape theme montage for long documentaries.
+
+Uses existing licensed video providers and local frame checks. Search chapter
+themes, never individual spoken sentences. No images, loops, time stretch,
+or script changes. Select only from actually verified candidate intervals.
+"""
+import os
+import time
+from pathlib import Path
+
+def native_landscape(q):
+    w,h=int(q["width"]),int(q["height"])
+    return w>=1920 and h>=1080 and min(w,h*16/9)>=1920-1e-6 and min(h,w*9/16)>=1080-1e-6
+
+def theme_queries(chapter):
+    subject=chapter["visual_subject"].strip()
+    return list(dict.fromkeys([chapter["visual_search_query"],subject,subject+" close up",
+                               subject+" wide shot",subject+" moving"]))
+
+def collect_chapter(index,seconds,chapter,topic,seen,work,registry):
+    from long_video import LONG_STOCK_PROVIDERS,long_visual_verifier
+    from long_sentence_plan import crop_proof
+    from footage_search import discover,topic_source_order
+    from media_validation import (VideoDownloader,QualityValidator,SceneMatcher,use_media_deadline,
+                                  download_hd_variant,reject_offtopic_science_source)
+    from video_sources import LicenseValidator
+    from geography_policy import named_regions,specific,scoped_queries,require_geography
+    from era_policy import scene_era,footage_allowed
+    from hybrid_visual import synthetic_metadata
+    from hybrid_subject_guard import animal_metadata_conflict,explicit_subject_metadata_conflict
+    from scene_relevance import non_scene_metadata
+    from staged_visual_review import graphic_wildlife_metadata,camera_origin_review
+    from topic_footage import words
+    from theme_montage import choose_best_theme_indices,allocate_durations
+    from PIL import ImageOps
+    from media_validation import _frame
+    from production_checkpoint import digest,write
+    subject=chapter["visual_subject"]
+    # Preserve explicitly requested location, not a location guessed by a
+    # search phrase. Explicit chapter title locations remain binding.
+    regions=specific(named_regions(topic)|named_regions(chapter["title"]))
+    era=scene_era({"title":chapter["title"],"time":""})
+    sources=topic_source_order(topic,[s for s in LONG_STOCK_PROVIDERS if s in registry.enabled])
+    queries=scoped_queries(theme_queries(chapter),regions)
+    matcher=SceneMatcher(threshold=.22)
+    dl=VideoDownloader(cache_dir=work/"downloads",max_bytes=175*1024*1024,
+                       max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
+    validator=QualityValidator(min_short_side=1080)
+    deadline=time.monotonic()+360
+    attempted=set()
+    rows=[]
+    rejects=[]
+    hashes=set()
+    wanted=min(9.,max(5.,seconds/7+.5))
+    # Prefer six-to-nine-second actual moving intervals and compare surplus
+    # choices when measured chapter speech already has sufficient coverage.
+    for query in queries:
+        if time.monotonic()>=deadline or len(rows)>=12:
+            break
+        if sum(r[1] for r in rows)>=seconds and len(rows)>=min(12, max(4,int(seconds/5)+1)):
+            break
+        offers=[]
+        for source,items in discover(registry,sources,[query],min(deadline,time.monotonic()+18)):
+            offers.extend(items)
+        offers.sort(key=lambda i:(not bool(words(subject)&words(i.text)),
+            i.width<1920 or i.height<1080,sources.index(i.source),i.rank))
+        tries=0
+        for item in offers:
+            key=(item.source,str(item.id))
+            if key in seen or key in attempted or item.kind!="video":
+                continue
+            if len(rows)>=12 or tries>=6 or len(attempted)>=30 or time.monotonic()>=deadline:
+                break
+            text=str(item.text)
+            lic=item.extra.get("license")
+            if (not LicenseValidator.validate(lic) or lic.get("attribution_required")
+                    or not words(subject)&words(text) or synthetic_metadata(text)
+                    or non_scene_metadata(topic,text) or graphic_wildlife_metadata(topic,text)
+                    or animal_metadata_conflict(topic,text) or explicit_subject_metadata_conflict(topic,text)
+                    or not footage_allowed(item.source,era,text,item.extra.get("recorded_date",""))):
+                continue
+            attempted.add(key)
+            tries+=1
+            try:
+                geo=require_geography(regions,text)
+                reject_offtopic_science_source(topic,text)
+                with use_media_deadline(min(deadline,time.monotonic()+100)):
+                    path,q=download_hd_variant(item,dl,validator,need=3.5,
+                        segment_seconds=wanted+.5,check=native_landscape,allow_shorter=True)
+                    span=min(wanted,float(q["duration"])-.2)
+                    if span<3.0 or not native_landscape(q):
+                        raise ValueError("insufficient native landscape footage")
+                    sha=digest(path)
+                    if sha in hashes or ("sha256",sha) in seen:
+                        raise ValueError("duplicate verified media bytes")
+                    # Use exact chapter theme subject, not a claim that the
+                    # stock clip depicts an invisible process or historical event.
+                    match=long_visual_verifier(path,text,span,matcher=matcher,expected_subject=subject,visual_query=subject)
+                    crop=crop_proof(path,span,subject,subject,matcher)
+                    if crop.get("verified") is not True:
+                        raise ValueError("missing landscape proof")
+                    sig=crop.get("siglip_shadow_review",{})
+                    if sig.get("state")=="observed" and sig.get("matching_frames")==0:
+                        raise ValueError("independent crop subject contradiction")
+                    frames=[ImageOps.fit(_frame(path,t,448,preserve_aspect=True),(448,252))
+                            for t in (.15,span*.45,span*.8)]
+                    origin=camera_origin_review(frames,subject,matcher._similarities)
+                    if origin["state"]=="contradicted":
+                        raise ValueError("synthetic or graphic actual crop")
+                    # Ranking is an engineering preference after real checks,
+                    # not a probability of retention or event proof.
+                    score=round(50*min(1.,max(0.,float(match.get("visual_score") or 0))/.35)
+                                +25*crop["matching_moments"]/3
+                                +15*min(1.,float(q.get("motion_score",0))/20)
+                                +10*min(1.,float(q.get("detail_score",0))/30),2)
+                hashes.add(sha)
+                credit={"source":item.source,"id":item.id,"creator":lic["creator"],"license":lic["id"],
+                        "license_url":lic["url"],"source_page":lic["source_page"],"attribution_required":False,
+                        "query":query,"subject":subject,"chapter":index+1,"metadata_text":text[:400],
+                        "visual_check":"local_clip_screening","visual_score":match.get("visual_score"),
+                        "landscape_crop_proof":crop,"camera_origin_review":origin,"geography_evidence":geo,
+                        "era_policy":era,"recorded_date":item.extra.get("recorded_date",""),
+                        "media_type":"video","visual_role":"illustrative_subject_only","reused":False,
+                        "source_offset_seconds":0.,"sha256":sha,"verified_seconds":span,"theme_rank":score}
+                rows.append((path,span,credit))
+                print("[LONG THEME VERIFIED]",index+1,item.source,item.id,round(span,2),score,flush=True)
+            except Exception as exc:
+                # Avoid recording signed URLs or credentials from transport errors.
+                rejects.append({"source":item.source,"id":item.id,"error_type":type(exc).__name__})
+        if len(attempted)>=30:
+            break
+    report={"chapter":index+1,"theme":subject,"target_seconds":seconds,"candidate_count":len(rows),
+            "verified_seconds":sum(r[1] for r in rows),"rejections":rejects,
+            "candidates":[{"source":r[2]["source"],"id":r[2]["id"],"seconds":r[1],"rank":r[2]["theme_rank"]} for r in rows]}
+    report_path=Path(work)/f"theme-{index+1:02d}.json"
+    write(report_path,report)
+    if not rows or sum(r[1] for r in rows)+1e-6<seconds:
+        raise RuntimeError("long theme has insufficient independently verified video seconds")
+    scores=[r[2]["theme_rank"] for r in rows]
+    keep=choose_best_theme_indices(seconds,[r[1] for r in rows],scores,[r[2]["query"] for r in rows],set(range(len(rows))))
+    keep=sorted(keep,key=lambda i:(scores[i],-i),reverse=True)
+    durations=allocate_durations(seconds,[rows[i][1] for i in keep])
+    selected=[]
+    for i,cut in zip(keep,durations):
+        path,span,credit=rows[i]
+        credit["shot_seconds"]=cut
+        if cut>span+1e-6:
+            raise RuntimeError("long cut exceeds verified interval")
+        seen.update(((credit["source"],str(credit["id"])),("sha256",credit["sha256"])))
+        selected.append((path,span,credit))
+    report.update(state="selected",selected_ids=[r[2]["id"] for r in selected],
+                  longest_cut_seconds=max(durations),selection_policy="bounded_verified_theme_combination",
+                  independent_visual_timeline=True)
+    write(report_path,report)
+    return selected

@@ -640,6 +640,7 @@ def main():
     revision=os.getenv("GITHUB_SHA") or run(["git","rev-parse","HEAD"],10).strip()
     checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
     os.environ["PURFFLE_SCRIPT_CHECKPOINT"]=str(checkpoint.root)
+    team=os.getenv("PURFFLE_LONG_TEAM")=="1"
     stage="preflight"
     try:
         from english_reference_policy import enforce_english_reference_only
@@ -654,18 +655,27 @@ def main():
             print("[LONG SOURCES FALLBACK]", str(exc), flush=True)
         stage="script"
         identity=[a.topic,a.language]
-        text=checkpoint.get("complete-script",identity)
-        if text is None:
-            text=chapters(a.topic,a.language)
+        if team:
+            from long_team import load_bundle,scope,validate_approved
+            approval=load_bundle(os.environ["PURFFLE_LONG_APPROVED"],scope(a.topic,a.language))
+            text=validate_approved(approval)
+            save(output/"editorial-approval.json",approval)
+            report["editorial_score"]=approval["style"]["weighted_score"]
+            report["script_policy"]="long_team_practical"
+            print("[LONG APPROVED SCRIPT] exact reviewed narration restored",flush=True)
         else:
-            print("[SCRIPT RESUME] complete script",flush=True)
+            text=checkpoint.get("complete-script",identity)
+            if text is None:
+                text=chapters(a.topic,a.language)
+            else:
+                print("[SCRIPT RESUME] complete script",flush=True)
         from long_quality_gate import verify_narration
         preliminary_qa=verify_narration(text,a.language)
         checkpoint.put("complete-script",identity,text)
         save(output/"script.json",{"language":a.language,"chapters":text})
         save(output/"script-quality.json",preliminary_qa)
         stage="fixed_piper_voice"
-        scene_groups={} if os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
+        scene_groups={} if not team and os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
         audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups)
         with (output/"captions.srt").open("w",encoding="utf8") as f:
             for j,(start,end,line) in enumerate(subs,1):
@@ -686,7 +696,7 @@ def main():
             completed_manifest.append({"index":index,"path":str(path.resolve()),"sha256":digest(path)})
             write(manifest,completed_manifest)
         for i,(wav,seconds) in enumerate(audio):
-            chapter_identity=[text[i],digest(wav),a.language]
+            chapter_identity=[text[i],digest(wav),a.language]+(["verified-theme-only-v1"] if team else [])
             key=f"chapter-{i+1:02d}"
             saved=checkpoint.get_file(key,chapter_identity,".mp4")
             if saved:
@@ -707,6 +717,8 @@ def main():
                         still_ids.add(source_id)
                     else:
                         used.add(source_id)
+                        if team and credit.get("sha256"):
+                            used.add(("sha256",credit["sha256"]))
                 if info["recovery"]:
                     recovery_chapters.append(i+1)
                 resumed_chapters.append(i+1)
@@ -739,7 +751,10 @@ def main():
                     visual_plan_report.append({"chapter":i+1,"state":"chapter_level_review_only"})
                 save(output/"timed-visual-plan.json",visual_plan_report)
             try:
-                if timed_plan:
+                if team:
+                    from long_theme import collect_chapter
+                    clips=collect_chapter(i,seconds,text[i],a.topic,used,work,registry)
+                elif timed_plan:
                     clips=[]
                     for shot in timed_plan:
                         try:
@@ -791,8 +806,8 @@ def main():
                 print("[LONG CHAPTER RECOVERY]", i+1, type(exc).__name__, flush=True)
                 stage=f"recover_chapter_{i+1}"
                 try:
-                    if timed_plan:
-                        raise RuntimeError("Timed scene missing; retry from checkpoint")
+                    if team or timed_plan:
+                        raise RuntimeError("Verified theme footage missing; retry from checkpoint without changing narration")
                     scene,chapter_credits=render_recovery(
                         i+1,wav,seconds,{**text[i],"topic":a.topic},work,still_ids,run)
                     was_recovery=True
@@ -829,6 +844,11 @@ def main():
         report.update(resumed_chapters=resumed_chapters,failed_chapters=failed_chapters,
                       completed_chapters=len(scenes))
         save(output/"credits.json",credits)
+        if team:
+            theme_reports=[]
+            for path in sorted(work.glob("theme-*.json")):
+                theme_reports.append(json.loads(path.read_text(encoding="utf-8")))
+            save(output/"theme-montage-report.json",theme_reports)
         if failed_chapters or len(scenes)!=14:
             raise RuntimeError("documentary has missing chapters; verified completed chapters saved: "+str(failed_chapters))
         stage="final_mp4"
@@ -849,6 +869,8 @@ def main():
         save(output/"media-mix.json",mix)
         report["media_mix"]=mix
         from long_quality_gate import verify_finished
+        if team and (recovery_chapters or any(c.get("media_type")!="video" for c in credits)):
+            raise RuntimeError("long team rejects mixed-media recovery")
         publishing_qa=({**preliminary_qa,
             "publication_quality":"review_mixed_media",
             "photo_uses":sum(c.get("media_type")=="photo" for c in credits),
