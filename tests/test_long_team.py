@@ -93,3 +93,29 @@ def test_long_outline_does_not_accept_missing_or_duplicate_chapters():
         normalize_team_outline({"sections":[row]*14})
     with pytest.raises(ValueError):
         normalize_team_outline({"sections":[row]*13})
+
+
+def test_long_fixed_blind_ranking_needs_all_candidates():
+    from long_team import fixed_ranking_rows
+    row={"scores":{k:"9" for k in WEIGHTS},"reason":"Engaging, coherent spoken storytelling."}
+    raw={"candidate_1":row,"candidate_2":row}
+    rows=fixed_ranking_rows(raw,["1","2"])
+    assert [r["id"] for r in rows]==["1","2"]
+    assert rows[0]["scores"]["hook"]==9
+    for bad in ({"candidate_1":row},{**raw,"candidate_3":row},
+                {**raw,"candidate_2":{**row,"scores":{k:"11" for k in WEIGHTS}}}):
+        with pytest.raises(ValueError):
+            fixed_ranking_rows(bad,["1","2"])
+
+def test_long_fixed_fact_review_never_passes_missing_chapter_or_evidence():
+    from long_team import fixed_fact_rows
+    sentences={"1":{"1":"Lions live in prides."},"2":{"1":"They hunt prey."}}
+    valid={"supported":True,"source_ids":["real"],"bad_sentences":[],"reason":"Supported by reference."}
+    raw={"chapter_1":valid,"chapter_2":valid}
+    assert len(fixed_fact_rows(raw,sentences,{"real"}))==2
+    for bad in ({"chapter_1":valid},{**raw,"chapter_2":{**valid,"source_ids":[]}},
+                {**raw,"chapter_2":{**valid,"source_ids":["invented"]}}):
+        with pytest.raises(ValueError):
+            fixed_fact_rows(bad,sentences,{"real"})
+    negative={**valid,"supported":False,"bad_sentences":["1"],"reason":"Incorrect material claim."}
+    assert not fixed_fact_rows({**raw,"chapter_2":negative},sentences,{"real"})[1]["supported"]
