@@ -37,6 +37,7 @@ AUTHOR_BRIEF=(
     "Tell a story, do not teach a lesson. Begin with a concrete surprising real detail that the listener immediately wants to understand. "
     "Offer a satisfying answer early and let it naturally open another discovery. Build the narrative with vivid action, "
     "choices, consequences and interesting contrasts in everyday spoken language. Make discoveries rather than lists of information. "
+    "Academic, formal, textbook-like and unnecessarily difficult narration is prohibited. Speak naturally to a curious viewer, not a specialist: use everyday words, short clear sentences, concrete examples, action and consequences. Do not recite definitions, research methods, citations, technical classifications or abstract explanations. If a necessary technical term cannot be avoided, immediately explain it in ordinary language through a concrete example. Simplify the wording, never distort the facts. Every passage should give the viewer a reason to keep listening. "
     "Use scientific evidence as the foundation, not a lecture format; never invent facts, numbers, animal intentions or guaranteed outcomes. "
     "No filler to hit a duration, no forced question template, no empty suspense, no redundant recap. Finish with one memorable insight."
 )

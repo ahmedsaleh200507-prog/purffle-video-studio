@@ -489,6 +489,7 @@ def draft(data,tier):
                 "You choose the storytelling structure freely. The viewer should immediately discover a concrete surprising contrast or question, receive a useful answer early, then keep discovering new insights. "
                 "Follow a natural cause-and-effect story that develops rather than repeating the same idea. "
                 "Every paragraph adds meaningful new information or a new perspective; use seamless transitions. "
+                "Academic, formal, textbook-like and unnecessarily difficult narration is prohibited. Speak naturally to a curious viewer, not a specialist: use everyday words, short clear sentences, concrete examples, action and consequences. Do not recite definitions, research methods, citations, technical classifications or abstract explanations. If a necessary technical term cannot be avoided, immediately explain it in ordinary language through a concrete example. Simplify the wording, never distort the facts. Every passage should give the viewer a reason to keep listening. "
                 "Use vivid, accessible language, varied sentence rhythm, comparisons and interesting real details. "
                 "Finish with a memorable payoff that resolves the original question. "
                 "Ten minutes is an approximate goal; a shorter complete story is preferable to padding. Do not pad with repeated facts, generic suspense or reintroductions. "

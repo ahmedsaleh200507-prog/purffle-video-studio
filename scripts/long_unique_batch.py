@@ -227,6 +227,7 @@ def prepare():
             "Write ONE engaging, original spoken YouTube documentary in English, not a lecture. "
             "Open on a specific surprising real observation or question and answer it early, then keep the viewer discovering new things. "
             "Use vivid examples, simple everyday language, meaningful consequences and natural transitions. "
+            "Academic, formal, textbook-like and unnecessarily difficult narration is prohibited. Speak naturally to a curious viewer, not a specialist: use everyday words, short clear sentences, concrete examples, action and consequences. Do not recite definitions, research methods, citations, technical classifications or abstract explanations. If a necessary technical term cannot be avoided, immediately explain it in ordinary language through a concrete example. Simplify the wording, never distort the facts. Every passage should give the viewer a reason to keep listening. "
             "Avoid repetitive abstractions, academic jargon and padding. Use only supportable facts; do not invent statistics, quotes, events or guarantees. "
             "Answer the central question fully. Aim at roughly 1300-1600 words, but prioritize interest over exact length. "
             "Return the entire continuous narration in the story JSON string, no headings or notes.",

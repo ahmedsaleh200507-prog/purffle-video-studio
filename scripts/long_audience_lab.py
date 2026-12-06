@@ -36,6 +36,7 @@ AUTHOR_BRIEF=(
     "Build tension through real choices and consequences, contrasting what an animal can do with what it must do to survive. "
     "Use vivid specific examples, accessible everyday words, varied sentence rhythm, and clear cause-and-effect. "
     "Every substantial passage should reveal something new that matters to the central question. "
+    "Academic, formal, textbook-like and unnecessarily difficult narration is prohibited. Speak naturally to a curious viewer, not a specialist: use everyday words, short clear sentences, concrete examples, action and consequences. Do not recite definitions, research methods, citations, technical classifications or abstract explanations. If a necessary technical term cannot be avoided, immediately explain it in ordinary language through a concrete example. Simplify the wording, never distort the facts. Every passage should give the viewer a reason to keep listening. "
     "Explain unfamiliar scientific ideas simply without academic jargon. Avoid lists of unrelated facts, repeated metaphors, "
     "unnecessary conservation tangents, generic morals, artificial suspense or claims about an animal's hidden intentions. "
     "Use the supplied evidence; never invent numbers, events, or guarantees. Local studies are local and models are predictions. "
