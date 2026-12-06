@@ -1,0 +1,125 @@
+name: Resume lion documentary with broader verified footage coverage
+on:
+  push:
+    branches: [validation/long-documentary-team]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+  GROQ_API_KEY: ''
+  GEMINI_API_KEY: ''
+  NVIDIA_API_KEY: ''
+  PURFFLE_LOCAL_LLM: '1'
+  PURFFLE_LOCAL_ONLY: '1'
+  PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
+  PURFFLE_LOCAL_QUALITY: '1'
+  PURFFLE_LOCAL_PROFILE: ranked
+  PURFFLE_WRITER_TEAM: '1'
+  PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
+  PURFFLE_CLOUD_MODEL_ROUTER: '1'
+  PURFFLE_EVIDENCE_ANCHORS: '1'
+  PURFFLE_ANSWER_FIRST_RESEARCH: '1'
+  PURFFLE_SCIENCE_POLICY: practical
+  PURFFLE_SIGLIP_REVIEW: '1'
+  PURFFLE_VLM_SHADOW: '1'
+  PURFFLE_NO_ATTRIBUTION: '1'
+  PURFFLE_LONG_STOCK_HD_VARIANTS: '1'
+  PURFFLE_LONG_TEAM: '1'
+  PURFFLE_TIMED_LONG_SCENES: '0'
+  HF_HOME: ${{ github.workspace }}/.cache/huggingface
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  TOKENIZERS_PARALLELISM: 'false'
+  UPLOAD: 'false'
+  PURFFLE_LONG_UNIQUE_BATCH: '1'
+  PURFFLE_LION_RECOVERY: '1'
+  PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
+jobs:
+  lion:
+    if: contains(github.event.head_commit.message, '[lion-coverage-recovery]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PURFFLE_BATCH_SLOT: lion
+      LONG_SLOT_TOPIC: 'en|How do lions hunt and survive in the wild?'
+      PURFFLE_LONG_PREVIEW: batch-preview/preview.json
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+      EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+      PURFFLE_PREVIEW_RAW_SHA: '993129825ddb4bae223a2d2c2ea6cdba5c13a46ede04d378282c23a0277aa87d'
+      PURFFLE_PREVIEW_STORY_SHA: 'af538ef36ec7e1b62fe13def02527b1667c48ee7b2d38251ca753e5e4abb5992'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned dependencies
+        run: |
+          python -m pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1' pytest
+      - name: Install FFmpeg if needed
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+      - name: Verify new unique-footage and existing long contracts
+        run: |
+          for name in ${!PURFFLE_@}; do unset "$name"; done
+          python -m compileall -q scripts
+          python -m pytest -q tests/test_long_lion_recovery.py tests/test_long_unique_batch.py tests/test_long_whole_story.py tests/test_long_team.py tests/test_long_generic.py tests/test_long_quality_gate.py tests/test_long_video_pipeline.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: documentary-lion
+          run-id: 47665943568
+          github-token: ${{ github.token }}
+          path: lion-recovery-input
+      - name: Restore verified original voice and four completed chapters
+        run: python scripts/long_lion_recovery.py
+      - name: Render real landscape video with unique footage
+        run: python scripts/long_video.py --topic "${LONG_SLOT_TOPIC#*|}" --language "${LONG_SLOT_TOPIC%%|*}"
+      - name: Verify actual MP4 and no repeated credits
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess
+          from long_unique_batch import previous,validate_credits
+          p=pathlib.Path("long_video_output/result")
+          report=json.loads((p/"report.json").read_text())
+          credits=json.loads((p/"credits.json").read_text())
+          preview=json.loads(pathlib.Path("batch-preview/preview.json").read_text())["data"]
+          script=json.loads((p/"script.json").read_text())
+          assert script["chapters"]==preview["chapters"]
+          assert " ".join(c["narration"] for c in script["chapters"])==preview["story"]
+          assert report["status"]=="review" and report["publication_ready"] is False
+          assert report["completed_chapters"]==len(preview["chapters"])
+          assert json.loads((p/"output-qa.json").read_text())["state"]=="passed"
+          assert credits and all(c["media_type"]=="video" for c in credits)
+          validate_credits(credits,previous()["credits"])
+          mp4=p/"long-video.mp4"
+          assert mp4.is_file() and mp4.stat().st_size>1000
+          data=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(mp4)]))
+          assert any(x.get("width")==1920 and x.get("height")==1080 and x.get("codec_name")=="h264" for x in data["streams"])
+          assert any(x.get("codec_name")=="aac" for x in data["streams"])
+          PY
+      - name: Preserve cumulative exclusion ledger even after partial render
+        if: always()
+        run: python scripts/long_unique_batch.py ledger
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: batch-ledger-lion-recovery
+          path: batch-ledger/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: documentary-lion-recovery
+          path: |
+            long_video_output/result/
+            long_video_output/checkpoints/
+            batch-preview/
+          retention-days: 7

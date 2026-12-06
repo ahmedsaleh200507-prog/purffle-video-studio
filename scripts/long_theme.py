@@ -75,6 +75,10 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     subject=chapter["visual_subject"]
     from long_unique_batch import enabled as batch_enabled
     unique=batch_enabled()
+    from long_lion_recovery import enabled as lion_recovery_enabled
+    recovery=unique and lion_recovery_enabled()
+    if recovery:
+        from long_lion_recovery import extra_themes,landscape,choose_coverage
     if unique:
         from long_unique_batch import themes,slot,metadata_ok,subject_guard,fingerprint,collision,remember
     # Preserve explicitly requested location, not a location guessed by a
@@ -83,27 +87,41 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     era=scene_era({"title":chapter["title"],"time":""})
     sources=topic_source_order(topic,[s for s in LONG_STOCK_PROVIDERS if s in registry.enabled])
     if unique:
-        queries=[(s,q) for s,raw in themes(chapter,slot()) for q in scoped_queries([raw],regions)]
+        theme_pairs=themes(chapter,slot())
+        if recovery:
+            theme_pairs=list(dict.fromkeys([*extra_themes(chapter),*theme_pairs]))
+        queries=[(s,q) for s,raw in theme_pairs for q in scoped_queries([raw],regions)]
     else:
         queries=[(subject,q) for q in scoped_queries(theme_queries(chapter),regions)]
     matcher=SceneMatcher(threshold=.22)
     dl=VideoDownloader(cache_dir=work/"downloads",max_bytes=175*1024*1024,
                        max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
-    validator=QualityValidator(min_short_side=1080)
-    deadline=time.monotonic()+(900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
+    validator=QualityValidator(min_short_side=720 if recovery else 1080)
+    framing=landscape if recovery else native_landscape
+    deadline=time.monotonic()+(1500 if recovery else 900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
     attempted=set()
     rows=[]
     rejects=[]
     hashes=set()
-    wanted=min(15.,max(8.,seconds/4+.5)) if unique else min(9.,max(5.,seconds/7+.5))
+    wanted=min(26.,max(16.,seconds/2+1)) if recovery else min(15.,max(8.,seconds/4+.5)) if unique else min(9.,max(5.,seconds/7+.5))
     candidate_seen=set(seen)
-    max_attempts=80 if unique else 30
+    max_attempts=180 if recovery else 80 if unique else 30
+    capacity=lambda:sum(r[1] for r in rows)
+    if recovery and preview_bank is not None:
+        allowed={s for s,q in queries}
+        for path,span,credit in sorted(preview_bank,key=lambda x:(x[1],x[2]["theme_rank"]),reverse=True):
+            if credit["subject"] in allowed and Path(path).is_file() and not collision(candidate_seen,credit["source"],credit["id"],credit["sha256"],tuple(credit["frame_dhash"])):
+                rows.append((path,span,{**credit,"chapter":index+1}))
+                remember(candidate_seen,credit)
+                hashes.add(credit["sha256"])
+                if capacity()>=seconds or len(rows)>=12:
+                    break
     # Prefer six-to-nine-second actual moving intervals and compare surplus
     # choices when measured chapter speech already has sufficient coverage.
     for subject,query in queries:
         if time.monotonic()>=deadline or len(rows)>=12:
             break
-        if sum(r[1] for r in rows)>=seconds and len(rows)>=min(12, max(3,int(seconds/(9 if unique else 5))+1)):
+        if capacity()>=seconds and (recovery or len(rows)>=min(12, max(3,int(seconds/(9 if unique else 5))+1))):
             break
         offers=[]
         for source,items in discover(registry,sources,[query],min(deadline,time.monotonic()+18)):
@@ -113,9 +131,9 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
         tries=0
         for item in offers:
             key=(item.source,str(item.id))
-            if key in seen or key in attempted or item.kind!="video":
+            if key in candidate_seen or key in attempted or item.kind!="video":
                 continue
-            if len(rows)>=12 or tries>=(10 if unique else 6) or len(attempted)>=max_attempts or time.monotonic()>=deadline:
+            if len(rows)>=12 or (recovery and capacity()>=seconds) or tries>=(24 if recovery else 10 if unique else 6) or len(attempted)>=max_attempts or time.monotonic()>=deadline:
                 break
             text=str(item.text)
             if unique and not metadata_ok(subject,text):
@@ -134,9 +152,9 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                 reject_offtopic_science_source(topic,text)
                 with use_media_deadline(min(deadline,time.monotonic()+100)):
                     path,q=download_hd_variant(item,dl,validator,need=3.5,
-                        segment_seconds=wanted+.5,check=native_landscape,allow_shorter=True)
+                        segment_seconds=wanted+.5,check=framing,allow_shorter=True)
                     span=min(wanted,float(q["duration"])-.2)
-                    if span<3.0 or not native_landscape(q):
+                    if span<3.0 or not framing(q):
                         raise ValueError("insufficient native landscape footage")
                     sha=digest(path)
                     if sha in hashes or ("sha256",sha) in seen:
@@ -178,6 +196,10 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                 if unique:
                     credit["frame_dhash"]=list(fp)
                     remember(candidate_seen,credit)
+                if recovery:
+                    credit["source_resolution"]=[int(q["width"]),int(q["height"])]
+                    if preview_bank is not None:
+                        preview_bank.append((path,span,dict(credit)))
                 rows.append((path,span,credit))
                 print("[LONG THEME VERIFIED]",index+1,item.source,item.id,round(span,2),score,flush=True)
             except Exception as exc:
@@ -205,9 +227,12 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     if not rows or sum(r[1] for r in rows)+1e-6<seconds:
         raise RuntimeError("long theme has insufficient independently verified video seconds")
     scores=[r[2]["theme_rank"] for r in rows]
-    keep=choose_best_theme_indices(seconds,[r[1] for r in rows],scores,[r[2]["query"] for r in rows],set(range(len(rows))))
-    keep=sorted(keep,key=lambda i:(scores[i],-i),reverse=True)
-    durations=allocate_durations(seconds,[rows[i][1] for i in keep])
+    if recovery:
+        keep,durations=choose_coverage(seconds,rows)
+    else:
+        keep=choose_best_theme_indices(seconds,[r[1] for r in rows],scores,[r[2]["query"] for r in rows],set(range(len(rows))))
+        keep=sorted(keep,key=lambda i:(scores[i],-i),reverse=True)
+        durations=allocate_durations(seconds,[rows[i][1] for i in keep])
     selected=[]
     for i,cut in zip(keep,durations):
         path,span,credit=rows[i]

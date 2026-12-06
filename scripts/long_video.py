@@ -719,7 +719,15 @@ def main():
         planner_client=None
         visual_plan_report=[]
         stock_bank, reused_source_ids = [], set()
-        preview_bank=[] if preview and not unique else None
+        from long_lion_recovery import enabled as lion_recovery_enabled
+        recovery=unique and lion_recovery_enabled()
+        if recovery:
+            from long_lion_recovery import reserved
+            reserved_credits=reserved()
+            validate_credits(reserved_credits,prior_credits)
+            for credit in reserved_credits:
+                remember(used,credit)
+        preview_bank=[] if preview and (not unique or recovery) else None
         still_ids, recovery_chapters = set(), []
         failed_chapters=[]
         resumed_chapters=[]
@@ -729,6 +737,21 @@ def main():
         def record_completed(index,path):
             completed_manifest.append({"index":index,"path":str(path.resolve()),"sha256":digest(path)})
             write(manifest,completed_manifest)
+        prepared_coverage={}
+        if recovery:
+            from long_theme import collect_chapter
+            from long_lion_recovery import COMPLETED
+            for i,(wav,seconds) in enumerate(audio):
+                if i+1 in COMPLETED:
+                    continue
+                before=set(used)
+                try:
+                    prepared_coverage[i]=collect_chapter(i,seconds,text[i],a.topic,used,work,registry,preview_bank=preview_bank)
+                except Exception as exc:
+                    used.intersection_update(before)
+                    prepared_coverage[i]=None
+                    print("[RECOVERY COVERAGE MISSING]",i+1,type(exc).__name__,flush=True)
+            print("[RECOVERY COVERAGE]",sum(v is not None for v in prepared_coverage.values()),"/",len(prepared_coverage),"missing chapters planned",flush=True)
         for i,(wav,seconds) in enumerate(audio):
             chapter_identity=[text[i],digest(wav),a.language]+(["verified-theme-only-v1"] if team else [])+(["unapproved-preview-v1"] if preview else [])
             if unique:
@@ -793,7 +816,14 @@ def main():
             try:
                 if team:
                     from long_theme import collect_chapter
-                    clips=collect_chapter(i,seconds,text[i],a.topic,used,work,registry,preview_bank=preview_bank)
+                    if recovery and i in prepared_coverage:
+                        clips=prepared_coverage[i]
+                        if clips is None:
+                            raise RuntimeError("missing verified coverage for this chapter")
+                    elif recovery:
+                        raise RuntimeError("a reserved original chapter failed checkpoint verification")
+                    else:
+                        clips=collect_chapter(i,seconds,text[i],a.topic,used,work,registry,preview_bank=preview_bank)
                 elif timed_plan:
                     clips=[]
                     for shot in timed_plan:
