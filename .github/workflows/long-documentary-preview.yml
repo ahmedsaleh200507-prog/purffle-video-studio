@@ -60,8 +60,14 @@ jobs:
           for name in ${!PURFFLE_@}; do unset "$name"; done
           python -m compileall -q scripts
           python -m pytest -q tests/test_long_whole_story.py tests/test_long_team.py tests/test_long_generic.py tests/test_long_quality_gate.py tests/test_long_video_pipeline.py
-          command -v ffmpeg
-          command -v ffprobe
+      - name: Install and verify FFmpeg media tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - uses: actions/download-artifact@v4
         with:
           name: long-editor-diagnostics
