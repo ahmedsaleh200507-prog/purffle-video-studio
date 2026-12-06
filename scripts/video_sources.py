@@ -807,7 +807,7 @@ class ProviderRegistry:
         # No extra provider calls; downloaded clips remain strictly bounded
         # by time, quality, relevance, real-footage and license checks.
         data = self.client.get("https://pixabay.com/api/videos/", params={
-            "key": os.environ["PIXABAY_API_KEY"], "q": query[:100], "per_page": 200 if os.getenv("PURFFLE_LION_RECOVERY")=="1" else 60,
+            "key": os.environ["PIXABAY_API_KEY"], "q": query[:100], "per_page": 200 if (os.getenv("PURFFLE_LION_RECOVERY")=="1" or os.getenv("PURFFLE_LEARNED_BATCH")=="1") else 60,
             "safesearch": "true", "video_type": "film"})
         result = []
         for rank, x in enumerate(data.get("hits", [])):

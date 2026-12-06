@@ -727,7 +727,9 @@ def main():
             validate_credits(reserved_credits,prior_credits)
             for credit in reserved_credits:
                 remember(used,credit)
-        preview_bank=[] if preview and (not unique or recovery) else None
+        from long_batch_lessons import enabled as learned_enabled
+        learned=unique and learned_enabled()
+        preview_bank=[] if preview and (not unique or recovery or learned) else None
         still_ids, recovery_chapters = set(), []
         failed_chapters=[]
         resumed_chapters=[]

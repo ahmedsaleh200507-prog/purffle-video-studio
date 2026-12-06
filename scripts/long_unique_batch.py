@@ -177,8 +177,9 @@ def chapters(story,identity,batch_slot):
             "lion":"african lion wildlife","space":"astronaut working space station",
             "cars":"car driving road"}[batch_slot],"narration":block}
         # Search the chapter's relevant details first, broad verified subject later.
-        options=themes(seed,batch_slot)
-        subject,query=options[1] if len(options)>1 else options[0]
+        from long_batch_lessons import enabled as learned_enabled,extra_themes
+        options=extra_themes(seed,batch_slot) if learned_enabled() else themes(seed,batch_slot)
+        subject,query=options[0] if learned_enabled() else options[1] if len(options)>1 else options[0]
         result.append({"title":f"{batch_slot} footage {i+1}","visual_subject":subject,
                        "visual_search_query":query,"narration":block})
     return result
@@ -194,7 +195,10 @@ def prepare():
     previous()  # Never begin without the required global exclusion ledger.
     out=Path("batch-preview")
     out.mkdir(exist_ok=True)
-    if s=="lion":
+    from long_batch_lessons import enabled as learned_enabled,write_story
+    if learned_enabled():
+        story,provenance=write_story(s,identity,out)
+    elif s=="lion":
         recovered=preview.prepare("long-preview-input",identity)
         story=recovered["story"]
         provenance={"source_run":recovered["source_run"],"story_sha256":signature(story),
