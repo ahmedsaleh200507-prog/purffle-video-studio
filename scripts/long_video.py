@@ -641,6 +641,12 @@ def main():
     checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
     os.environ["PURFFLE_SCRIPT_CHECKPOINT"]=str(checkpoint.root)
     team=os.getenv("PURFFLE_LONG_TEAM")=="1"
+    preview_path=os.getenv("PURFFLE_LONG_PREVIEW","")
+    preview=bool(preview_path)
+    if preview:
+        if not team or os.getenv("UPLOAD","").lower()!="false":
+            raise ValueError("preview requires isolated team renderer with upload disabled")
+        report.update(publication_ready=False,editorial_review="not_completed",factual_review="not_completed")
     stage="preflight"
     try:
         from english_reference_policy import enforce_english_reference_only
@@ -656,7 +662,16 @@ def main():
         stage="script"
         identity=[a.topic,a.language]
         variable=False
-        if team:
+        if preview:
+            from long_team import load_bundle,scope
+            from long_preview import validate_preview
+            approval=load_bundle(preview_path,scope(a.topic,a.language))
+            text=validate_preview(approval,scope(a.topic,a.language))
+            variable=True
+            save(output/"preview-provenance.json",approval)
+            report.update(editorial_score=None,script_policy="long_team_preview_unapproved")
+            print("[LONG PREVIEW SCRIPT] exact unapproved narration restored",flush=True)
+        elif team:
             from long_team import load_bundle,scope,validate_approved
             approval=load_bundle(os.environ["PURFFLE_LONG_APPROVED"],scope(a.topic,a.language))
             text=validate_approved(approval)
@@ -672,7 +687,7 @@ def main():
             else:
                 print("[SCRIPT RESUME] complete script",flush=True)
         from long_quality_gate import verify_narration
-        preliminary_qa=verify_narration(text,a.language,variable=variable)
+        preliminary_qa=verify_narration(text,a.language,variable=variable,preview=preview)
         checkpoint.put("complete-script",identity,text)
         save(output/"script.json",{"language":a.language,"chapters":text})
         save(output/"script-quality.json",preliminary_qa)
@@ -682,7 +697,8 @@ def main():
         if variable:
             report["duration_policy"]="approximately_ten_minutes_advisory"
             report["duration_target_deviation_seconds"]=round(voice_seconds-600,3)
-            report["planned_measured_voice_seconds"]=approval["timing_proof"]["seconds"]
+            if not preview:
+                report["planned_measured_voice_seconds"]=approval["timing_proof"]["seconds"]
         with (output/"captions.srt").open("w",encoding="utf8") as f:
             for j,(start,end,line) in enumerate(subs,1):
                 f.write(f"{j}\n{srt_time(start)} --> {srt_time(end)}\n{line}\n\n")
@@ -692,6 +708,7 @@ def main():
         planner_client=None
         visual_plan_report=[]
         stock_bank, reused_source_ids = [], set()
+        preview_bank=[] if preview else None
         still_ids, recovery_chapters = set(), []
         failed_chapters=[]
         resumed_chapters=[]
@@ -702,7 +719,7 @@ def main():
             completed_manifest.append({"index":index,"path":str(path.resolve()),"sha256":digest(path)})
             write(manifest,completed_manifest)
         for i,(wav,seconds) in enumerate(audio):
-            chapter_identity=[text[i],digest(wav),a.language]+(["verified-theme-only-v1"] if team else [])
+            chapter_identity=[text[i],digest(wav),a.language]+(["verified-theme-only-v1"] if team else [])+(["unapproved-preview-v1"] if preview else [])
             key=f"chapter-{i+1:02d}"
             saved=checkpoint.get_file(key,chapter_identity,".mp4")
             if saved:
@@ -759,7 +776,7 @@ def main():
             try:
                 if team:
                     from long_theme import collect_chapter
-                    clips=collect_chapter(i,seconds,text[i],a.topic,used,work,registry)
+                    clips=collect_chapter(i,seconds,text[i],a.topic,used,work,registry,preview_bank=preview_bank)
                 elif timed_plan:
                     clips=[]
                     for shot in timed_plan:
@@ -883,9 +900,9 @@ def main():
             "photo_uses":sum(c.get("media_type")=="photo" for c in credits),
             "illustration_uses":sum(c.get("media_type")=="illustration" for c in credits),
             "recovery_chapters":recovery_chapters}
-            if recovery_chapters else verify_finished(final,text,credits,language=a.language,variable=variable))
+            if recovery_chapters else verify_finished(final,text,credits,language=a.language,variable=variable,preview=preview))
         save(output/"documentary-quality.json",publishing_qa)
-        report.update(status="review" if recovery_chapters else "ok",mp4="long-video.mp4",duration=duration,
+        report.update(status="review" if recovery_chapters or preview else "ok",mp4="long-video.mp4",duration=duration,
                       clips=len(credits),narration_duration=voice_seconds,
                       reused_unused_segments=sum(bool(c.get("reused")) for c in credits),
                       new_unique_sources=len({
@@ -898,7 +915,7 @@ def main():
                       visual_verification="mixed_media_review" if recovery_chapters else "local_clip_screening",
                       illustrative_subject_clips=sum(
                           c.get("visual_role") == "illustrative_subject_only" for c in credits),
-                      note=("Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
+                      note=("Unapproved preview: editorial/factual review incomplete; verified illustrative footage may be reused. Do not publish." if preview else "Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
     except Exception as e:
         report.update(status="failed",mp4=None,stage=stage,error=(type(e).__name__+": "+str(e))[:800])
         # A technically invalid final must not be exported as a review movie.

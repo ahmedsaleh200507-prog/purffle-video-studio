@@ -19,7 +19,9 @@ class DocumentaryQualityError(RuntimeError):
     pass
 
 
-def verify_narration(chapters, language: str = "en", *, variable=False) -> dict:
+def verify_narration(chapters, language: str = "en", *, variable=False, preview=False) -> dict:
+    if preview and not variable:
+        raise DocumentaryQualityError("preview_requires_natural_speech_partition")
     if not isinstance(chapters, list) or (not 8<=len(chapters)<=24 if variable else len(chapters)!=14):
         raise DocumentaryQualityError("long_requires_14_substantive_chapters")
     utterances = []
@@ -54,23 +56,24 @@ def verify_narration(chapters, language: str = "en", *, variable=False) -> dict:
                 raise DocumentaryQualityError(
                     f"long_repetitive_chapters_{j+1}_and_{i+1}")
     total = sum(counts)
-    if total < 1200:
+    minimum=640 if preview else 1200
+    if total < minimum:
         raise DocumentaryQualityError(
-            f"long_only_{total}_spoken_words_need_at_least_1200")
+            f"long_only_{total}_spoken_words_need_at_least_{minimum}")
     return {"chapters":len(chapters),"spoken_words":total,
             "minimum_chapter_words":min(counts),
             "narration_not_repeated":True}
 
 
-def verify_finished(video, chapters, credits, *, language="en", variable=False) -> dict:
-    proof = verify_narration(chapters, language,variable=variable)
+def verify_finished(video, chapters, credits, *, language="en", variable=False,preview=False) -> dict:
+    proof = verify_narration(chapters, language,variable=variable,preview=preview)
     if not isinstance(credits, list):
         raise DocumentaryQualityError("long_real_footage_credits_missing")
     verified = [c for c in credits if isinstance(c, dict)
                 and c.get("visual_check") == "local_clip_screening"
                 and c.get("source") and c.get("id") is not None]
     unique = {(c["source"], str(c["id"])) for c in verified}
-    if len(verified) < max(14,len(chapters)) or len(unique) < 10:
+    if (not verified or len(verified)!=len(credits) or not unique) if preview else (len(verified) < max(14,len(chapters)) or len(unique) < 10):
         raise DocumentaryQualityError(
             f"long_insufficient_real_video_variety_verified={len(verified)}"
             f"_unique={len(unique)}")
@@ -93,4 +96,4 @@ def verify_finished(video, chapters, credits, *, language="en", variable=False) 
     return {**proof, "unique_verified_source_videos":len(unique),
             "verified_clip_uses":len(verified),
             "long_silence_gaps_over_5_seconds":0,
-            "publication_quality":"narrated_real_footage_validated"}
+            "publication_quality":"preview_only_unapproved" if preview else "narrated_real_footage_validated"}

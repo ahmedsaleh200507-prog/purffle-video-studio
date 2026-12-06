@@ -496,3 +496,27 @@ def test_recovers_completed_short_generation_without_approving_it(monkeypatch,tm
     monkeypatch.setenv("PURFFLE_WHOLE_SHORT_RAW_SHA","wrong")
     with pytest.raises(ValueError,match="provenance mismatch"):
         polish.recover_short_passage_draft(whole,data,story,tier,plan,provenance,original,"latest")
+
+def test_preview_narration_length_is_relaxed_but_normal_gate_remains():
+    from long_quality_gate import verify_narration,DocumentaryQualityError
+    chapters=[{"title":f"Part {i}","narration":" ".join(f"w{i}token{j}" for j in range(110))} for i in range(10)]
+    assert verify_narration(chapters,variable=True,preview=True)["spoken_words"]==1100
+    with pytest.raises(DocumentaryQualityError,match="need_at_least_1200"):
+        verify_narration(chapters,variable=True)
+    chapters[1]["narration"]=chapters[0]["narration"]
+    with pytest.raises(DocumentaryQualityError,match="repeated_narration"):
+        verify_narration(chapters,variable=True,preview=True)
+
+
+def test_preview_coverage_reuses_only_verified_subject_intervals(tmp_path):
+    from long_theme import preview_coverage
+    p=tmp_path/"real.mp4"
+    p.write_bytes(b"fixture")
+    credit={"source":"test","id":"one","subject":"lion","visual_check":"local_clip_screening"}
+    rows=[(p,6.,credit)]
+    clips=preview_coverage(rows,rows,15.,1,"lion")
+    assert sum(c[2]["shot_seconds"] for c in clips)==pytest.approx(15.)
+    assert all(c[2]["shot_seconds"]<=c[1] for c in clips)
+    assert any(c[2]["reused"] for c in clips)
+    with pytest.raises(RuntimeError,match="no licensed verified"):
+        preview_coverage([],rows,15.,1,"zebra")

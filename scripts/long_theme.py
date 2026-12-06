@@ -17,7 +17,44 @@ def theme_queries(chapter):
     return list(dict.fromkeys([chapter["visual_search_query"],subject,subject+" close up",
                                subject+" wide shot",subject+" moving"]))
 
-def collect_chapter(index,seconds,chapter,topic,seen,work,registry):
+def preview_coverage(rows,bank,seconds,chapter_index,subject):
+    """Reuse only an already screened real interval, never invent seconds.
+    Repetition is a labeled preview compromise, not production quality.
+    """
+    import math
+    if not math.isfinite(seconds) or seconds<=0:
+        raise ValueError("invalid preview speech duration")
+    available=[r for r in bank if r[2]["subject"]==subject and Path(r[0]).is_file()]
+    if not available:
+        raise RuntimeError("no licensed verified real footage for preview")
+    fresh=list(rows)
+    remaining=seconds
+    selected=[]
+    used=set()
+    # Distribute cuts to cover narration exactly, at normal source speed.
+    cuts=max(1,math.ceil(seconds/7.))
+    target=seconds/cuts
+    cursor=0
+    while remaining>1e-6:
+        pool=fresh if fresh else available
+        path,span,original=pool.pop(0) if fresh else pool[cursor%len(pool)]
+        cursor+=1
+        if span<=0:
+            raise ValueError("invalid verified interval")
+        cut=min(remaining,target,span)
+        # Use the verified interval only. Mark repeated uses honestly.
+        key=(original["source"],str(original["id"]))
+        reused=not any(r[2]["id"]==original["id"] and r[2]["source"]==original["source"] for r in rows) or key in used
+        credit={**original,"chapter":chapter_index,"shot_seconds":cut,
+                "source_offset_seconds":0.,"reused":reused,
+                "preview_reuse":reused}
+        selected.append((path,span,credit))
+        used.add(key)
+        remaining-=cut
+    return selected
+
+
+def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_bank=None):
     from long_video import LONG_STOCK_PROVIDERS,long_visual_verifier
     from long_sentence_plan import crop_proof
     from footage_search import discover,topic_source_order
@@ -46,7 +83,7 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry):
     dl=VideoDownloader(cache_dir=work/"downloads",max_bytes=175*1024*1024,
                        max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
     validator=QualityValidator(min_short_side=1080)
-    deadline=time.monotonic()+360
+    deadline=time.monotonic()+(600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
     attempted=set()
     rows=[]
     rejects=[]
@@ -134,6 +171,18 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry):
             "candidates":[{"source":r[2]["source"],"id":r[2]["id"],"seconds":r[1],"rank":r[2]["theme_rank"]} for r in rows]}
     report_path=Path(work)/f"theme-{index+1:02d}.json"
     write(report_path,report)
+    if preview_bank is not None:
+        preview_bank.extend(rows)
+        if not rows or sum(r[1] for r in rows)+1e-6<seconds:
+            selected=preview_coverage(rows,preview_bank,seconds,index+1,subject)
+            for path,span,credit in selected:
+                seen.update(((credit["source"],str(credit["id"])),("sha256",credit["sha256"])))
+            report.update(state="preview_selected_with_reuse",
+                          selected_ids=[r[2]["id"] for r in selected],
+                          reused_uses=sum(r[2]["reused"] for r in selected),
+                          selection_policy="verified_real_intervals_preview_reuse")
+            write(report_path,report)
+            return selected
     if not rows or sum(r[1] for r in rows)+1e-6<seconds:
         raise RuntimeError("long theme has insufficient independently verified video seconds")
     scores=[r[2]["theme_rank"] for r in rows]
