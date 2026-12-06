@@ -73,28 +73,37 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     from media_validation import _frame
     from production_checkpoint import digest,write
     subject=chapter["visual_subject"]
+    from long_unique_batch import enabled as batch_enabled
+    unique=batch_enabled()
+    if unique:
+        from long_unique_batch import themes,slot,metadata_ok,subject_guard,fingerprint,collision,remember
     # Preserve explicitly requested location, not a location guessed by a
     # search phrase. Explicit chapter title locations remain binding.
     regions=specific(named_regions(topic)|named_regions(chapter["title"]))
     era=scene_era({"title":chapter["title"],"time":""})
     sources=topic_source_order(topic,[s for s in LONG_STOCK_PROVIDERS if s in registry.enabled])
-    queries=scoped_queries(theme_queries(chapter),regions)
+    if unique:
+        queries=[(s,q) for s,raw in themes(chapter,slot()) for q in scoped_queries([raw],regions)]
+    else:
+        queries=[(subject,q) for q in scoped_queries(theme_queries(chapter),regions)]
     matcher=SceneMatcher(threshold=.22)
     dl=VideoDownloader(cache_dir=work/"downloads",max_bytes=175*1024*1024,
                        max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
     validator=QualityValidator(min_short_side=1080)
-    deadline=time.monotonic()+(600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
+    deadline=time.monotonic()+(900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
     attempted=set()
     rows=[]
     rejects=[]
     hashes=set()
-    wanted=min(9.,max(5.,seconds/7+.5))
+    wanted=min(15.,max(8.,seconds/4+.5)) if unique else min(9.,max(5.,seconds/7+.5))
+    candidate_seen=set(seen)
+    max_attempts=80 if unique else 30
     # Prefer six-to-nine-second actual moving intervals and compare surplus
     # choices when measured chapter speech already has sufficient coverage.
-    for query in queries:
+    for subject,query in queries:
         if time.monotonic()>=deadline or len(rows)>=12:
             break
-        if sum(r[1] for r in rows)>=seconds and len(rows)>=min(12, max(4,int(seconds/5)+1)):
+        if sum(r[1] for r in rows)>=seconds and len(rows)>=min(12, max(3,int(seconds/(9 if unique else 5))+1)):
             break
         offers=[]
         for source,items in discover(registry,sources,[query],min(deadline,time.monotonic()+18)):
@@ -106,9 +115,11 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
             key=(item.source,str(item.id))
             if key in seen or key in attempted or item.kind!="video":
                 continue
-            if len(rows)>=12 or tries>=6 or len(attempted)>=30 or time.monotonic()>=deadline:
+            if len(rows)>=12 or tries>=(10 if unique else 6) or len(attempted)>=max_attempts or time.monotonic()>=deadline:
                 break
             text=str(item.text)
+            if unique and not metadata_ok(subject,text):
+                continue
             lic=item.extra.get("license")
             if (not LicenseValidator.validate(lic) or lic.get("attribution_required")
                     or not words(subject)&words(text) or synthetic_metadata(text)
@@ -141,6 +152,11 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                         raise ValueError("independent crop subject contradiction")
                     frames=[ImageOps.fit(_frame(path,t,448,preserve_aspect=True),(448,252))
                             for t in (.15,span*.45,span*.8)]
+                    if unique:
+                        subject_guard(frames,subject,matcher)
+                        fp=fingerprint(frames)
+                        if collision(candidate_seen,item.source,item.id,sha,fp):
+                            raise ValueError("duplicate source bytes or likely repeated footage")
                     origin=camera_origin_review(frames,subject,matcher._similarities)
                     if origin["state"]=="contradicted":
                         raise ValueError("synthetic or graphic actual crop")
@@ -159,19 +175,22 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                         "era_policy":era,"recorded_date":item.extra.get("recorded_date",""),
                         "media_type":"video","visual_role":"illustrative_subject_only","reused":False,
                         "source_offset_seconds":0.,"sha256":sha,"verified_seconds":span,"theme_rank":score}
+                if unique:
+                    credit["frame_dhash"]=list(fp)
+                    remember(candidate_seen,credit)
                 rows.append((path,span,credit))
                 print("[LONG THEME VERIFIED]",index+1,item.source,item.id,round(span,2),score,flush=True)
             except Exception as exc:
                 # Avoid recording signed URLs or credentials from transport errors.
                 rejects.append({"source":item.source,"id":item.id,"error_type":type(exc).__name__})
-        if len(attempted)>=30:
+        if len(attempted)>=max_attempts:
             break
     report={"chapter":index+1,"theme":subject,"target_seconds":seconds,"candidate_count":len(rows),
             "verified_seconds":sum(r[1] for r in rows),"rejections":rejects,
             "candidates":[{"source":r[2]["source"],"id":r[2]["id"],"seconds":r[1],"rank":r[2]["theme_rank"]} for r in rows]}
     report_path=Path(work)/f"theme-{index+1:02d}.json"
     write(report_path,report)
-    if preview_bank is not None:
+    if preview_bank is not None and not unique:
         preview_bank.extend(rows)
         if not rows or sum(r[1] for r in rows)+1e-6<seconds:
             selected=preview_coverage(rows,preview_bank,seconds,index+1,subject)
@@ -196,6 +215,8 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
         if cut>span+1e-6:
             raise RuntimeError("long cut exceeds verified interval")
         seen.update(((credit["source"],str(credit["id"])),("sha256",credit["sha256"])))
+        if unique:
+            remember(seen,credit)
         selected.append((path,span,credit))
     report.update(state="selected",selected_ids=[r[2]["id"] for r in selected],
                   longest_cut_seconds=max(durations),selection_policy="bounded_verified_theme_combination",

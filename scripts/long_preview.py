@@ -47,7 +47,13 @@ def validate_preview(data,identity):
     story=data["story"]
     if data["story_sha256"]!=signature(story):
         raise ValueError("preview story hash mismatch")
-    expected=preview_chapters(story,identity,data["subject"])
+    if data.get("batch_policy"):
+        from long_unique_batch import enabled,POLICY as BATCH_POLICY,chapters,slot,SUBJECTS
+        if not enabled() or data["batch_policy"]!=BATCH_POLICY or data["batch_slot"]!=slot() or data["subject"]!=SUBJECTS[slot()]:
+            raise ValueError("unique batch preview identity mismatch")
+        expected=chapters(story,identity,data["batch_slot"])
+    else:
+        expected=preview_chapters(story,identity,data["subject"])
     if data["chapters"]!=expected:
         raise ValueError("preview changed narration or theme metadata")
     verify_narration(expected,identity["language"],variable=True,preview=True)

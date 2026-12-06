@@ -704,11 +704,22 @@ def main():
                 f.write(f"{j}\n{srt_time(start)} --> {srt_time(end)}\n{line}\n\n")
         stage="real_stock"
         used,scenes,credits=set(),[],[]
+        from long_unique_batch import enabled as batch_enabled
+        unique=batch_enabled()
+        if unique:
+            from long_unique_batch import previous,validate_credits,remember
+            from production_checkpoint import signature
+            if not preview:
+                raise ValueError("unique batch is preview-only")
+            ledger=previous()
+            prior_credits=ledger["credits"]
+            used=validate_credits(prior_credits)
+            report["unique_batch_policy"]=ledger["policy"]
         from long_still_recovery import render_recovery,stills
         planner_client=None
         visual_plan_report=[]
         stock_bank, reused_source_ids = [], set()
-        preview_bank=[] if preview else None
+        preview_bank=[] if preview and not unique else None
         still_ids, recovery_chapters = set(), []
         failed_chapters=[]
         resumed_chapters=[]
@@ -720,6 +731,8 @@ def main():
             write(manifest,completed_manifest)
         for i,(wav,seconds) in enumerate(audio):
             chapter_identity=[text[i],digest(wav),a.language]+(["verified-theme-only-v1"] if team else [])+(["unapproved-preview-v1"] if preview else [])
+            if unique:
+                chapter_identity.extend(["unique-documentary-batch-v1",signature(ledger)])
             key=f"chapter-{i+1:02d}"
             saved=checkpoint.get_file(key,chapter_identity,".mp4")
             if saved:
@@ -728,6 +741,8 @@ def main():
                     dur,w,h,audible=probe(saved_path)
                     if abs(dur-seconds)>.75 or (w,h)!=(1920,1080) or not audible:
                         saved=None
+                    elif unique:
+                        validate_credits(info["credits"],prior_credits+credits)
                 except Exception:
                     saved=None
             if saved:
@@ -742,6 +757,8 @@ def main():
                         used.add(source_id)
                         if team and credit.get("sha256"):
                             used.add(("sha256",credit["sha256"]))
+                        if unique:
+                            remember(used,credit)
                 if info["recovery"]:
                     recovery_chapters.append(i+1)
                 resumed_chapters.append(i+1)
@@ -867,6 +884,9 @@ def main():
         report.update(resumed_chapters=resumed_chapters,failed_chapters=failed_chapters,
                       completed_chapters=len(scenes))
         save(output/"credits.json",credits)
+        if unique:
+            validate_credits(credits,prior_credits)
+            report["batch_unique_clips"]=len(credits)
         if team:
             theme_reports=[]
             for path in sorted(work.glob("theme-*.json")):
@@ -915,7 +935,7 @@ def main():
                       visual_verification="mixed_media_review" if recovery_chapters else "local_clip_screening",
                       illustrative_subject_clips=sum(
                           c.get("visual_role") == "illustrative_subject_only" for c in credits),
-                      note=("Unapproved preview: editorial/factual review incomplete; verified illustrative footage may be reused. Do not publish." if preview else "Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
+                      note=("Unique batch preview: editorial/factual review incomplete; no duplicate source IDs or media hashes; sampled perceptual screening. Do not publish." if unique else "Unapproved preview: editorial/factual review incomplete; verified illustrative footage may be reused. Do not publish." if preview else "Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
     except Exception as e:
         report.update(status="failed",mp4=None,stage=stage,error=(type(e).__name__+": "+str(e))[:800])
         # A technically invalid final must not be exported as a review movie.
