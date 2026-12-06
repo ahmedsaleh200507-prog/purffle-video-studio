@@ -457,3 +457,42 @@ def test_cross_author_revision_uses_pinned_gemma_and_preserves_base(monkeypatch,
     monkeypatch.setenv("PURFFLE_WHOLE_CREATIVE_EDITOR_TIER","gptoss20b")
     with pytest.raises(ValueError,match="pinned writer"):
         polish.revision_author_tier("qwen38_27b",verified_base=True,passage_plan=True)
+
+def test_recovers_completed_short_generation_without_approving_it(monkeypatch,tmp_path):
+    import json
+    from production_checkpoint import signature,write
+    import long_whole_polish as polish
+    story=sample_story()
+    original=story.replace("spoken","original")
+    tier="qwen38_27b"
+    plan=[{"id":"a","first":1,"last":50,"goal":"Replace weak passages."}]
+    raw={"a":"A much shorter new passage."}
+    draft=" ".join([raw["a"]]+whole.sentences(story)[50:])
+    provenance={"creative_editor_tier":"gemma412b","base_story_sha256":signature(story)}
+    root=tmp_path/"prior"
+    out=tmp_path/"out"
+    monkeypatch.setattr(whole,"OUT",out)
+    monkeypatch.setenv("PURFFLE_WHOLE_SHORT_RECOVERY",str(root))
+    monkeypatch.setenv("PURFFLE_WHOLE_SHORT_RAW_SHA",signature(raw))
+    checkpoint={"state":"test"}
+    base={"story":story,"story_sha256":signature(story)}
+    for directory in (root,out):
+        write(directory/"reused-editor-checkpoint.json",checkpoint)
+        write(directory/f"reused-latest-{tier}.json",base)
+    row={"state":"rejected","reason":f"whole story structural capacity 1250-1890 words; actual={whole.count_words(draft)}",
+         "original_story_sha256":signature(original),"latest_author_raw_sha256":"latest",
+         "revision_base_sha256":signature(story),"revision_author":provenance,
+         "passage_plan":plan,"raw_passage_replacements":raw}
+    write(root/f"whole-polish-{tier}.json",[row])
+    write(root/f"whole-passage-output-{tier}.json",{
+        "base_sha256":signature(story),"revision_author":provenance,"plan":plan,"raw":raw})
+    (root/"model-attempts.jsonl").write_text(json.dumps({"model":"gemma412b","role":"whole_documentary_writer",
+        "status":"accepted_json","category":"none","wall_seconds":10})+"\n")
+    data={"scope":{"language":"en","topic":"How do lions hunt?"}}
+    recovered=polish.recover_short_passage_draft(whole,data,story,tier,plan,provenance,original,"latest")
+    assert recovered["state"]=="recovered_unapproved_short_draft"
+    assert recovered["story"]==draft
+    assert recovered["words"]<1250
+    monkeypatch.setenv("PURFFLE_WHOLE_SHORT_RAW_SHA","wrong")
+    with pytest.raises(ValueError,match="provenance mismatch"):
+        polish.recover_short_passage_draft(whole,data,story,tier,plan,provenance,original,"latest")

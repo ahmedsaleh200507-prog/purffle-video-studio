@@ -113,12 +113,8 @@ def restore_editor_checkpoint(whole,data,directory,prior_scope):
           "candidate_sha256":{k:signature(v) for k,v in items.items()}})
     return items,ranked,ranking,styles
 
-def apply_revisions(whole,story,identity,raw):
-    """Reconstruct historical range-based outputs for diagnostics only.
-
-    Ranges are not the authoring interface. No edit-count, percentage,
-    opening/ending-position or per-range-length ceiling applies.
-    """
+def assemble_revisions(whole,story,raw):
+    """Exact assembly only; intermediate output is never a release approval."""
     units=whole.sentences(story)
     rows=raw["revisions"]
     if not isinstance(rows,list) or not rows:
@@ -147,8 +143,12 @@ def apply_revisions(whole,story,identity,raw):
             out.append(replacement)
         cursor=b
     out.extend(units[cursor:])
-    revised=validate_revised_story(whole,story,identity,{"story":" ".join(out)})
-    return revised,covered
+    return " ".join(out),covered
+
+
+def apply_revisions(whole,story,identity,raw):
+    revised,covered=assemble_revisions(whole,story,raw)
+    return validate_revised_story(whole,story,identity,{"story":revised}),covered
 
 
 def validate_revised_story(whole,original,identity,raw):
@@ -308,6 +308,60 @@ def focused_passage_result(whole,story,identity,plan,raw):
     return {"story":revised}
 
 
+def recover_short_passage_draft(whole,data,story,tier,plan,provenance,original,latest_sha):
+    """Recover the exact successful Gemma generation, rejected for short length.
+
+    Reconstruct for further writing only. Do not waive the final story,
+    independent quality, factual, or renderer contracts.
+    """
+    import json
+    folder=Path(os.environ["PURFFLE_WHOLE_SHORT_RECOVERY"])
+    expected=os.environ["PURFFLE_WHOLE_SHORT_RAW_SHA"]
+    prior=read(folder/"reused-editor-checkpoint.json")
+    current=read(whole.OUT/"reused-editor-checkpoint.json")
+    base=read(folder/f"reused-latest-{tier}.json")
+    current_base=read(whole.OUT/f"reused-latest-{tier}.json")
+    saved=read(folder/f"whole-polish-{tier}.json")
+    patch=read(folder/f"whole-passage-output-{tier}.json")
+    if (not isinstance(prior,dict) or prior!=current
+        or not isinstance(base,dict) or base!=current_base
+        or base.get("story")!=story or base.get("story_sha256")!=signature(story)
+        or not isinstance(saved,list) or len(saved)!=1 or not isinstance(patch,dict)):
+        raise ValueError("short draft recovery identity mismatch")
+    row=saved[0]
+    raw=patch["raw"]
+    if (row.get("state")!="rejected"
+        or not str(row.get("reason","")).startswith("whole story structural capacity ")
+        or row.get("original_story_sha256")!=signature(original)
+        or row.get("latest_author_raw_sha256")!=latest_sha
+        or row.get("revision_base_sha256")!=signature(story)
+        or patch.get("base_sha256")!=signature(story)
+        or row.get("revision_author")!=provenance or patch.get("revision_author")!=provenance
+        or row.get("passage_plan")!=plan or patch.get("plan")!=plan
+        or row.get("raw_passage_replacements")!=raw or signature(raw)!=expected):
+        raise ValueError("short draft recovery provenance mismatch")
+    telemetry=[json.loads(line) for line in (folder/"model-attempts.jsonl").read_text().splitlines() if line.strip()]
+    if not any(t.get("model")==provenance["creative_editor_tier"]
+               and t.get("role")=="whole_documentary_writer" and t.get("status")=="accepted_json"
+               and t.get("category")=="none" and t.get("wall_seconds",0)>0 for t in telemetry):
+        raise ValueError("short draft lacks completed author telemetry")
+    focused_passage_payload(whole,story,{},plan)
+    if set(raw)!={row["id"] for row in plan}:
+        raise ValueError("short draft passage coverage mismatch")
+    revisions={"revisions":[{"first_sentence":str(row["first"]),"last_sentence":str(row["last"]),
+                              "replacement":raw[row["id"]]} for row in plan]}
+    draft,_=assemble_revisions(whole,story,revisions)
+    words=whole.count_words(draft)
+    if (draft==story or words>=whole.SPOKEN_TOTAL[data["scope"]["language"]][0]
+        or not draft or not str(row["reason"]).endswith(f"actual={words}")):
+        raise ValueError("short draft rejection does not match reconstructed narration")
+    recovered={"state":"recovered_unapproved_short_draft","base_story_sha256":signature(story),
+               "raw_sha256":expected,"story_sha256":signature(draft),"words":words,
+               "revision_author":provenance,"raw_passage_replacements":raw,"story":draft}
+    write(whole.OUT/f"recovered-short-{tier}.json",recovered)
+    return recovered
+
+
 def revision_author_tier(base_tier,*,verified_base=False,passage_plan=False):
     """Use a different existing pinned writer only for an explicit continuation."""
     from local_llm import WRITER_TEAM
@@ -378,7 +432,38 @@ def polish_story(whole,data,story,tier,style):
             "recovered_raw_sha256":[r["raw_sha256"] for r in recovered]}
     print("[WHOLE CREATIVE EDITOR]",provenance,flush=True)
     try:
-        if plan_text:
+        if os.getenv("PURFFLE_WHOLE_SHORT_RECOVERY"):
+            if not preserve or latest_sha is None or not plan_text:
+                raise ValueError("short draft recovery requires verified passage continuation")
+            plan=json.loads(plan_text)
+            short=recover_short_passage_draft(whole,data,story,tier,plan,provenance,original,latest_sha)
+            record["recovered_short_draft"]={k:v for k,v in short.items()
+                                              if k not in {"story","raw_passage_replacements"}}
+            # Prior output is genuinely new narration but too compressed. Give
+            # the author room to develop substantial new discoveries, not padding.
+            # Keep both the factual references and the original question.
+            request={"topic":payload["topic"],"language":payload["language"],
+                     "short_documentary_draft":short["story"],
+                     "references":editorial_references(data,review=True),
+                     "editorial_focus":payload["editorial_focus"],
+                     "duration_guidance":whole.narration_target(data["scope"]["language"])}
+            system=(
+                "You are a creative YouTube documentary storyteller. Develop this compressed draft into a full, immersive documentary "
+                "that answers the exact question, hooks immediately and rewards curiosity with fresh discoveries. "
+                "This draft is too short because useful detail was cut; restore depth through real hunting and survival examples "
+                "from the references, not repetition, filler or unrelated ecology. Aim naturally for roughly 1500-1750 English words "
+                "or 1450-1750 German words so the documentary has room to breathe; the duration target is advisory, not a writing quota. "
+                "Preserve the opening contrast, central topic and strongest ideas; improve the pacing and use concrete spoken storytelling. "
+                "Give the audience more of the actual hunt, including how prey size changes tactics, stalking versus group hunts, "
+                "why splitting a pride matters, timing near waterholes, what happens after a kill, and male coalitions where supported. "
+                "Make each development earn its place. Use local observations as local observations, models as predictions, "
+                "and avoid invented certainty, anthropomorphism, generic morals or unsupported causal claims. "
+                "End with one memorable answer to the opening. Return the entire new continuous spoken story in the requested language, "
+                "without headings or commentary.")
+            raw=whole.exact_whole_completion(author,system,request,whole.SCHEMA,max_tokens=3100,temperature=.4)
+            record["raw"]=raw
+            validate_revised_story(whole,short["story"],data["scope"],raw)
+        elif plan_text:
             if not preserve or latest_sha is None:
                 raise ValueError("focused passage plan requires verified revision base")
             plan=json.loads(plan_text)
