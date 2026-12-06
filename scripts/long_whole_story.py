@@ -765,6 +765,19 @@ def edit(llm,data,items,*,recovered=None):
                 revised=polish_story(sys.modules[__name__],data,story,tier,style)
                 record["repair_story"]=revised
                 record["original_style"]=style
+                if os.getenv("PURFFLE_WHOLE_CREATIVE_EDITOR_TIER"):
+                    from local_llm import MODELS
+                    saved=read(OUT/f"whole-polish-{tier}.json")
+                    author=os.environ["PURFFLE_WHOLE_CREATIVE_EDITOR_TIER"]
+                    provenance=saved[0]["revision_author"]
+                    if (saved[0]["state"]!="accepted_for_independent_review"
+                        or saved[0]["revised_story_sha256"]!=signature(revised)
+                        or provenance["base_writer"]!=local_model_id(tier)
+                        or provenance["creative_editor"]!=local_model_id(author)
+                        or provenance["creative_editor_model_sha256"]!=MODELS[author][2]
+                        or provenance["base_story_sha256"]!=os.environ["PURFFLE_WHOLE_REVISION_BASE_SHA"]):
+                        raise ValueError("creative revision provenance invalid")
+                    record["revision_author"]=provenance
                 write(OUT/"editorial-report.json",{"ranking":ranking,"attempts":attempts})
                 checked=style_review(llm,data["scope"],revised,excluded,references)
                 record["repair_review"]=checked
@@ -789,6 +802,8 @@ def edit(llm,data,items,*,recovered=None):
         approved={"scope":data["scope"],"writing_policy":POLICY,"story":story,
                   "story_sha256":signature(story),"style":style,"facts":facts,
                   "state":"whole_story_approved"}
+        if "revision_author" in record:
+            approved["revision_author"]=record["revision_author"]
         team.save_bundle(OUT/"approved-whole-story.json",approved)
         # Production metadata is generated ONLY after text approval.
         chapters,outline=annotate_approved_story(llm,data,story,blocks)
@@ -797,6 +812,8 @@ def edit(llm,data,items,*,recovered=None):
             "selected_model":items[tier]["model"],"writer_models":[v["model"] for v in items.values()],
             "ranking":ranking,"style":style,"facts":facts,"state":"approved",
             "editorial_policy":POLICY,"partition_policy":PARTITION_POLICY,"timing_proof":timing,"approved_story":story,"approved_story_sha256":signature(story)}
+        if "revision_author" in record:
+            approval["revision_author"]=record["revision_author"]
         team.validate_approved(approval)
         team.save_bundle(OUT/"approved-long.json",approval)
         return approval

@@ -401,7 +401,7 @@ def test_focused_passage_author_returns_only_replacements_and_assembler_keeps_ot
         assert "original_story" not in payload
         assert payload["story_sentences"]["1"]==units[0]
         assert set(schema["required"])=={"transition","ending"}
-        assert "not the complete story" in system
+        assert "not text to copy" in system
         return {"transition":"A vivid new transition.","ending":"A memorable new ending."}
     monkeypatch.setattr(whole,"exact_whole_completion",complete)
     result=polish.polish_story(whole,{"scope":{"topic":"How do lions hunt?","language":"en"}},
@@ -423,3 +423,37 @@ def test_focused_passage_plan_rejects_overlap_and_unchanged_output(monkeypatch):
     plan=plan[:1]
     with pytest.raises(ValueError,match="did not change"):
         focused_passage_result(whole,story,{},plan,{"a":" ".join(whole.sentences(story)[:2])})
+
+def test_cross_author_revision_uses_pinned_gemma_and_preserves_base(monkeypatch,tmp_path):
+    import json
+    from local_llm import MODELS,local_model_id
+    from production_checkpoint import signature
+    import long_whole_polish as polish
+    story=sample_story()
+    original=story.replace("spoken","original")
+    units=whole.sentences(story)
+    plan=[{"id":"transition","first":3,"last":5,"goal":"Improve curiosity."}]
+    monkeypatch.setattr(whole,"OUT",tmp_path)
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    monkeypatch.setattr(polish,"recover_latest_revision",lambda *a:(story,{"revision":"Improve flow."},"raw-hash"))
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA",signature(story))
+    monkeypatch.setenv("PURFFLE_WHOLE_PASSAGE_PLAN",json.dumps(plan))
+    monkeypatch.setenv("PURFFLE_WHOLE_CREATIVE_EDITOR_TIER","gemma412b")
+    def complete(tier,system,payload,schema,**kwargs):
+        assert tier=="gemma412b"
+        assert set(schema["required"])=={"transition"}
+        return {"transition":"A surprising and vivid new transition."}
+    monkeypatch.setattr(whole,"exact_whole_completion",complete)
+    result=polish.polish_story(whole,{"scope":{"topic":"How do lions hunt?","language":"en"}},
+                              original,"qwen38_27b",{})
+    assert result==" ".join(units[:2]+["A surprising and vivid new transition."]+units[5:])
+    row=polish.read(tmp_path/"whole-polish-qwen38_27b.json")[0]
+    assert row["revision_author"]=={
+        "base_writer":local_model_id("qwen38_27b"),"creative_editor":local_model_id("gemma412b"),
+        "creative_editor_tier":"gemma412b","creative_editor_model_sha256":MODELS["gemma412b"][2],
+        "base_story_sha256":signature(story)}
+    with pytest.raises(ValueError,match="verified passage continuation"):
+        polish.revision_author_tier("qwen38_27b",verified_base=False,passage_plan=True)
+    monkeypatch.setenv("PURFFLE_WHOLE_CREATIVE_EDITOR_TIER","gptoss20b")
+    with pytest.raises(ValueError,match="pinned writer"):
+        polish.revision_author_tier("qwen38_27b",verified_base=True,passage_plan=True)

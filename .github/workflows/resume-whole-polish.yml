@@ -1,4 +1,4 @@
-name: Audience-first Qwen passage repair without full-story copying
+name: Gemma creative editor for pinned Qwen documentary
 on:
   push:
     branches: [validation/long-documentary-team]
@@ -70,7 +70,7 @@ jobs:
           run-id: 47574137163
           github-token: ${{ github.token }}
           path: whole-latest-recovery
-      - name: Restore exact 84-point Qwen story; focused factual and narrative polish
+      - name: Restore exact 84-point Qwen story; Gemma creative passage editing
         env:
           PURFFLE_LONG_STAGE: resume_polish
           PURFFLE_WHOLE_WRITER_ORIGIN_RUN: '47518386657'
@@ -80,6 +80,7 @@ jobs:
           PURFFLE_WHOLE_EDITOR_RECOVERY: whole-editor-recovery
           PURFFLE_WHOLE_LATEST_RECOVERY: whole-latest-recovery
           PURFFLE_WHOLE_REVISION_TIER: qwen38_27b
+          PURFFLE_WHOLE_CREATIVE_EDITOR_TIER: gemma412b
           PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
           PURFFLE_WHOLE_REVISION_BASE_SHA: '192e36e142417513d529611eaa16162dca5dd8d9761b3205d9457a6b89103a69'
           PURFFLE_WHOLE_PASSAGE_PLAN: >-

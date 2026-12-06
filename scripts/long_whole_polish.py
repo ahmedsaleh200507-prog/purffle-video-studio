@@ -308,6 +308,17 @@ def focused_passage_result(whole,story,identity,plan,raw):
     return {"story":revised}
 
 
+def revision_author_tier(base_tier,*,verified_base=False,passage_plan=False):
+    """Use a different existing pinned writer only for an explicit continuation."""
+    from local_llm import WRITER_TEAM
+    author=os.getenv("PURFFLE_WHOLE_CREATIVE_EDITOR_TIER","") or base_tier
+    if author not in WRITER_TEAM:
+        raise ValueError("creative revision author must be a pinned writer")
+    if author!=base_tier and not (verified_base and passage_plan):
+        raise ValueError("cross-author polish requires a verified passage continuation")
+    return author
+
+
 def polish_story(whole,data,story,tier,style):
     original=story
     story,style,latest_sha=recover_latest_revision(whole,data,story,tier,style)
@@ -356,9 +367,16 @@ def polish_story(whole,data,story,tier,style):
             "Return the COMPLETE revised story in the requested language.")
     import json
     plan_text=os.getenv("PURFFLE_WHOLE_PASSAGE_PLAN","")
+    from local_llm import MODELS,local_model_id
+    author=revision_author_tier(tier,verified_base=preserve and latest_sha is not None,
+                                passage_plan=bool(plan_text))
+    provenance={"base_writer":local_model_id(tier),"creative_editor":local_model_id(author),
+                "creative_editor_tier":author,"creative_editor_model_sha256":MODELS[author][2],
+                "base_story_sha256":signature(story)}
     record={"original_story_sha256":signature(original),"revision_base_sha256":signature(story),
-            "latest_author_raw_sha256":latest_sha,
+            "latest_author_raw_sha256":latest_sha,"revision_author":provenance,
             "recovered_raw_sha256":[r["raw_sha256"] for r in recovered]}
+    print("[WHOLE CREATIVE EDITOR]",provenance,flush=True)
     try:
         if plan_text:
             if not preserve or latest_sha is None:
@@ -366,29 +384,26 @@ def polish_story(whole,data,story,tier,style):
             plan=json.loads(plan_text)
             request,schema=focused_passage_payload(whole,story,payload,plan)
             system=(
-                "You are a creative popular-science documentary author. Write NEW replacement narration for the requested passages, "
-                "not the complete story, not advice, not a quotation of the old text. "
-                "The full numbered narration is context for continuity. For every requested key, return only the new spoken words "
-                "that replace its entire indicated range. The surrounding sentences will remain verbatim. "
-                "Your priority is an irresistible truthful hook, sustained curiosity, vivid concrete discoveries, natural speech, "
-                "and an earned memorable payoff. Use real source evidence, qualify local findings, and fix errors. "
-                "Make each replacement advance the exact question, flow naturally between its neighbors, and keep useful substantive details. "
-                "Feel free to shorten, expand, or combine ideas within the passage. No fixed length, no academic exposition, no headings. "
-                "Do not repeat the original passage unchanged; improve its meaning or storytelling. Return only the keyed replacement texts in the requested language.")
+                "You are a creative YouTube documentary editor, writing vivid NEW spoken narration for the requested passages. "
+                "Use the supplied full story as continuity context, not text to copy. Lead with concrete discoveries, sustain curiosity, "
+                "make the listener feel the stakes, and deliver an earned memorable ending. Keep the exact question central. "
+                "Use the real references and each passage goal; correct material errors, remove repetition, and use natural spoken language. "
+                "You may freely replace, expand or combine ideas inside the requested ranges. The surrounding narration stays intact automatically. "
+                "Return only the requested keys, each containing its complete replacement passage in the requested language, not the original passage or an explanation.")
             record["passage_plan"]=plan
-            patch=whole.exact_whole_completion(tier,system,request,schema,max_tokens=3100,temperature=.4)
+            patch=whole.exact_whole_completion(author,system,request,schema,max_tokens=3100,temperature=.4)
             # Save the actual model output even if assembly later rejects it.
             record["raw_passage_replacements"]=patch
             write(whole.OUT/f"whole-passage-output-{tier}.json",{
-                "base_sha256":signature(story),"plan":plan,"raw":patch})
+                "base_sha256":signature(story),"revision_author":provenance,"plan":plan,"raw":patch})
             raw=focused_passage_result(whole,story,data["scope"],plan,patch)
         else:
-            raw=whole.exact_whole_completion(tier,system,payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
+            raw=whole.exact_whole_completion(author,system,payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
         record["raw"]=raw
         revised=validate_revised_story(whole,story,data["scope"],raw)
         # No return to the exact original wording to solicit another score.
         validate_revised_story(whole,original,data["scope"],raw)
-    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+    except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
         record.update(state="rejected",reason=str(exc)[:240])
         write(whole.OUT/f"whole-polish-{tier}.json",[record])
         raise
