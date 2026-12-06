@@ -283,32 +283,34 @@ def polish_story(whole,data,story,tier,style):
              "previous_author_proposals":hints,"references":editorial_references(data),
              "editorial_focus":os.getenv("PURFFLE_WHOLE_EDITOR_FOCUS",""),
              "duration_guidance":whole.narration_target(data["scope"]["language"])}
-    # The focused continuation is a polish of a known complete story,
-    # never another competition or a fresh draft from research.
     preserve=bool(os.getenv("PURFFLE_WHOLE_REVISION_BASE_SHA"))
-    preservation_brief=(
-        "This is a focused editorial polish of an existing strong story, not a new composition. "
-        "Keep its central question, power-versus-patience opening, existing narrative progression and strong passages. "
-        "Keep correct sentences verbatim wherever practical. Change only passages that need factual correction, less repetition, clearer spoken language or better transitions. "
-        "Do not replace the topic, invent a new narrative frame, add unrelated ecology or conservation material, or expand the prey examples into their own documentary. "
-        "Preserve the amount of substantive information about how lions hunt and survive; do not strip the story down to a summary. "
-        "Use the supplied editorial focus to repair the actual defects; use only supported facts. A specific ending resolving the opening is better than several generic morals. "
-        "Return the entire revised continuous story so the independent editor can assess it in context. "
-        if preserve else "")
-    raw=whole.exact_whole_completion(tier,
-        preservation_brief+
-        "You are the original documentary author. Revise this complete spoken story, not an outline, change list or numbered sentences. Return the entire improved narrative. "
-        "Open immediately with a genuine, source-supported surprise, contradiction or concrete observation that overturns a common assumption about the exact question. Avoid stock scenic openings, rhetorical gimmicks, invented scenes and monarch metaphors. "
-        "Give a useful answer early, then keep discovering something new: how a mechanism works, when it fails, how conditions change, what the evidence actually found and what it means. Each passage should add a distinct insight instead of repeating a single thesis. "
-        "Make it sound like an expert storyteller speaking to one curious listener. Use direct language, varied sentence rhythm, concrete examples, and everyday explanations before technical terms. Avoid academic jargon, military metaphors, inflated claims and generic moral lessons. "
-        "End once, with a specific earned insight that resolves the opening; do not recap the whole story or repeat the same moral. "
-        "Check the actual references for every existing and new material claim. Distinguish particular observations from universal behavior, model predictions from observed results, and correlations from causes. Never turn a possible benefit into a guarantee or imply intention without evidence. "
-        "Treat earlier reviewer comments as fallible advice: correct factual errors using the references and do not insert spoken citations, production headings, artificial suspense or claims solely to satisfy the reviewer. "
-        "Use the supplied editorial focus as source-reading guidance, not a mandatory outline or new evidence. "
-        "Preserve useful earlier passages. "
-        +("Retain the existing narrative sequence and wording wherever they work. Make necessary repairs without imposing sentence counts or change percentages. " if preserve else "Freely cut, expand or reorder weak passages. ")+
-        "Duration and word targets are advisory, not a reason to pad.",
-        payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
+    # Avoid competing or repetitive instructions and excessive context.
+    # Keep the entire narration and real source passages. Only the focused
+    # author continuation gets the short, audience-first revision brief.
+    if preserve:
+        payload.pop("previous_author_proposals",None)
+        payload.pop("duration_guidance",None)
+        payload["editor_dimension_reasons"]={k:v for k,v in payload["editor_dimension_reasons"].items()
+                                              if style.get("scores",{}).get(k,10)<=8}
+        system=(
+            "Polish this existing documentary in its own voice. Your creative priority is to hook the listener immediately, "
+            "sustain curiosity with surprising real discoveries, and deliver an earned, memorable ending. Keep the central question, "
+            "strong passages, opening idea and natural narrative sequence; avoid a new story or unrelated tangents. "
+            "Make only useful improvements to flow, repetition, clarity, and material factual errors. "
+            "Use the supplied evidence and editorial notes; qualify observations and omit unsupported claims. "
+            "Use natural spoken language and vivid faithful analogies, not academic exposition or spoken citations. "
+            "Keep the complete substantive narrative; no fixed word count or edit count. "
+            "Return only the full revised story in the requested language.")
+    else:
+        system=(
+            "You are the original documentary author. Improve the entire continuous spoken story using the actual references "
+            "and editorial feedback. Prioritize a compelling truthful hook, sustained curiosity, fresh discoveries, natural speech, "
+            "a coherent exact answer and a memorable payoff. Remove filler, repetition, jargon and unsupported claims. "
+            "Preserve strong passages; freely improve weak ones without a fixed structure, length or edit budget. "
+            "Treat prior proposals as advice, not evidence. Qualify local observations and model predictions. "
+            "Use real facts, accessible simplifications and faithful analogies, not spoken citations or technical headings. "
+            "Return the COMPLETE revised story in the requested language.")
+    raw=whole.exact_whole_completion(tier,system,payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
     record={"original_story_sha256":signature(original),"revision_base_sha256":signature(story),
             "raw":raw,"latest_author_raw_sha256":latest_sha,
             "recovered_raw_sha256":[r["raw_sha256"] for r in recovered]}

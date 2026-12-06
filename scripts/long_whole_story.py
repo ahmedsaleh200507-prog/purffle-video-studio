@@ -289,6 +289,25 @@ def whole_stream_progress(record,partial):
           "content_chars=",record["content_chars"],
           "reasoning_chars=",record["reasoning_chars"],flush=True)
 
+def whole_writer_time_limits(tier):
+    """Optional generous budget confined to whole-documentary writers.
+
+    The focused hosted integration reserves time for review and artifact upload
+    within the six-hour job. No independent short silence cutoff is used in
+    that mode: a slow prompt evaluation is not evidence of a frozen model.
+    """
+    override=os.getenv("PURFFLE_WHOLE_WRITER_BUDGET_SECONDS","")
+    if override:
+        budget=int(override)
+        if not 4500<=budget<=19800:
+            raise ValueError("whole writer budget outside hosted job allowance")
+        return {"total":budget,"first_token":budget,"progress_idle":budget,
+                "socket_read":budget}
+    if tier=="qwen38_27b":
+        return {"total":4500,"first_token":720,"progress_idle":300,"socket_read":720}
+    return {"total":2100,"first_token":1800,"progress_idle":1800,"socket_read":1800}
+
+
 def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.4):
     """Long-only local inference timeout, using the existing pinned engine.
 
@@ -309,12 +328,11 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
     prepare_ranked_disk(worker.root,tier)
     worker.context=ranked_context_size(tier)
     worker.check_context=True
-    # Qwen 3.8's prior two non-streaming requests each timed out at
-    # 1800 seconds, without visibility into whether tokens were arriving.
-    # Only the dense Qwen 3.8 long writer uses the longer progress-aware
-    # request. All other writer timings and frozen Shorts stay unchanged.
+    # The known successful Qwen streaming route is retained. The isolated
+    # long workflow can opt into a larger wall-clock budget for slow inference.
     streaming=tier=="qwen38_27b"
-    deadline=time.monotonic()+(4500 if streaming else 2100)
+    limits=whole_writer_time_limits(tier)
+    deadline=time.monotonic()+limits["total"]
     attempt=Attempt(tier,"whole_documentary_writer",worker.root.parent,lambda:worker)
     status,category="failed","interrupted"
     try:
@@ -335,21 +353,20 @@ def exact_whole_completion(tier,system,user,schema,max_tokens=4100,temperature=.
                 raise RuntimeError("whole writer time budget exhausted")
             endpoint=f"http://127.0.0.1:{worker.port}/v1/chat/completions"
             if streaming:
-                # Prompt evaluation can be silent for several minutes. Only
-                # this long-only Qwen route gets a wider first-token window.
-                # Socket reads remain bounded; after output starts the
-                # collector checks the 300s progress limit on every event.
-                first_token_seconds=720
-                print("[WHOLE STREAM] local generation starting; 720s first-token/socket limit, 300s progress limit, 4500s total attempt budget",flush=True)
+                # During prompt processing the server can be silent. In the
+                # extended mode there is no separate early silence veto.
+                print("[WHOLE STREAM] local generation starting; limits=",limits,
+                      "remaining_seconds=",round(remaining),flush=True)
                 with session.post(endpoint,json=payload,stream=True,
-                                  timeout=(5,min(first_token_seconds,remaining-5))) as response:
+                                  timeout=(5,min(limits["socket_read"],remaining-5))) as response:
                     response.raise_for_status()
                     # Avoid requests' default 512-byte buffering masking
                     # the activity of a very slow token generator.
                     choice=collect_whole_stream(response.iter_lines(chunk_size=1),
-                            deadline,progress=whole_stream_progress,first_token_seconds=first_token_seconds)
+                            deadline,progress=whole_stream_progress,
+                            first_token_seconds=limits["first_token"],idle_seconds=limits["progress_idle"])
             else:
-                response=session.post(endpoint,json=payload,timeout=(5,min(1800,remaining-5)))
+                response=session.post(endpoint,json=payload,timeout=(5,min(limits["socket_read"],remaining-5)))
                 response.raise_for_status()
                 choice=response.json()["choices"][0]
         if time.monotonic()>deadline or choice.get("finish_reason")!="stop":

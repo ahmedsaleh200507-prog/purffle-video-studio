@@ -1,4 +1,4 @@
-name: Focused Qwen 3.8 documentary polish from exact 84-point revision
+name: Audience-first Qwen documentary polish with extended inference budget
 on:
   push:
     branches: [validation/long-documentary-team]
@@ -37,7 +37,7 @@ jobs:
   editor:
     if: contains(github.event.head_commit.message, '[resume-whole-polish]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,20 +80,17 @@ jobs:
           PURFFLE_WHOLE_EDITOR_RECOVERY: whole-editor-recovery
           PURFFLE_WHOLE_LATEST_RECOVERY: whole-latest-recovery
           PURFFLE_WHOLE_REVISION_TIER: qwen38_27b
+          PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
           PURFFLE_WHOLE_REVISION_BASE_SHA: '192e36e142417513d529611eaa16162dca5dd8d9761b3205d9457a6b89103a69'
           PURFFLE_WHOLE_EDITOR_FOCUS: >-
-            Preserve the existing speed-versus-patience opening (ref-2 football-field sprint), pride structure,
-            prey-dependent ambush tactics (ref-1), zebra timing, male survival and habitat pressures.
-            Replace guaranteed hunting success and military machine metaphors with qualified risk and real behavior.
-            Ref-4 Serengeti: prides often split into small hunting groups; evidence of cooperative hunts is limited except Cape buffalo;
-            modeled population stability is a prediction, not a guarantee. Ref-2 hunts usually occur at night, especially dusk and dawn.
-            Ref-6 Hwange: zebras forage by waterholes in daylight and leave at sunset, reducing night encounter risk, not guaranteed safety;
-            lions generally remain near waterholes; do not invent deliberate environmental manipulation.
-            Ref-5: baboons showed weaker antipredator responses in the higher predator density year 2024; avoid reversing the observation
-            or calling baboons other predators. Ref-3: lions were not detected in the sampled human-used area, not proof of causal abundance differences.
-            Keep mane claims only to the extent supported by ref-1 and ref-2; omit unsupported overheating or geographic generalizations.
-            Avoid unsupported claims about ecosystem collapse, foresight, and fragmented pride behavior; keep the focus on lions hunting and surviving.
-            Tighten transitions and end with one specific insight resolving the opening rather than repeated generic conservation morals.
+            Keep the speed-versus-patience opening and existing lion hunting/survival arc.
+            Make discoveries engaging and distinct; cut repeated teamwork and generic morals.
+            Ref-4: limited coordinated hunting evidence except buffalo in Serengeti; population stability is modeled.
+            Ref-6: Hwange zebras leave waterholes at sunset, reducing encounter risk, not guaranteed safety.
+            Ref-5: weaker baboon antipredator responses in the higher-density 2024 observations.
+            Ref-3: lions not detected in the sampled human-used area; avoid causal generalization.
+            Retain source-supported prey, pride and mane details; drop unsupported guarantees and anthropomorphism.
+            End with one specific insight that resolves the opening.
         run: python scripts/long_whole_story.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -104,7 +101,7 @@ jobs:
   render:
     needs: editor
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 360
     env:
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       NPS_API_KEY: ${{ secrets.NPS_API_KEY }}

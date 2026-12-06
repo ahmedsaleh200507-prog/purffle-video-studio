@@ -358,3 +358,27 @@ def test_pinned_revision_rejects_missing_recovery(monkeypatch):
     with pytest.raises(ValueError,match="requires recovery artifact"):
         recover_latest_revision(whole,{},sample_story(),"qwen38_27b",{})
 
+
+def test_long_extended_writer_budget_removes_short_silence_veto(monkeypatch):
+    monkeypatch.setenv("PURFFLE_WHOLE_WRITER_BUDGET_SECONDS","19800")
+    limits=whole.whole_writer_time_limits("qwen38_27b")
+    assert limits=={"total":19800,"first_token":19800,"progress_idle":19800,"socket_read":19800}
+    events=[_event('{"story":"A lion hunts."}'),_event(finish="stop"),"data: [DONE]"]
+    ticks=iter([0,1800,2700,2701,2702])
+    result=whole.collect_whole_stream(events,19800,clock=lambda:next(ticks),
+        first_token_seconds=limits["first_token"],idle_seconds=limits["progress_idle"])
+    assert result["finish_reason"]=="stop"
+    ticks=iter([0,19801,19802])
+    with pytest.raises(TimeoutError):
+        whole.collect_whole_stream(events,19800,clock=lambda:next(ticks),
+            first_token_seconds=limits["first_token"],idle_seconds=limits["progress_idle"])
+
+
+def test_default_long_writer_budget_remains_compatible(monkeypatch):
+    monkeypatch.delenv("PURFFLE_WHOLE_WRITER_BUDGET_SECONDS",raising=False)
+    assert whole.whole_writer_time_limits("qwen38_27b")=={
+        "total":4500,"first_token":720,"progress_idle":300,"socket_read":720}
+    assert whole.whole_writer_time_limits("gemma412b")["total"]==2100
+    monkeypatch.setenv("PURFFLE_WHOLE_WRITER_BUDGET_SECONDS","21600")
+    with pytest.raises(ValueError,match="hosted job allowance"):
+        whole.whole_writer_time_limits("qwen38_27b")
