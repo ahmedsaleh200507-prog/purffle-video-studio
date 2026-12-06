@@ -1,4 +1,4 @@
-name: Audience-first Qwen documentary polish with extended inference budget
+name: Audience-first Qwen passage repair without full-story copying
 on:
   push:
     branches: [validation/long-documentary-team]
@@ -82,6 +82,16 @@ jobs:
           PURFFLE_WHOLE_REVISION_TIER: qwen38_27b
           PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
           PURFFLE_WHOLE_REVISION_BASE_SHA: '192e36e142417513d529611eaa16162dca5dd8d9761b3205d9457a6b89103a69'
+          PURFFLE_WHOLE_PASSAGE_PLAN: >-
+            [
+            {"id":"opening_bridge","first":3,"last":5,"goal":"Resolve the speed-versus-patience opening with a concrete tension about hunting risk. Remove military strategy, environmental manipulation and guaranteed success; lead naturally into pride structure."},
+            {"id":"social_tradeoff","first":8,"last":17,"goal":"Explain the real benefits of a pride and why groups split. Use the surprising Serengeti ref-4 result: cooperation evidence is limited outside buffalo hunts, splitting into smaller hunting groups can explain stability in a model. Lead into prey tactics without repeating teamwork."},
+            {"id":"zebra_timing","first":27,"last":37,"goal":"Make the Hwange zebra example a compelling predator-prey timing story: zebras forage by waterholes in daylight, depart at sunset, and reduce night encounter risk; lions generally remain nearby. Avoid guaranteed safety, invented foresight or environmental control. Tie to dusk/dawn hunting and the lion survival question."},
+            {"id":"male_survival","first":44,"last":49,"goal":"After the existing supported mane details, replace unsupported heat and geography claims with an engaging source-supported male survival challenge from ref-1, such as dispersal and coalitions."},
+            {"id":"prey_reactions","first":50,"last":58,"goal":"Replace broad ecosystem lectures with a concise vivid example of the difficulty of anticipating prey behavior. If using ref-5, accurately describe weaker antipredator responses in higher predator density 2024 playback observations; baboons are not other predators. Avoid collapse claims."},
+            {"id":"habitat_risk","first":60,"last":67,"goal":"Retain the concrete importance of cover and prey. Ref-3 did not detect lions in the sampled human-used area; do not infer lion abundance or cause from this alone. Avoid unsupported fragmentation claims. Link habitat to real hunting opportunities and survival."},
+            {"id":"payoff","first":68,"last":79,"goal":"Replace the repetitive abstract finale with one earned, vivid resolution of the opening contrast between sprint speed and patience. No generic conservation moral or recap; make the last line memorable and directly about how lions hunt and survive."}
+            ]
           PURFFLE_WHOLE_EDITOR_FOCUS: >-
             Keep the speed-versus-patience opening and existing lion hunting/survival arc.
             Make discoveries engaging and distinct; cut repeated teamwork and generic morals.

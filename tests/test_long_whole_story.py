@@ -382,3 +382,44 @@ def test_default_long_writer_budget_remains_compatible(monkeypatch):
     monkeypatch.setenv("PURFFLE_WHOLE_WRITER_BUDGET_SECONDS","21600")
     with pytest.raises(ValueError,match="hosted job allowance"):
         whole.whole_writer_time_limits("qwen38_27b")
+
+def test_focused_passage_author_returns_only_replacements_and_assembler_keeps_other_words(monkeypatch,tmp_path):
+    import json
+    import long_whole_polish as polish
+    from production_checkpoint import signature
+    story=sample_story()
+    original=story.replace("spoken","original")
+    units=whole.sentences(story)
+    plan=[{"id":"transition","first":3,"last":5,"goal":"Replace filler."},
+          {"id":"ending","first":69,"last":70,"goal":"Earn the payoff."}]
+    monkeypatch.setattr(whole,"OUT",tmp_path)
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    monkeypatch.setattr(polish,"recover_latest_revision",lambda *a:(story,{"revision":"Improve flow."},"raw-hash"))
+    monkeypatch.setenv("PURFFLE_WHOLE_REVISION_BASE_SHA",signature(story))
+    monkeypatch.setenv("PURFFLE_WHOLE_PASSAGE_PLAN",json.dumps(plan))
+    def complete(tier,system,payload,schema,**kwargs):
+        assert "original_story" not in payload
+        assert payload["story_sentences"]["1"]==units[0]
+        assert set(schema["required"])=={"transition","ending"}
+        assert "not the complete story" in system
+        return {"transition":"A vivid new transition.","ending":"A memorable new ending."}
+    monkeypatch.setattr(whole,"exact_whole_completion",complete)
+    result=polish.polish_story(whole,{"scope":{"topic":"How do lions hunt?","language":"en"}},
+                              original,"qwen38_27b",{})
+    assert result==" ".join(units[:2]+["A vivid new transition."]+units[5:68]+["A memorable new ending."])
+    row=polish.read(tmp_path/"whole-polish-qwen38_27b.json")[0]
+    assert row["raw"]["story"]==result
+    assert row["raw_passage_replacements"]["ending"]=="A memorable new ending."
+
+
+def test_focused_passage_plan_rejects_overlap_and_unchanged_output(monkeypatch):
+    from long_whole_polish import focused_passage_payload,focused_passage_result
+    story=sample_story()
+    monkeypatch.setattr(whole,"validate_story",lambda text,identity:text)
+    plan=[{"id":"a","first":1,"last":2,"goal":"Improve."},
+          {"id":"b","first":2,"last":3,"goal":"Improve."}]
+    with pytest.raises(ValueError,match="overlaps"):
+        focused_passage_payload(whole,story,{},plan)
+    plan=plan[:1]
+    with pytest.raises(ValueError,match="did not change"):
+        focused_passage_result(whole,story,{},plan,{"a":" ".join(whole.sentences(story)[:2])})

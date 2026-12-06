@@ -264,6 +264,50 @@ def recover_latest_revision(whole,data,original,tier,original_style):
     return revised,style,signature(row["raw"])
 
 
+def focused_passage_payload(whole,story,payload,plan):
+    """Build a patch-only author request for a known, pinned narrative.
+
+    The author sees the entire story, but returns only new spoken passages.
+    Unselected sentences are preserved by the assembler, not by prompting.
+    No edit-count, change percentage, or per-passage word limit is imposed.
+    """
+    units=whole.sentences(story)
+    if not isinstance(plan,list) or not plan:
+        raise ValueError("missing focused passage plan")
+    tasks={}
+    spans=[]
+    for row in plan:
+        key=row["id"]
+        a,b=row["first"],row["last"]
+        if (not isinstance(key,str) or not key or key in tasks
+            or type(a)!=int or type(b)!=int or not 1<=a<=b<=len(units)
+            or not isinstance(row["goal"],str) or not row["goal"].strip()):
+            raise ValueError("invalid focused passage plan")
+        spans.append((a,b))
+        tasks[key]={"first_sentence":str(a),"last_sentence":str(b),
+                    "goal":row["goal"]}
+    ordered=sorted(spans)
+    if any(b>=c for (a,b),(c,d) in zip(ordered,ordered[1:])):
+        raise ValueError("focused passage plan overlaps")
+    request={k:v for k,v in payload.items() if k not in {
+        "original_story","previous_author_proposals","duration_guidance","editorial_focus"}}
+    request["story_sentences"]={str(i+1):s for i,s in enumerate(units)}
+    request["passages_to_rewrite"]=tasks
+    schema=whole.team.obj({key:whole.team.STR for key in tasks})
+    return request,schema
+
+
+def focused_passage_result(whole,story,identity,plan,raw):
+    if set(raw)!={row["id"] for row in plan}:
+        raise ValueError("focused author output missing passage keys")
+    patches={"revisions":[{"first_sentence":str(row["first"]),
+                           "last_sentence":str(row["last"]),
+                           "replacement":raw[row["id"]]}
+                          for row in plan]}
+    revised,_=apply_revisions(whole,story,identity,patches)
+    return {"story":revised}
+
+
 def polish_story(whole,data,story,tier,style):
     original=story
     story,style,latest_sha=recover_latest_revision(whole,data,story,tier,style)
@@ -310,11 +354,37 @@ def polish_story(whole,data,story,tier,style):
             "Treat prior proposals as advice, not evidence. Qualify local observations and model predictions. "
             "Use real facts, accessible simplifications and faithful analogies, not spoken citations or technical headings. "
             "Return the COMPLETE revised story in the requested language.")
-    raw=whole.exact_whole_completion(tier,system,payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
+    import json
+    plan_text=os.getenv("PURFFLE_WHOLE_PASSAGE_PLAN","")
     record={"original_story_sha256":signature(original),"revision_base_sha256":signature(story),
-            "raw":raw,"latest_author_raw_sha256":latest_sha,
+            "latest_author_raw_sha256":latest_sha,
             "recovered_raw_sha256":[r["raw_sha256"] for r in recovered]}
     try:
+        if plan_text:
+            if not preserve or latest_sha is None:
+                raise ValueError("focused passage plan requires verified revision base")
+            plan=json.loads(plan_text)
+            request,schema=focused_passage_payload(whole,story,payload,plan)
+            system=(
+                "You are a creative popular-science documentary author. Write NEW replacement narration for the requested passages, "
+                "not the complete story, not advice, not a quotation of the old text. "
+                "The full numbered narration is context for continuity. For every requested key, return only the new spoken words "
+                "that replace its entire indicated range. The surrounding sentences will remain verbatim. "
+                "Your priority is an irresistible truthful hook, sustained curiosity, vivid concrete discoveries, natural speech, "
+                "and an earned memorable payoff. Use real source evidence, qualify local findings, and fix errors. "
+                "Make each replacement advance the exact question, flow naturally between its neighbors, and keep useful substantive details. "
+                "Feel free to shorten, expand, or combine ideas within the passage. No fixed length, no academic exposition, no headings. "
+                "Do not repeat the original passage unchanged; improve its meaning or storytelling. Return only the keyed replacement texts in the requested language.")
+            record["passage_plan"]=plan
+            patch=whole.exact_whole_completion(tier,system,request,schema,max_tokens=3100,temperature=.4)
+            # Save the actual model output even if assembly later rejects it.
+            record["raw_passage_replacements"]=patch
+            write(whole.OUT/f"whole-passage-output-{tier}.json",{
+                "base_sha256":signature(story),"plan":plan,"raw":patch})
+            raw=focused_passage_result(whole,story,data["scope"],plan,patch)
+        else:
+            raw=whole.exact_whole_completion(tier,system,payload,whole.SCHEMA,max_tokens=3100,temperature=.35)
+        record["raw"]=raw
         revised=validate_revised_story(whole,story,data["scope"],raw)
         # No return to the exact original wording to solicit another score.
         validate_revised_story(whole,original,data["scope"],raw)
