@@ -44,6 +44,12 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         except (ValueError,TypeError,KeyError,IndexError):
             evidence=None
     approved=load_approved_story(stage_cache,topic,settings)
+    from shorts_source_preview import evidence_for
+    curated_preview=evidence_for(topic,settings.language)
+    if curated_preview is not None:
+        evidence=curated_preview
+        approved=None
+        plan=(topic,())
     import os
     resume_only=os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"
     if approved and evidence is None:
@@ -281,6 +287,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             coverage=sum(palette.capacities)
         return coverage
     def checkpoint(speech,screenplay,settings):
+        from shorts_source_preview import METHOD
+        if evidence.method==METHOD:
+            return  # Do not export unapproved narration as an approved checkpoint.
         try:
             preserve_approved_voice(speech,screenplay,settings,report_dir,stage_cache=stage_cache)
         except Exception as exc:
@@ -378,7 +387,16 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 initial_duration_candidate=None
         else:
             initial_duration_candidate=None
-        if not resumed:
+        from shorts_source_preview import METHOD,draft as preview_draft,record as preview_record
+        if evidence.method==METHOD:
+            screenplay,pick,writer=preview_draft(topic,settings.language,evidence)
+            preview_record(screenplay,topic,settings.language,evidence,report_dir)
+            from science_fact_guard import validate_unsourced_quantities
+            validate_unsourced_quantities(screenplay,topic,evidence=evidence)
+            result=check(screenplay)
+            if result["state"]!="fits":
+                raise CoverageInputError("source preview cannot fit measured verified footage")
+        elif not resumed:
             _,screenplay,pick,writer,evidence=draft_theme_story(
                 studio,settings,topic,evidence,script_only=True,draft_writer=draft_story,
                 audience_first=True,search_plan=search_plan,word_budget=budget,duration_check=check,

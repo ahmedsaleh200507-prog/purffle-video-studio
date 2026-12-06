@@ -329,6 +329,8 @@ def main(*, script_only=False):
                       science_report=os.environ.get('SCIENCE_REPORT', 'science-report.json'),
                       science_screening=evidence.method,
                       soundtrack=soundtrack, test_result='validated_output', sources=sorted({x['source'] for x in footage['scenes']}))
+        if evidence.method=='source_linked_editor_preview':
+            result.update(publication_ready=False,editorial_review='not_completed',review_preview=True)
         import shutil
         shutil.rmtree(target.parent/'approved-narration',ignore_errors=True)
     except Exception as exc:
