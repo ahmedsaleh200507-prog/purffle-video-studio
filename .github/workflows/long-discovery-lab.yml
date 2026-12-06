@@ -1,0 +1,133 @@
+name: Discovery-first documentary curiosity chain experiment
+on:
+  push:
+    branches: [validation/long-documentary-team]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+  LONG_SLOT_TOPIC: 'en|How do lions hunt and survive in the wild?'
+  GROQ_API_KEY: ''
+  GEMINI_API_KEY: ''
+  NVIDIA_API_KEY: ''
+  PURFFLE_LOCAL_LLM: '1'
+  PURFFLE_LOCAL_ONLY: '1'
+  PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
+  PURFFLE_LOCAL_QUALITY: '1'
+  PURFFLE_LOCAL_PROFILE: ranked
+  PURFFLE_WRITER_TEAM: '1'
+  PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
+  PURFFLE_CLOUD_MODEL_ROUTER: '1'
+  PURFFLE_EVIDENCE_ANCHORS: '1'
+  PURFFLE_ANSWER_FIRST_RESEARCH: '1'
+  PURFFLE_SCIENCE_POLICY: practical
+  PURFFLE_LONG_TEAM: '1'
+  HF_HOME: ${{ github.workspace }}/.cache/huggingface
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  TOKENIZERS_PARALLELISM: 'false'
+  UPLOAD: 'false'
+jobs:
+  discover:
+    if: contains(github.event.head_commit.message, '[discovery-story-lab]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PURFFLE_DISCOVERY_STAGE: plan
+      PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned dependencies
+        run: |
+          python -m pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1' pytest
+      - name: Validate discovery and existing long contracts
+        run: |
+          for name in ${!PURFFLE_@}; do unset "$name"; done
+          python -m compileall -q scripts
+          python -m pytest -q tests/test_long_discovery_lab.py tests/test_long_audience_lab.py tests/test_long_whole_story.py tests/test_long_team.py tests/test_long_generic.py tests/test_long_quality_gate.py tests/test_long_video_pipeline.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: audience-story-candidates
+          run-id: 47646193358
+          github-token: ${{ github.token }}
+          path: previous-candidates
+      - name: Discover surprising facts and prepare distinct hooks and linked curiosity questions
+        run: python scripts/long_discovery_lab.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discovery-story-plan
+          path: discovery-output/
+          retention-days: 7
+  writer:
+    needs: discover
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PURFFLE_DISCOVERY_STAGE: generate
+      PURFFLE_WHOLE_WRITER_BUDGET_SECONDS: '19800'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned dependencies
+        run: |
+          python -m pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1' pytest
+      - uses: actions/download-artifact@v4
+        with:
+          name: discovery-story-plan
+          path: discovery-input
+      - name: Write one original spoken narrative from the discovery plan
+        run: python scripts/long_discovery_lab.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discovery-story-candidate
+          path: discovery-output/
+          retention-days: 7
+  reviewer:
+    needs: writer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      PURFFLE_DISCOVERY_STAGE: evaluate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned dependencies
+        run: |
+          python -m pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1' pytest
+      - uses: actions/download-artifact@v4
+        with:
+          name: audience-story-candidates
+          run-id: 47646193358
+          github-token: ${{ github.token }}
+          path: previous-candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: audience-story-comparison
+          run-id: 47646193358
+          github-token: ${{ github.token }}
+          path: previous-reviews
+      - uses: actions/download-artifact@v4
+        with:
+          name: discovery-story-candidate
+          path: discovery-input
+      - name: Review only the new story and compare with verified prior ratings
+        run: python scripts/long_discovery_lab.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discovery-story-comparison
+          path: discovery-output/
+          retention-days: 7
