@@ -190,3 +190,58 @@ def write_story(s,identity,out):
             errors.append({"tier":tier,"error":str(exc)[:160]})
             write(out/"writer-errors.json",errors)
     raise RuntimeError("no complete usable narration; diagnostics saved")
+
+def shortage_coverage(rows,bank,seconds,index,allowed,seen):
+    """Cover only a measured shortfall using verified, relevant footage from
+    this video. Never borrow another video's sources, freeze frames, or pad
+    with silence. Every reuse is visible in the final credit manifest."""
+    from long_unique_batch import collision,remember
+    candidates=[]
+    known=set(seen)
+    for path,span,c in rows:
+        if c["subject"] in allowed and Path(path).is_file() and span>0:
+            candidates.append((path,span,c))
+            remember(known,c)
+    # First consume unused verified candidates from the same topic.
+    for path,span,c in bank:
+        if c["subject"] in allowed and Path(path).is_file() and span>0 and not collision(known,c["source"],c["id"],c["sha256"],tuple(c["frame_dhash"])):
+            candidates.append((path,span,c))
+            remember(known,c)
+    result=[]
+    actual=set(seen)
+    remaining=float(seconds)
+    last=None
+    def add(row,limit):
+        nonlocal remaining,last
+        path,span,original=row
+        c=dict(original)
+        key=(str(c["source"]),str(c["id"]))
+        repeat=key in actual
+        if not repeat and collision(actual,c["source"],c["id"],c["sha256"],tuple(c["frame_dhash"])):
+            return
+        cut=min(remaining,span,limit)
+        if cut<=1e-6:
+            return
+        c.update(chapter=index,shot_seconds=cut,reused=repeat,preview_reuse=repeat,source_offset_seconds=0.)
+        result.append((path,span,c))
+        remember(actual,c)
+        remaining-=cut
+        last=key
+    for row in candidates:
+        if remaining<=1e-6:
+            break
+        add(row,30.)
+    # Only reuse a source with an existing identical credit in this video.
+    # The bank itself is built solely from current-video validated candidates.
+    pool={}
+    for path,span,c in [*bank,*rows]:
+        key=(str(c["source"]),str(c["id"]))
+        if c["subject"] in allowed and Path(path).is_file() and span>=2.0 and key in actual and ("sha256",c["sha256"]) in actual and ("frame_dhash",tuple(c["frame_dhash"])) in actual:
+            pool[key]=(path,span,c)
+    while remaining>1e-6:
+        eligible=[(k,v) for k,v in pool.items() if k!=last]
+        if not eligible:
+            raise RuntimeError("not enough distinct verified related footage for fallback")
+        key,row=min(eligible,key=lambda kv:(sum((str(c["source"]),str(c["id"]))==kv[0] for _,_,c in result),-kv[1][1]))
+        add(row,7.)
+    return result

@@ -49,7 +49,7 @@ def caption_intervals(path, duration):
 
 
 def validate_timeline(path, captions, *, expected_size, expected_duration=None, expected_text=None,
-                      verified_probe=None, expected_codecs=None):
+                      verified_probe=None, expected_codecs=None, max_black_interval=0., max_black_fraction=0.):
     path = Path(path)
     if not path.is_file() or path.stat().st_size < 1024:
         raise RuntimeError('output_qa_mp4_missing_or_empty')
@@ -89,7 +89,9 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
     blacks = re.findall(r'black_start:([\d.]+) black_end:([\d.]+)',p.stderr)
     silences = re.findall(r'silence_end: ([\d.]+) \| silence_duration: ([\d.]+)',p.stderr)
     if blacks:
-        raise RuntimeError('output_qa_black_or_empty_scene: '+str(blacks[:4]))
+        black_lengths=[float(b)-float(a) for a,b in blacks]
+        if (max(black_lengths)>max_black_interval or sum(black_lengths)>duration*max_black_fraction):
+            raise RuntimeError('output_qa_black_or_empty_scene: '+str(blacks[:4]))
     if silences or re.search(r'silence_start:',p.stderr):
         raise RuntimeError('output_qa_long_silence_detected')
     intervals = caption_intervals(captions,duration)
@@ -100,8 +102,8 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
             return re.findall(r"\w+", re.sub(r'<[^>]*>', '', text).casefold())
         if tokens(actual) != tokens(expected_text):
             raise RuntimeError('output_qa_caption_transcript_incomplete_or_changed')
-    return {'state':'passed','duration':duration,'fps':fps,'caption_cues':len(intervals),
-            'full_decode':True,'black_intervals':[],'silence_over_2_5s':[],
+    return {'state':'passed_with_visual_warnings' if blacks else 'passed','duration':duration,'fps':fps,'caption_cues':len(intervals),
+            'full_decode':True,'black_intervals':[[float(a),float(b)] for a,b in blacks],'silence_over_2_5s':[],
             'video_codec':codecs[0],'audio_codec':codecs[1],
             'probe_reused':verified_probe is not None,
             'limits':'Timing/coverage and PCM energy, not speech recognition or factual verification'}

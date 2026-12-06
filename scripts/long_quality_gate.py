@@ -43,6 +43,9 @@ def verify_narration(chapters, language: str = "en", *, variable=False, preview=
         raise DocumentaryQualityError("long_repeated_narration_chapters")
     if len(set(titles)) != len(chapters):
         raise DocumentaryQualityError("long_repeated_chapter_titles")
+    from long_unique_batch import relaxed
+    advisory=preview and variable and relaxed()
+    repeated=[]
     # Protect against near-duplicate chapters with only changed intro text.
     # Small common 5-grams are normal; a large overlap is not.
     for i in range(len(chapters)):
@@ -53,8 +56,11 @@ def verify_narration(chapters, language: str = "en", *, variable=False, preview=
             b = {" ".join(other[x:x+7]) for x in range(len(other)-6)}
             overlap = len(a & b) / max(1, min(len(a), len(b)))
             if overlap > .32:
-                raise DocumentaryQualityError(
-                    f"long_repetitive_chapters_{j+1}_and_{i+1}")
+                reason=f"long_repetitive_chapters_{j+1}_and_{i+1}"
+                if advisory:
+                    repeated.append({"chapters":[j+1,i+1],"overlap":round(overlap,3),"reason":reason})
+                else:
+                    raise DocumentaryQualityError(reason)
     total = sum(counts)
     minimum=640 if preview else 1200
     if total < minimum:
@@ -62,7 +68,8 @@ def verify_narration(chapters, language: str = "en", *, variable=False, preview=
             f"long_only_{total}_spoken_words_need_at_least_{minimum}")
     return {"chapters":len(chapters),"spoken_words":total,
             "minimum_chapter_words":min(counts),
-            "narration_not_repeated":True}
+            "narration_not_repeated":not repeated,
+            **({"narration_overlap_warnings":repeated} if advisory else {})}
 
 
 def verify_finished(video, chapters, credits, *, language="en", variable=False,preview=False) -> dict:

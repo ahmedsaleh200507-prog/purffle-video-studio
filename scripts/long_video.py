@@ -728,7 +728,9 @@ def main():
             for credit in reserved_credits:
                 remember(used,credit)
         from long_batch_lessons import enabled as learned_enabled
+        from long_unique_batch import relaxed as relaxed_enabled
         learned=unique and learned_enabled()
+        relaxed=preview and learned and relaxed_enabled()
         preview_bank=[] if preview and (not unique or recovery or learned) else None
         still_ids, recovery_chapters = set(), []
         failed_chapters=[]
@@ -767,7 +769,7 @@ def main():
                     if abs(dur-seconds)>.75 or (w,h)!=(1920,1080) or not audible:
                         saved=None
                     elif unique:
-                        validate_credits(info["credits"],prior_credits+credits)
+                        validate_credits(credits+info["credits"],prior_credits)
                 except Exception:
                     saved=None
             if saved:
@@ -918,7 +920,10 @@ def main():
         save(output/"credits.json",credits)
         if unique:
             validate_credits(credits,prior_credits)
-            report["batch_unique_clips"]=len(credits)
+            report["batch_unique_clips"]=len({(c["source"],str(c["id"])) for c in credits})
+            if relaxed:
+                report["same_video_reuse_uses"]=sum(bool(c.get("reused")) for c in credits)
+                report["relaxed_preview"]=True
         if team:
             theme_reports=[]
             for path in sorted(work.glob("theme-*.json")):
@@ -937,8 +942,11 @@ def main():
         from output_qa import validate_timeline
         full_qa=validate_timeline(final,output/"captions.srt",
             expected_size=(1920,1080),expected_duration=voice_seconds,
-            expected_text=' '.join(c['narration'] for c in text))
+            expected_text=' '.join(c['narration'] for c in text),
+            **({'max_black_interval':1.5,'max_black_fraction':.02} if relaxed else {}))
         save(output/"output-qa.json",full_qa)
+        if relaxed:
+            report["visual_qa_warnings"]=full_qa.get("black_intervals",[])
         save(output/"credits.json",credits)
         from video_first_policy import media_mix
         mix=media_mix(credits)
@@ -967,7 +975,7 @@ def main():
                       visual_verification="mixed_media_review" if recovery_chapters else "local_clip_screening",
                       illustrative_subject_clips=sum(
                           c.get("visual_role") == "illustrative_subject_only" for c in credits),
-                      note=("Unique batch preview: editorial/factual review incomplete; no duplicate source IDs or media hashes; sampled perceptual screening. Do not publish." if unique else "Unapproved preview: editorial/factual review incomplete; verified illustrative footage may be reused. Do not publish." if preview else "Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
+                      note=("Relaxed preview: editorial/factual review incomplete. Within-video verified reuse and brief dark transitions may be present and are recorded. No cross-video source reuse. Do not publish without review." if relaxed else "Unique batch preview: editorial/factual review incomplete; no duplicate source IDs or media hashes; sampled perceptual screening. Do not publish." if unique else "Unapproved preview: editorial/factual review incomplete; verified illustrative footage may be reused. Do not publish." if preview else "Contains photo recovery or chapter-level visual fallback; review before publishing." if recovery_chapters else "All clips pass metadata + local CLIP screening. Illustrative B-roll is not exact footage of narrated events."))
     except Exception as e:
         report.update(status="failed",mp4=None,stage=stage,error=(type(e).__name__+": "+str(e))[:800])
         # A technically invalid final must not be exported as a review movie.

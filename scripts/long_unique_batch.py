@@ -20,6 +20,9 @@ ORDER=("lion","space","cars")
 def enabled():
     return os.getenv("PURFFLE_LONG_UNIQUE_BATCH")=="1"
 
+def relaxed():
+    return enabled() and os.getenv("PURFFLE_LEARNED_BATCH")=="1" and os.getenv("PURFFLE_LONG_RELAXED_PREVIEW")=="1"
+
 def fingerprint(frames):
     from PIL import Image
     out=[]
@@ -53,16 +56,23 @@ def validate_credits(rows,prior=()):
     seen=set()
     for c in prior:
         remember(seen,c)
+    own={}
     for c in rows:
         fp=c.get("frame_dhash",[])
         if (c.get("media_type")!="video" or c.get("visual_check")!="local_clip_screening"
-            or c.get("reused") or c.get("preview_reuse")
+            or ((c.get("reused") or c.get("preview_reuse")) and not relaxed())
             or not c.get("source") or c.get("id") is None
             or not re.fullmatch(r"[a-f0-9]{64}",str(c.get("sha256","")))
             or len(fp)!=3 or any(not re.fullmatch(r"[a-f0-9]{16}",str(x)) for x in fp)):
             raise ValueError("unique batch credit is incomplete or reused")
+        key=(str(c["source"]),str(c["id"]))
+        proof=(c["sha256"],tuple(fp))
         if collision(seen,c["source"],c["id"],c["sha256"],tuple(fp)):
-            raise ValueError("duplicate source, exact media, or likely repeated frames")
+            if not (relaxed() and c.get("reused") is True and own.get(key)==proof):
+                raise ValueError("duplicate source, exact media, or likely repeated frames")
+        elif c.get("reused") or c.get("preview_reuse"):
+            raise ValueError("reuse has no earlier matching credit in this video")
+        own[key]=proof
         remember(seen,c)
     return seen
 
@@ -96,7 +106,7 @@ def export_ledger():
     validate_credits(rows,old["credits"])
     # Carry all completed chapter selections even if a later chapter failed.
     keys=("source","id","sha256","frame_dhash","media_type","visual_check","reused")
-    compact=[{**{k:c[k] for k in keys},"batch_slot":slot()} for c in rows]
+    compact=[{**{k:c[k] for k in keys},"batch_slot":slot()} for c in rows if not c.get("reused")]
     data={**old,"slots":[*old["slots"],slot()],"credits":[*old["credits"],*compact]}
     write(Path("batch-ledger")/"ledger.json",{"sha256":signature(data),"data":data})
     print("[UNIQUE BATCH LEDGER]",slot(),len(rows),"new clips;",len(data["credits"]),"total",flush=True)

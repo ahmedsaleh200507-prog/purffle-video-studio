@@ -79,6 +79,8 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     recovery=unique and lion_recovery_enabled()
     import long_batch_lessons as learned_policy
     learned=unique and learned_policy.enabled()
+    from long_unique_batch import relaxed as relaxed_enabled
+    relaxed=learned and relaxed_enabled()
     wide=recovery or learned
     if recovery:
         from long_lion_recovery import extra_themes,landscape,choose_coverage
@@ -101,7 +103,7 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                        max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
     validator=QualityValidator(min_short_side=720 if wide else 1080)
     framing=learned_policy.landscape if learned else landscape if recovery else native_landscape
-    deadline=time.monotonic()+(1200 if learned else 1500 if recovery else 900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
+    deadline=time.monotonic()+(720 if relaxed and preview_bank else 1200 if learned else 1500 if recovery else 900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
     attempted=set()
     rows=[]
     rejects=[]
@@ -235,6 +237,17 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                           selection_policy="verified_real_intervals_preview_reuse")
             write(report_path,report)
             return selected
+    if relaxed and preview_bank is not None and capacity()+1e-6<seconds:
+        from long_batch_lessons import shortage_coverage
+        selected=shortage_coverage(rows,preview_bank,seconds,index+1,{s for s,q in queries},seen)
+        for path,span,credit in selected:
+            remember(seen,credit)
+        report.update(state="selected_with_labeled_reuse",selected_ids=[r[2]["id"] for r in selected],
+                      reused_uses=sum(bool(r[2].get("reused")) for r in selected),
+                      longest_cut_seconds=max(r[2]["shot_seconds"] for r in selected),
+                      selection_policy="unique_first_then_verified_same_video_reuse")
+        write(report_path,report)
+        return selected
     if not rows or sum(r[1] for r in rows)+1e-6<seconds:
         raise RuntimeError("long theme has insufficient independently verified video seconds")
     scores=[r[2]["theme_rank"] for r in rows]
