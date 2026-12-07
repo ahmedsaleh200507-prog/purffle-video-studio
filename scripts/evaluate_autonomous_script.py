@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from autonomous_shorts import research,draft
+from autonomous_shorts import research,draft,merge_source_bundles
 from cloud_model_router import Router
 from batch import write_json
 
@@ -33,7 +33,20 @@ def main():
     llm=LocalAdapter()
     try:
         evidence,plan=research(args.topic,args.language,llm)
-        screenplay,_,_=draft(SimpleNamespace(llm=llm),settings,args.topic,evidence,folder)
+        studio=SimpleNamespace(llm=llm)
+        try:
+            screenplay,_,_=draft(studio,settings,args.topic,evidence,folder)
+        except RuntimeError as error:
+            if not str(error).startswith("autonomous_story_unavailable:"):
+                raise
+            try:
+                fresh,plan=research(args.topic,args.language,llm,plan,
+                    exclude_urls=tuple(s["url"] for s in evidence.sources))
+                evidence=merge_source_bundles(evidence,fresh)
+            except RuntimeError as exc:
+                print("[SCRIPT SOURCE REFRESH]",str(exc)[:180],flush=True)
+            screenplay,_,_=draft(studio,settings,args.topic,evidence,folder,
+                feedback="Prefer one directly supported central finding. Check each claim's exact citation.")
         report=json.loads((folder/"editorial-quality-report.json").read_text())
         result={"topic":args.topic,"language":args.language,"narration":str(screenplay.narration),
                 "word_count":len(str(screenplay.narration).split()),"style_advisory":report["style_advisory"],
