@@ -33,6 +33,9 @@ def landscape(q):
 
 def extra_themes(chapter,s):
     from long_unique_batch import themes
+    from long_topic_guard import enabled as guard_enabled,scoped_themes
+    if guard_enabled() and s in {"space","cars"}:
+        return scoped_themes(chapter,s)
     t=chapter["narration"].casefold()
     rows=[]
     def add(subject,*queries):
@@ -164,8 +167,8 @@ def write_story(s,identity,out):
     write(out/"research.json",refs)
     guidance={
         "lion":"Begin with a real hunting surprise. Tell the story through prey, hunting choices, hunger, cubs, territory and survival. Do not overstate teamwork or claim that all lions hunt in the same way. Avoid academic study names and abstract social theory.",
-        "space":"Take the listener through surprising everyday life in orbit: floating, eating, washing, working, exercise and returning to gravity. Show how familiar tasks become unexpected challenges. Explain weightlessness simply, not as absent gravity.",
-        "cars":"Follow the driver's foot on the pedal through burning fuel, piston motion, turning gears and driving wheels. Explain one familiar everyday experience at a time. Avoid a catalog of components; give a memorable payoff.",
+        "space":"Take the listener through surprising everyday life in orbit: floating, eating, washing, working, exercise and returning to gravity. Show how familiar tasks become unexpected challenges. Explain weightlessness simply, not as absent gravity. Focus on daily life inside the station, not rocket launches. No invented astronaut anecdotes or unsupported numbers.",
+        "cars":"Follow the driver's foot on the pedal through burning fuel, piston motion, turning gears and driving wheels. Explain one familiar everyday experience at a time. Avoid a catalog of components; give a memorable payoff. A lower gear normally uses a larger numerical reduction ratio, multiplying wheel torque while reducing wheel speed for the same engine speed. A higher gear gives less torque multiplication and more wheel speed for the same engine speed. Never reverse this relationship.",
     }[s]
     prompt=("Write ONE complete spoken English YouTube documentary that makes an ordinary curious viewer want to keep listening. "
       "ACADEMIC, textbook-like and unnecessarily difficult narration is prohibited. No lecture, no formal research discussion, "

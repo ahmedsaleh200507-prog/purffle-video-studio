@@ -943,7 +943,7 @@ def main():
         full_qa=validate_timeline(final,output/"captions.srt",
             expected_size=(1920,1080),expected_duration=voice_seconds,
             expected_text=' '.join(c['narration'] for c in text),
-            **({'max_black_interval':1.5,'max_black_fraction':.02} if relaxed else {}))
+            **({'max_black_interval':1.5,'max_black_fraction':.02} if relaxed and os.getenv('PURFFLE_LONG_TOPIC_GUARD')!='1' else {}))
         save(output/"output-qa.json",full_qa)
         if relaxed:
             report["visual_qa_warnings"]=full_qa.get("black_intervals",[])

@@ -82,6 +82,8 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
     from long_unique_batch import relaxed as relaxed_enabled
     relaxed=learned and relaxed_enabled()
     wide=recovery or learned
+    import long_topic_guard as topic_guard
+    guarded=learned and topic_guard.enabled()
     if recovery:
         from long_lion_recovery import extra_themes,landscape,choose_coverage
     if unique:
@@ -103,7 +105,7 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                        max_cache_bytes=5*1024**3,min_free_bytes=2*1024**3)
     validator=QualityValidator(min_short_side=720 if wide else 1080)
     framing=learned_policy.landscape if learned else landscape if recovery else native_landscape
-    deadline=time.monotonic()+(720 if relaxed and preview_bank else 1200 if learned else 1500 if recovery else 900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
+    deadline=time.monotonic()+(1200 if guarded else 720 if relaxed and preview_bank else 1200 if learned else 1500 if recovery else 900 if unique else 600 if preview_bank is not None and not preview_bank else 180 if preview_bank is not None else 360)
     attempted=set()
     rows=[]
     rejects=[]
@@ -141,6 +143,9 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
             if len(rows)>=12 or (recovery and capacity()>=seconds) or (learned and sum(min(r[1],7.) for r in rows)>=seconds) or tries>=(24 if wide else 10 if unique else 6) or len(attempted)>=max_attempts or time.monotonic()>=deadline:
                 break
             text=str(item.text)
+            if guarded and not topic_guard.metadata_allowed(slot(),subject,text):
+                rejects.append({"source":item.source,"id":item.id,"error_type":"TopicMetadataConflict"})
+                continue
             if learned and (key in learned_policy.BLOCKED_SOURCES or not learned_policy.actual_metadata(subject,text)):
                 continue
             if unique and not metadata_ok(subject,text):
@@ -184,6 +189,10 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                         fp=fingerprint(frames)
                         if collision(candidate_seen,item.source,item.id,sha,fp):
                             raise ValueError("duplicate source bytes or likely repeated footage")
+                    guard_proof=None
+                    if guarded:
+                        guard_proof=topic_guard.visual_guard(frames,slot(),subject,matcher)
+                        topic_guard.screen_dark(path,span)
                     origin=camera_origin_review(frames,subject,matcher._similarities)
                     if origin["state"]=="contradicted":
                         raise ValueError("synthetic or graphic actual crop")
@@ -204,6 +213,8 @@ def collect_chapter(index,seconds,chapter,topic,seen,work,registry,*,preview_ban
                         "era_policy":era,"recorded_date":item.extra.get("recorded_date",""),
                         "media_type":"video","visual_role":"illustrative_subject_only","reused":False,
                         "source_offset_seconds":0.,"sha256":sha,"verified_seconds":span,"theme_rank":score}
+                if guarded:
+                    credit["topic_guard"]=guard_proof
                 if unique:
                     credit["frame_dhash"]=list(fp)
                     remember(candidate_seen,credit)
