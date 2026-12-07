@@ -131,14 +131,15 @@ jobs:
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_THEME_BEST_OF: '1'
       PURFFLE_THEME_DELIVERY: '1'
+      PURFFLE_AUTONOMOUS_SHORTS: '1' # general retrieved-source narration, not hand-written topic scripts
       PURFFLE_DELIVERY_RECOVERY: '1' # exact voice + verified moving-video reuse only
       PURFFLE_SCIENCE_POLICY: practical
-      PURFFLE_SHORTS_SOURCE_PREVIEW: '1' # exact five source-linked topics only
-      PURFFLE_SHORTS_VISUAL_RETRY: '1' # scoped query recovery; wider Pixabay search
+      PURFFLE_SHORTS_SOURCE_PREVIEW: '0' # no hard-coded topic narration in manual production
+      PURFFLE_SHORTS_VISUAL_RETRY: '0' # generic visual recovery only
       PURFFLE_MEDIA_FIRST: '1'
       PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled
       # Compare up to two source-screened drafts; keep the first valid draft if the alternate fails.
-      PURFFLE_CREATIVE_COMPARE: ${{ vars.PURFFLE_CREATIVE_COMPARE || '1' }}
+      PURFFLE_CREATIVE_COMPARE: '0'
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}

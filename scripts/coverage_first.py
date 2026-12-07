@@ -45,7 +45,8 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
             evidence=None
     approved=load_approved_story(stage_cache,topic,settings)
     from shorts_source_preview import evidence_for
-    curated_preview=evidence_for(topic,settings.language)
+    from autonomous_shorts import enabled as autonomous_enabled
+    curated_preview=None if autonomous_enabled() else evidence_for(topic,settings.language)
     if curated_preview is not None:
         evidence=curated_preview
         approved=None
@@ -135,7 +136,11 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
                 # The combined editorial/material-fact review is the gate
                 # for the actual narration. Do not separately gate retrieved
                 # passages on another model's quote formatting.
-                evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan,screen=False)
+                if autonomous_enabled():
+                    from autonomous_shorts import research
+                    evidence,actual_plan=research(topic,settings.language,studio.llm,plan)
+                else:
+                    evidence,actual_plan=discover_answer_evidence(topic,settings.language,studio.llm,search_plan=plan,screen=False)
                 if stage_cache:
                     safe_put(stage_cache,"research",str(topic),{"evidence":evidence_data(evidence),"plan":actual_plan})
             else:
@@ -289,7 +294,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         return coverage
     def checkpoint(speech,screenplay,settings):
         from shorts_source_preview import METHOD
-        if evidence.method==METHOD:
+        if evidence.method in (METHOD,'autonomous_source_preview'):
             return  # Do not export unapproved narration as an approved checkpoint.
         try:
             preserve_approved_voice(speech,screenplay,settings,report_dir,stage_cache=stage_cache)
@@ -402,7 +407,22 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         else:
             initial_duration_candidate=None
         from shorts_source_preview import METHOD,draft as preview_draft,record as preview_record
-        if evidence.method==METHOD:
+        from autonomous_shorts import METHOD as AUTONOMOUS_METHOD,draft as autonomous_draft,research as autonomous_research
+        if evidence.method==AUTONOMOUS_METHOD:
+            try:
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
+            except RuntimeError as error:
+                if not str(error).startswith('autonomous_story_unavailable:'):
+                    raise
+                evidence,search_plan=autonomous_research(topic,settings.language,studio.llm,search_plan,exclude_urls=tuple(s['url'] for s in evidence.sources))
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
+            result=check(screenplay)
+            if result['state']!='fits' and result['duration']>=60:
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,feedback='Shorten the spoken answer substantially.',word_limit=25)
+                result=check(screenplay)
+            if result['state']!='fits':
+                raise CoverageInputError('autonomous preview cannot fit measured verified footage')
+        elif evidence.method==METHOD:
             screenplay,pick,writer=preview_draft(topic,settings.language,evidence)
             preview_record(screenplay,topic,settings.language,evidence,report_dir)
             from science_fact_guard import validate_unsourced_quantities
