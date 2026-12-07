@@ -414,6 +414,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         for scene in getattr(script,"scenes",())]
     # Prefer directly filmable qualifier-specific seeds when the topic has one.
     ordered = visual_plans(topic) if retry else list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and not animals and not region:
+        from topic_footage import physical_component_plans
+        # Put precise physical objects and spelling aliases before generic
+        # technician/scene suggestions. Search is not approval.
+        ordered=physical_component_plans(topic)+list(ordered)
     for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         from geography_policy import named_regions
@@ -437,7 +443,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     # Search literal topic phrases even when the static stock vocabulary has
     # never seen the subject. They remain unverified search candidates.
     from autonomous_shorts import enabled as autonomous_enabled
-    if autonomous_enabled() and len(candidates)<8 and not animals:
+    if autonomous_enabled() and not animals and not region:
         from topic_footage import literal_topic_plans
         for row in literal_topic_plans(topic):
             obj,query=row["object"],row["visual_search_query"]
