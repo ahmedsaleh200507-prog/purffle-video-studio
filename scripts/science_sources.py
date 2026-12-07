@@ -1349,9 +1349,11 @@ def screen_answer_sources(llm,topic,bundle):
     # In real multi-study timing retrievals, copying lengthy verbatim
     # quotations repeatedly failed even with the correct studies present.
     # Choose the existing indexed citation format from the start instead.
-    indexed_first=asks_daily_timing(topic) and sum(
+    one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1"
+    timing_indexed=asks_daily_timing(topic) and sum(
         source.get("tier") in {"research_abstract","official_science"}
         and mentions_daily_timing(source["excerpt"]) for source in views.values())>=2
+    indexed_first=one_pass or timing_indexed
     for attempt in range(2):
         passages={}
         request_schema=schema
@@ -1376,13 +1378,16 @@ def screen_answer_sources(llm,topic,bundle):
                 result=llm.complete_json(request_system,request_prompt,request_schema)
             except Exception as exc:
                 checks.append({"state":"technical_error","error_type":type(exc).__name__})
+                if one_pass and not attempt:
+                    attempted.update(role["accepted"])
+                    continue
                 fail("science_review_unavailable: source selection model error "+type(exc).__name__)
         attempted.update(role["accepted"])
         rows=result.get("selected") if isinstance(result,dict) else None
         scope=result.get("answer_scope") if isinstance(result,dict) else None
         if scope in ("partial","none") or isinstance(rows,list) and not rows:
             checks.append({"state":"no_direct_answer","answer_scope":scope,"models":role["accepted"]})
-            if indexed_first and not attempt and scope=="partial":
+            if timing_indexed and not attempt and scope=="partial":
                 # One second opinion on the SAME retrieved evidence, rather
                 # than another network search for a causal result the studies
                 # may never have measured. The next verdict must still pass.
@@ -1544,6 +1549,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
     # The opt-in writer team must not receive merely retrieved, unscreened sources.
     if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
         screen=True
+    one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1"
     plan=search_plan
     if plan is None:
         plan=plan_research_search(llm,topic,language)
@@ -1610,7 +1616,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                     return selected,plan
                 raise RuntimeError("science_sources_unavailable: no relevant official passages")
             except RuntimeError as exc:
-                if not str(exc).startswith("science_sources_unavailable:"):
+                if not str(exc).startswith("science_sources_unavailable:") and not (one_pass and str(exc).startswith("science_review_unavailable:")):
                     raise
                 exclude_urls=tuple(dict.fromkeys((*exclude_urls,*(s["url"] for s in official))))
     if not screen and curated and str(language).startswith("de") and english==topic and not queries:
@@ -1634,9 +1640,20 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             return compact,plan
         return screen_answer_sources(llm,topic,bundle),plan
     except RuntimeError as first:
-        if not str(first).startswith("science_sources_unavailable:"):
+        if not str(first).startswith("science_sources_unavailable:") and not (one_pass and str(first).startswith("science_review_unavailable:")):
             raise
-        if target==topic and str(language).startswith("en") and not queries and bundle is None:
+        if one_pass and not queries:
+            # First retrieval or answer screening may fail even when the
+            # topic has a real explanation. Search distinct vocabulary once,
+            # preserving prior passages for complementary evidence.
+            from research_fallback import research_queries
+            planned=plan_research_search(llm,topic,language)
+            queries=tuple(dict.fromkeys((*planned[1],*research_queries(topic,language))))[:5]
+            if str(language).startswith("de") and planned[0]:
+                target=planned[0]
+            plan=(target,queries)
+            print("[RESEARCH RECOVERY] New search vocabulary after failed initial answer retrieval/screen",flush=True)
+        if not one_pass and target==topic and str(language).startswith("en") and not queries and bundle is None:
             if not screen:
                 # The native production search was insufficient. Only now
                 # spend a small model call on alternate query vocabulary.
@@ -1651,8 +1668,12 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         attempted=tuple(dict.fromkeys((*exclude_urls,*(src.get("url","") for src in bundle.sources)))) if bundle else tuple(exclude_urls)
         from research_fallback import research_queries
         alternate=tuple(dict.fromkeys((*research_queries(topic,language),*reversed(queries))))
-        fallback=discover_evidence(topic,language,exclude_urls=attempted,
-                                   extra_queries=() if target!=topic else alternate[:3],**live_kwargs)
+        if one_pass:
+            fallback=discover_evidence(target,"en" if target!=topic else language,
+                exclude_urls=attempted,extra_queries=alternate[:5],**live_kwargs)
+        else:
+            fallback=discover_evidence(topic,language,exclude_urls=attempted,
+                                       extra_queries=() if target!=topic else alternate[:3],**live_kwargs)
         # Rejected as a complete answer does not mean every passage was
         # irrelevant. A timing study and a separate explanation may jointly
         # answer the question. Re-screen the combination from scratch.

@@ -6,6 +6,10 @@ from urllib.parse import quote
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
     rules=(
+        (r"\b(?:smartphones?|phones?|handys?)\b.*\b(?:touchscreens?|touch screens?|touch|touchscreen)\b",
+         ("capacitive touchscreen","projected capacitive touch sensing","smartphone touchscreen finger capacitance")),
+        (r"\b(?:snakes?|schlangen?)\b.*\b(?:tongues?|zungen?)\b",
+         ("snake tongue flicking vomeronasal organ","snake forked tongue chemical sampling","snake tongue chemoreception")),
         (r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",
          ("exercise related transient abdominal pain","side stitch running cause","ETAP parietal peritoneum review")),
         (r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",

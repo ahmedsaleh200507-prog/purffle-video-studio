@@ -1,4 +1,4 @@
-name: One-pass Shorts - complete snake validation
+name: One-pass Shorts - smartphone touchscreen
 on:
   push:
     branches: [validation/shorts-one-pass]
@@ -86,7 +86,7 @@ env:
   UPLOAD: 'false'
   PURFFLE_API_INTERVAL_SECONDS: '1.6'
 
-  INPUT_1: 'en|Why do snakes flick their tongues?'
+  INPUT_1: 'en|How does a smartphone touchscreen detect your finger?'
 jobs:
   render:
     if: contains(github.event.head_commit.message, '[validate-one-pass-shorts]')

@@ -564,6 +564,8 @@ def _text_failure(result):
     if result.get("stage") not in {"coverage_first_story","science_sources"}:
         return False
     error=str(result.get("error","")).lower()
+    if os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" and "science_sources_unavailable:" in error:
+        return True
     if any(x in error for x in ("science_review_unavailable","editorial_quality_unavailable",
                                 "all configured text models unavailable","all llm providers failed")):
         return True

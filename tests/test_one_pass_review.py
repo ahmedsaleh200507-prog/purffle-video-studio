@@ -40,3 +40,40 @@ def test_late_technical_failure_can_resume(monkeypatch,tmp_path):
     assert batch.recovery_decision(result,tmp_path,used=["text_stage"])["action"]=="stop"
     result["error"]="editorial_quality_rejected: unsupported claim"
     assert batch.recovery_decision(result,tmp_path)["action"]=="stop"
+
+
+def test_source_recovery_uses_new_queries_and_retains_prior(monkeypatch):
+    import science_sources as ss
+    monkeypatch.setenv("PURFFLE_ONE_PASS_SHORTS","1")
+    monkeypatch.setenv("PURFFLE_WRITER_TEAM","1")
+    monkeypatch.setenv("PURFFLE_LOCAL_ONLY","1")
+    topic="How does a smartphone touchscreen detect your finger?"
+    calls=[]
+    screened=[]
+    prior={"id":"old","url":"https://example.org/old","excerpt":"old passage"}
+    fresh={"id":"new","url":"https://example.org/new","excerpt":"new passage"}
+    def retrieve(question,language,**kw):
+        calls.append(kw)
+        return ss.Evidence(question,(prior if len(calls)==1 else fresh,),"model_screened_reference")
+    def screen(llm,question,bundle):
+        screened.append(bundle)
+        if len(screened)==1:
+            raise RuntimeError("science_sources_unavailable: no retrieved passage answers the exact question")
+        return bundle
+    monkeypatch.setattr(ss,"discover_evidence",retrieve)
+    monkeypatch.setattr(ss,"screen_answer_sources",screen)
+    monkeypatch.setattr(ss,"plan_research_search",lambda *a:(topic,("projected capacitive sensing",)))
+    bundle,plan=ss.discover_answer_evidence(topic,"en",None,search_plan=(topic,()),screen=False)
+    assert len(calls)==2 and len(screened)==2
+    assert prior["url"] in calls[1]["exclude_urls"]
+    assert calls[1]["extra_queries"]
+    assert {s["url"] for s in bundle.sources}=={prior["url"],fresh["url"]}
+
+def test_research_retry_after_exhausted_source_search(monkeypatch,tmp_path):
+    monkeypatch.setenv("PURFFLE_ONE_PASS_SHORTS","1")
+    monkeypatch.setattr(batch,"_recoverable_job",lambda r:True)
+    monkeypatch.setattr(batch,"_has_reviewed_story",lambda r,t:False)
+    monkeypatch.setattr(batch,"MAX_WORKER_SECONDS",9600)
+    result={"status":"failed","stage":"coverage_first_story","seconds":200,"error":"science_sources_unavailable: no retrieved passage answers the exact question"}
+    assert batch.recovery_decision(result,tmp_path)["mode"]=="text_stage"
+    assert batch.recovery_decision(result,tmp_path,used=["text_stage"])["action"]=="stop"
