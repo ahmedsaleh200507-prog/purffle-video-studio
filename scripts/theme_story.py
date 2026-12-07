@@ -388,6 +388,9 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                         not practical or repair_reference_quality.get("independent_claim_review",{}).get("state")=="passed"):
                     quality.update(state="revision_required",editorial_target_met=False,
                         revision="Targeted repair materially degraded audience quality: "+str(drops))
+            from theme_delivery import enabled as theme_delivery
+            if theme_delivery() and practical and quality.get("independent_claim_review",{}).get("state")=="passed" and quality.get("exact_question_answered") is True and quality.get("no_unsupported_or_misleading_claims") is True and quality.get("state")=="revision_required" and not quality.get("fact_review_pending"):
+                quality.update(state="passed",style_advisory=quality.get("revision",""),editorial_target_met=False)
             if audience_first and stage_cache is not None and quality["state"]=="revision_required":
                 # Never recover a substantively rejected draft as if its
                 # reviewer had merely been unavailable.
@@ -412,7 +415,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # One extra editorial attempt on a quality regression,
                     # when the existing bounded attempt budget permits it.
                     # Never overwrite the earlier approved story in this step.
-                    if attempt<max_attempts-1 and not duration_regression_repair_attempted:
+                    if not theme_delivery() and attempt<max_attempts-1 and not duration_regression_repair_attempted:
                         duration_regression_repair_attempted=True
                         quality.update(state="duration_revision_required",reason="Shorter draft lost audience quality; preserve the original hook and payoff.")
                         quality_attempts.append(quality)

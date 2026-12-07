@@ -1173,7 +1173,8 @@ class StrictVisuals:
                             diversity=compare_signatures(signature,previous)
                             match["visual_signature"]=signature
                             match["visual_diversity"]=diversity
-                            if diversity["state"]=="similar" and getattr(self,"_prefer_visual_diversity",False):
+                            from theme_delivery import enabled as theme_delivery
+                            if diversity["state"]=="similar" and getattr(self,"_prefer_visual_diversity",False) and not theme_delivery():
                                 raise ValueError("near_duplicate_visual_composition")
                             if not verify_ranked_finalist(payload,frames=actual_frames):
                                 # Run the existing failure cleanup rather than

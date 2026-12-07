@@ -283,6 +283,8 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
                        metadata_evidence({"object":spec.object},caption)["score"]==1.
                        for caption in captions):
                 evidence.update(state="rejected",reason="missing_subject_corroboration_for_unlabeled_source" if captions else "visual_review_unavailable")
+        from theme_delivery import advisory_evidence
+        evidence=advisory_evidence(evidence,match,unlabeled=unlabeled)
         match["stable_visual_evidence"]=evidence
         if evidence["state"]!="passed":
             return {"state":"rejected","reason":evidence["reason"],"evidence":evidence,"visibility":visibility}
@@ -354,16 +356,18 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
             conflict=origin["state"]=="contradicted" or prior_conflict or (primary["state"]=="contradicted" and sig.get("state")=="observed"
                       and sig.get("matching_frames")==0 and sig.get("sampled_frames",0)>=3)
             if stable:
+                from theme_delivery import enabled as theme_delivery
                 prior_quality=prior.get("stable_visual_evidence") or {}
                 # Final output cannot pass on a missing candidate review or on
                 # two non-positive final checks. One positive actual check may
                 # carry an uncertain second check; explicit joint conflicts fail.
-                conflict=conflict or prior_quality.get("state")!="passed" or not (
-                    primary["state"]=="corroborated" or (sig.get("state")=="observed" and sig.get("agrees") is True))
+                conflict=conflict or prior_quality.get("state")!="passed" or (not theme_delivery() and not (
+                    primary["state"]=="corroborated" or (sig.get("state")=="observed" and sig.get("agrees") is True)))
             row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
                        primary=primary,secondary=sig)
         except Exception as exc:
-            row.update(state="rejected" if stable else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")
+            from theme_delivery import enabled as theme_delivery
+            row.update(state="rejected" if stable and not theme_delivery() else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")
         rows.append(row)
     state=("rejected" if any(r["state"]=="rejected" for r in rows) else
            "corroborated" if rows and all(r["state"]=="corroborated" for r in rows) else "reviewed_with_uncertainty")

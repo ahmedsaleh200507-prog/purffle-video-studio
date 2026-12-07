@@ -130,6 +130,8 @@ jobs:
       PURFFLE_VLM_REUSE: '1'
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_THEME_BEST_OF: '1'
+      PURFFLE_THEME_DELIVERY: '1'
+      PURFFLE_SCIENCE_POLICY: practical
       PURFFLE_SHORTS_SOURCE_PREVIEW: '1' # exact five source-linked topics only
       PURFFLE_SHORTS_VISUAL_RETRY: '1' # scoped query recovery; wider Pixabay search
       PURFFLE_MEDIA_FIRST: '1'

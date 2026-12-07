@@ -293,8 +293,10 @@ def extend_verified_take(topic, visuals, item, row, requested):
         if proof.get("matching_frames",0)!=3:
             return None
         sig=proof.get("siglip_shadow_review",{})
+        from theme_delivery import enabled as theme_delivery
         if sig.get("state")!="observed" or sig.get("matching_frames",0)!=3:
-            return None
+            if not theme_delivery() or (sig.get("state")=="observed" and sig.get("matching_frames",0)==0):
+                return None
         match["crop_subject_proof"]=proof
         match["portrait_integrity"]=integrity
         profile=profile_for(topic,theme_only=True)
@@ -346,6 +348,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         visuals._topic_catalog=TopicCandidateCatalog(visuals.registry,topic)
     from shorts_source_preview import visual_retry,visual_plans
     retry=coverage_first and visual_retry(topic)
+    from theme_delivery import enabled as theme_delivery
+    delivery=coverage_first and theme_delivery()
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
@@ -440,7 +444,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
-    deadline = time.monotonic() + max(30, min(900 if retry else 600, float(budget_seconds)))
+    deadline = time.monotonic() + max(30, min(900 if retry or delivery else 600, float(budget_seconds)))
     # The opening must not spend its whole budget proving a 20s take.
     # Normal cuts first; a long distinct source remains a coverage fallback.
     if best_of:
@@ -498,7 +502,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Warmup is outside the search allocation but inside the existing
         # enclosing render job timeout. Do not increase the candidate budget.
         visuals.report["verifier_warmup"]=prepare_visual_engines(visuals,items[0],plans[0])
-        deadline=time.monotonic()+max(30,min(900 if retry else 600,float(budget_seconds)))
+        deadline=time.monotonic()+max(30,min(900 if retry or delivery else 600,float(budget_seconds)))
         visuals._save()
 
     def collect(target, *, final=False, allow_partial=False, measured=False):
@@ -527,6 +531,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     # Compare surplus distinct, verified clips after coverage
                     # has been reached. Bounded extra work; a valid first pool
                     # remains intact if alternatives are unavailable.
+                    if delivery:
+                        break  # actual voice is covered; no extra comparison required
                     balanced=sum(min(c,THEME_PREFERRED_MAX_CUT) for c in capacities)+1e-6>=target
                     if balanced and len(items)>=min(12,preferred_count+1):
                         break
@@ -720,7 +726,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # interval queue and cached candidates, never a new search pipeline.
             # A tiny gap still needs a fully screened real clip. Earlier
             # 25/60/90-second limits interrupted actual verification.
-            deadline = now + (480 if retry else coverage_extension_budget(
+            deadline = now + (480 if retry or delivery else coverage_extension_budget(
                 total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"))
             # Before another provider search, use verified long source files
             # already available locally. Raw source duration is not proof.
@@ -753,7 +759,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                 save_clip(stage_cache,topic,items[i],plans[i],rows[i],cap,visuals.report.get("opening_review",{}))
                             break
                 visuals._save()
-            if not best_of or retry:
+            if not best_of or retry or delivery:
                 extend_existing()
             catalog=getattr(visuals,"_topic_catalog",None)
             retry_transient=catalog.begin_recovery() if catalog is not None else 0

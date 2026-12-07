@@ -99,9 +99,10 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     stop=threading.Event()
     voice_target=[None]
     def collect_picture():
+        from theme_delivery import enabled as theme_delivery
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
-                coverage_first=True,budget_seconds=900 if curated_preview is not None and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1" else RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
+                coverage_first=True,budget_seconds=900 if theme_delivery() or (curated_preview is not None and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1") else RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
     # For the writer team, defer all visual inference until approved speech.

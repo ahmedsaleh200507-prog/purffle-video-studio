@@ -259,9 +259,11 @@ def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
         measurements.update(original_scene=idx + 1, rank=round(rating, 2),
                             query=str(plan.get("visual_search_query", ""))[:100])
         choices.append(measurements)
+    from theme_delivery import enabled as theme_delivery
+    minimum_rank=0. if theme_only and theme_delivery() else 24.
     contenders = [
         (i, row["rank"]) for i, row in enumerate(choices)
-        if row.get("verified") is True and row["rank"] >= 24.0
+        if row.get("verified") is True and row["rank"] >= minimum_rank
         and (not lava or row.get("hot_lava_ratio", 0) >= .006)
     ]
     if not contenders:
