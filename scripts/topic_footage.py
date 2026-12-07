@@ -515,6 +515,43 @@ def opening_subject_prompts(topic: str, *, theme_only=False):
     return None
 
 
+def literal_topic_plans(topic: str):
+    """Last-resort search vocabulary for subjects outside the fixed lexicon.
+    A query is not proof: every downloaded interval still needs frame QA.
+    """
+    if named_animal_terms(topic):
+        return []
+    tokens = re.findall(r"[a-zäöüß]+", str(topic).casefold())
+    ignored = STOP | {"get","got","work","works","happen","happens","attract",
+                      "attracts","carry","move","moves","cause","causes","form",
+                      "forms","show","shows","make","makes","does","occur",
+                      "occurs","entsteht","entstehen","funktioniert","warum",
+                      "wie","was","die","der","das","und","sich","ist","sind"}
+    groups, current = [], []
+    for token in tokens + [""]:
+        if len(token) < 3 or token in ignored:
+            if current:
+                groups.append(current)
+            current = []
+        else:
+            current.append(token)
+    phrases = []
+    for group in groups:
+        if len(group) > 1:
+            phrases.extend(" ".join(group[i:i+2]) for i in range(len(group)-1))
+        phrases.extend(group)
+    rows = []
+    for obj in dict.fromkeys(phrases):
+        if camera_only_subject(obj) or not related_to_topic(topic,obj,obj):
+            continue
+        for query in (obj, obj+" close up", obj+" real footage"):
+            rows.append(dict(main_character="", object=obj, action="ambient",
+                             location="", time="", visual_search_query=query))
+        if len(rows)>=15:
+            break
+    return rows
+
+
 def fallback_subject_plans(topic: str):
     """Literal visible subjects only; a fallback is a search, not an approval."""
     if (is_black_sand_topic(topic) or is_glowing_ocean_topic(topic)
