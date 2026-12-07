@@ -249,7 +249,7 @@ def load_approved_story(store,topic,settings):
                     "no_unsupported_or_misleading_claims")) or
                 set(quality["scores"])!=set(DIMENSIONS)):
             return None
-        if os.getenv("PURFFLE_PARALLEL_RENDER")=="1" or os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+        if os.getenv("PURFFLE_PARALLEL_RENDER")=="1" or os.getenv("PURFFLE_PARALLEL_WRITER_DIR") or os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1":
             if os.getenv("PURFFLE_SCIENCE_POLICY")=="practical" and (
                     quality.get("science_policy")!="practical" or verdict.get("science_policy")!="practical"):
                 return None

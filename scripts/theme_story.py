@@ -103,6 +103,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     team_pool={}
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     parallel=bool(os.getenv("PURFFLE_PARALLEL_WRITER_DIR"))
+    one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" and writer_team
     practical=parallel and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical"
     max_attempts = 4 if duration_check is not None or word_budget is not None or parallel else 5
     for attempt in range(max_attempts):
@@ -270,10 +271,18 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 editor_role["accepted"]=polish_editor["accepted"]
                         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                             quality["audience_rescue_error"]=type(exc).__name__
-                    if (quality["state"]=="passed" or quality.get("fact_review_pending") or (parallel and quality["state"]=="revision_required")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
+                    if (quality["state"]=="passed" or quality.get("fact_review_pending") or ((parallel or one_pass) and quality["state"]=="revision_required")) and os.getenv("PURFFLE_ANSWER_FIRST_RESEARCH")=="1":
                         previous_models=set(writer_role["accepted"]+editor_role["accepted"])
                         verdict=quality.pop("combined_claim_review",None)
-                        if verdict is not None:
+                        if one_pass:
+                            from one_pass_review import independent_fact_review
+                            from production_checkpoint import save_pending_story
+                            save_pending_story(stage_cache,topic,settings,screenplay,evidence,writer_role["accepted"])
+                            verdict,fact_role=independent_fact_review(studio.llm,topic,screenplay,evidence,quality.get("claim_anchors",[]),previous_models)
+                            if verdict["state"]=="unavailable":
+                                quality["independent_recheck_unavailable"]=True
+                                quality["editorial_target_met"]=False
+                        elif verdict is not None:
                             # The independent-of-writer editor already checked every
                             # spoken block and valid source anchors in this call.
                             fact_role={"accepted":list(editor_role["accepted"])}
@@ -328,7 +337,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                                 return result if verifier["accepted"] else {"state":"unavailable","reason":"Citation reverification unavailable"}
                             verdict=repair_citation_mismatch(verdict,remap,reverify)
                         quality["independent_claim_review"]=verdict
-                        if practical and verdict["state"] in ("passed","rejected"):
+                        if (practical or (one_pass and verdict.get("science_policy")=="practical")) and verdict["state"] in ("passed","rejected"):
                             quality["exact_question_answered"]=verdict.get("exact_answer_supported") is True
                             quality["no_unsupported_or_misleading_claims"]=verdict.get("all_material_claims_supported") is True
                             quality["science_policy"]="practical"
@@ -370,7 +379,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             if set(quality.get("scores",{}))==set(WEIGHTS):
                 quality["weighted_score"]=weighted_score(quality["scores"])
                 quality["weights"]=WEIGHTS
-            if parallel and quality["state"]=="passed":
+            if (parallel or one_pass) and quality["state"]=="passed":
                 if (quality.get("weighted_score",0)<85 or
                         min(quality.get("scores",{}).values(),default=0)<8):
                     quality.update(state="revision_required",editorial_target_met=False,revision="Improve only weak audience dimensions; weighted 85/100 and each dimension 8/10 required.")

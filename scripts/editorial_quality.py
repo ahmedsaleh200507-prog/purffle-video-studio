@@ -463,7 +463,7 @@ def audit_claim_support(llm,topic,screenplay,evidence,anchors,*,retry_reason="")
     if asks_daily_timing(topic) and not mentions_daily_timing(" ".join(s.narration for s in screenplay.scenes)):
         return {"state":"rejected","reason":"Answer the time-of-day condition with the actual observation and its scope.",
                 "exact_answer_supported":False,"all_material_claims_supported":False,"scene_checks":[]}
-    if os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+    if os.getenv("PURFFLE_PARALLEL_WRITER_DIR") or os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1":
         from claim_ledger import audit_indexed
         return audit_indexed(llm,topic,screenplay,evidence,retry_reason=retry_reason)
     repair_anchors=not anchors

@@ -574,11 +574,11 @@ def _text_failure(result):
 
 def should_retry_approved_stages(result,target):
     """Compatibility entry point; a matching reviewed story is mandatory."""
-    return (_recoverable_job(result) and float(result.get("seconds") or 0)<1800
+    return (_recoverable_job(result) and float(result.get("seconds") or 0)<(MAX_WORKER_SECONDS-300 if os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" else 1800)
             and _has_reviewed_story(result,target) and _approved_failure(result))
 
 def should_retry_text_stage(result):
-    return (_recoverable_job(result) and float(result.get("seconds") or 0)<1500
+    return (_recoverable_job(result) and float(result.get("seconds") or 0)<(MAX_WORKER_SECONDS-300 if os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" else 1500)
             and _text_failure(result))
 
 def recovery_decision(result,target,used=(),elapsed=None):
@@ -607,7 +607,8 @@ def recovery_decision(result,target,used=(),elapsed=None):
         if not used and not (should_retry_approved_stages(result,target) if mode=="approved_stages"
                             else should_retry_text_stage(result)):
             continue
-        return {"action":"retry","mode":mode,"timeout":int(min(RECOVERY_BUDGETS[mode],remaining)),
+        budget=({"text_stage":1800,"approved_stages":1200}[mode] if os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" else RECOVERY_BUDGETS[mode])
+        return {"action":"retry","mode":mode,"timeout":int(min(budget,remaining)),
                 "reason":str(result.get("stage","unknown")),
                 "preserve":"approved_story_voice_clips" if mode=="approved_stages"
                 else "retrieved_sources_pending_story_verified_clips"}

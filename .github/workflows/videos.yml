@@ -92,7 +92,7 @@ jobs:
   create-videos:
     name: create-videos | Video ${{ matrix.slot }} of 10
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -107,6 +107,9 @@ jobs:
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       PURFFLE_STRICT_AUDIENCE_TEXT: '1'
+      PURFFLE_ONE_PASS_SHORTS: '1'
+      PURFFLE_SCIENCE_POLICY: practical
+      PURFFLE_THEME_BEST_OF: '1'
       PURFFLE_LOCAL_QUALITY: '1'
       PURFFLE_LOCAL_PROFILE: 'ranked'
       PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
