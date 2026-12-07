@@ -412,15 +412,23 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         else:
             initial_duration_candidate=None
         from shorts_source_preview import METHOD,draft as preview_draft,record as preview_record
-        from autonomous_shorts import METHOD as AUTONOMOUS_METHOD,draft as autonomous_draft,research as autonomous_research
+        from autonomous_shorts import METHOD as AUTONOMOUS_METHOD,draft as autonomous_draft,research as autonomous_research,merge_source_bundles
         if evidence.method==AUTONOMOUS_METHOD:
             try:
                 screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
             except RuntimeError as error:
                 if not str(error).startswith('autonomous_story_unavailable:'):
                     raise
-                evidence,search_plan=autonomous_research(topic,settings.language,studio.llm,search_plan,exclude_urls=tuple(s['url'] for s in evidence.sources))
-                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
+                # A failed draft is not proof that its sources are useless.
+                # Preserve them and enrich the pool with additional references.
+                try:
+                    fresh,search_plan=autonomous_research(topic,settings.language,studio.llm,search_plan,
+                        exclude_urls=tuple(s['url'] for s in evidence.sources))
+                    evidence=merge_source_bundles(evidence,fresh)
+                except RuntimeError as research_error:
+                    print("[AUTONOMOUS SOURCE REFRESH]",str(research_error)[:180],flush=True)
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
+                    feedback="Prefer one directly supported central finding. Check the exact citation for each claim.")
             result=check(screenplay)
             if result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
                 # Do not cut speech/captions or fill with unrelated material.
