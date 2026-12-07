@@ -27,5 +27,6 @@ jobs:
       video_1: "en|How does a solar eclipse happen?"
       video_2: "en|Why do magnets attract iron?"
       video_3: "en|Why do humans get goosebumps?"
-      artifact_group: autonomous-recovery
+      video_4: "en|How did Roman aqueducts carry water?"
+      artifact_group: autonomous-recovery-v2
     secrets: inherit
