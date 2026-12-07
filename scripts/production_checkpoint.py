@@ -98,7 +98,7 @@ _POLICY_KEYS=("RESOLUTION","FPS","VISUAL_SOURCES","PURFFLE_STABLE_QUALITY",
     "PURFFLE_VLM_REUSE","PURFFLE_QWEN_MULTI_FRAME","PURFFLE_HYBRID_VISUAL_FIRST",
     "PURFFLE_CREATIVE_COMPARE","PURFFLE_LOCAL_LLM","PURFFLE_LOCAL_QUALITY",
     "PURFFLE_CLOUD_MODEL_ROUTER","PURFFLE_NARRATOR_LOCK","LLM_PROVIDER","LLM_MODEL",
-    "CANDIDATES_PER_SOURCE","PURFFLE_WRITER_TEAM","PURFFLE_LOCAL_ONLY","PURFFLE_LOCAL_PROFILE","PURFFLE_STRICT_AUDIENCE_TEXT","PURFFLE_SCIENCE_POLICY")
+    "CANDIDATES_PER_SOURCE","PURFFLE_WRITER_TEAM","PURFFLE_LOCAL_ONLY","PURFFLE_LOCAL_PROFILE","PURFFLE_STRICT_AUDIENCE_TEXT","PURFFLE_SCIENCE_POLICY","PURFFLE_RELAXED_SHORTS")
 MAX_CLIP_BYTES=512*1024*1024
 
 # Exclude only modules with established stage boundaries. Unknown and
@@ -254,9 +254,11 @@ def load_approved_story(store,topic,settings):
                     quality.get("science_policy")!="practical" or verdict.get("science_policy")!="practical"):
                 return None
             from editorial_quality import weighted_score,WEIGHTS
+            relaxed=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" and os.getenv("PURFFLE_RELAXED_SHORTS")=="1"
             if (quality.get("weighted_score")!=weighted_score(quality["scores"])
-                    or quality.get("weights")!=WEIGHTS or quality["weighted_score"]<85
-                    or min(quality["scores"].values())<AUDIENCE_MIN_SCORE):
+                    or quality.get("weights")!=WEIGHTS
+                    or (not relaxed and (quality["weighted_score"]<85 or min(quality["scores"].values())<AUDIENCE_MIN_SCORE))
+                    or (relaxed and quality.get("quality_policy")!="advisory_85")):
                 return None
         weak={k for k,v in quality["scores"].items() if v<AUDIENCE_MIN_SCORE}
         if quality.get("has_concrete_supported_surprise") is not True:

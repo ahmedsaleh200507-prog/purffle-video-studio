@@ -109,3 +109,33 @@ def test_live_reviewed_sources_still_need_screening(monkeypatch):
     bundle,_=ss.discover_answer_evidence(topic,"en",None,search_plan=(topic,()),screen=False)
     assert calls==["live","screen"]
     assert bundle.sources==(source,)
+
+
+def test_relaxed_style_does_not_override_science():
+    from editorial_quality import DIMENSIONS,apply_relaxed_audience_policy
+    quality={"state":"passed","scores":{k:7 for k in DIMENSIONS},
+        "has_concrete_supported_surprise":False,"independent_claim_review":{"state":"passed"}}
+    result=apply_relaxed_audience_policy(quality)
+    assert result["state"]=="passed" and result["quality_policy"]=="advisory_85"
+    assert result["editorial_target_met"] is False
+    assert all(v==7 for v in result["scores"].values())
+    rejected={**quality,"state":"revision_required","independent_claim_review":{"state":"rejected"}}
+    assert apply_relaxed_audience_policy(rejected)["state"]=="revision_required"
+
+def test_relaxed_source_preflight_defers_model_screen(monkeypatch):
+    import science_sources as ss
+    monkeypatch.setenv("PURFFLE_ONE_PASS_SHORTS","1")
+    monkeypatch.setenv("PURFFLE_RELAXED_SHORTS","1")
+    monkeypatch.setenv("PURFFLE_WRITER_TEAM","1")
+    monkeypatch.setenv("PURFFLE_LOCAL_ONLY","1")
+    topic="Why do phone batteries drain faster in the cold?"
+    source={"id":"official-live-1","url":"https://support.apple.com/en-us/101575",
+        "title":"Phone battery in cold temperatures","tier":"reviewed_reference",
+        "excerpt":"Cold temperatures can temporarily reduce phone battery performance."}
+    monkeypatch.setattr(ss,"live_official_sources",lambda *a,**kw:[source])
+    def forbidden(*args,**kwargs):
+        raise AssertionError("Preliminary source selection must not block relaxed production")
+    monkeypatch.setattr(ss,"screen_answer_sources",forbidden)
+    bundle,_=ss.discover_answer_evidence(topic,"en",None,search_plan=(topic,()),screen=False)
+    assert bundle.sources[0]["excerpt"]==source["excerpt"]
+    assert bundle.sources[0]["source_screen"]=="deferred_to_final_narration_audit"

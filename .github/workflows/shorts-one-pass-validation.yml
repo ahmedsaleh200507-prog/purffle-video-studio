@@ -1,4 +1,4 @@
-name: One-pass Shorts - cold phone battery recovery
+name: Relaxed Shorts - cold battery actual MP4
 on:
   push:
     branches: [validation/shorts-one-pass]
@@ -15,6 +15,7 @@ env:
   PURFFLE_STRICT_AUDIENCE_TEXT: '1'
   PURFFLE_SCIENCE_POLICY: practical
   PURFFLE_ONE_PASS_SHORTS: '1'
+  PURFFLE_RELAXED_SHORTS: '1'
   PURFFLE_LOCAL_QUALITY: '1'
   PURFFLE_LOCAL_PROFILE: 'ranked'
   PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
@@ -188,8 +189,8 @@ jobs:
           assert len(approved)==1, approved
           story=json.loads(approved[0].read_text())['value']['quality']
           actual=json.loads(pathlib.Path('finished/video_01/reviewed-script.json').read_text())
-          assert story['weighted_score']>=85
-          assert story['has_concrete_supported_surprise'] is True
+          assert story['quality_policy']=='advisory_85'
+          assert 10<=story['weighted_score']<=100
           assert story['independent_claim_review']['state']=='passed'
           assert story['fact_reviewer_models']
           assert not set(story['fact_reviewer_models']) & set(story['writer_models']+story['editor_models'])

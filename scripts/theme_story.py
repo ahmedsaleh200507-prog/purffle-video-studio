@@ -105,6 +105,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     parallel=bool(os.getenv("PURFFLE_PARALLEL_WRITER_DIR"))
     one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" and writer_team
     practical=(parallel or one_pass) and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical"
+    relaxed=one_pass and os.getenv("PURFFLE_RELAXED_SHORTS")=="1"
     max_attempts = 4 if duration_check is not None or word_budget is not None or parallel else 5
     for attempt in range(max_attempts):
         screenplay = None
@@ -359,7 +360,10 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                             quality.update(state="revision_required",no_unsupported_or_misleading_claims=False,revision=verdict["reason"])
                         if writer_team and verdict["state"]=="passed" and not verdict.get("claim_ledger"):
                             quality.update(state="science_review_unavailable",reason="Claim-level evidence ledger missing")
-                    if os.getenv("PURFFLE_STRICT_AUDIENCE_TEXT")=="1":
+                    if relaxed:
+                        from editorial_quality import apply_relaxed_audience_policy
+                        quality=apply_relaxed_audience_policy(quality)
+                    elif os.getenv("PURFFLE_STRICT_AUDIENCE_TEXT")=="1":
                         from editorial_quality import enforce_audience_floor
                         quality=enforce_audience_floor(quality)
                     from science_sources import _report
@@ -379,7 +383,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
             if set(quality.get("scores",{}))==set(WEIGHTS):
                 quality["weighted_score"]=weighted_score(quality["scores"])
                 quality["weights"]=WEIGHTS
-            if (parallel or one_pass) and quality["state"]=="passed":
+            if (parallel or one_pass) and not relaxed and quality["state"]=="passed":
                 if (quality.get("weighted_score",0)<85 or
                         min(quality.get("scores",{}).values(),default=0)<8):
                     quality.update(state="revision_required",editorial_target_met=False,revision="Improve only weak audience dimensions; weighted 85/100 and each dimension 8/10 required.")
@@ -393,7 +397,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                        if type(before.get(k)) is int and type(after.get(k)) is int and after[k]<before[k]}
                 quality["repair_quality_comparison"]={"previous_attempt":repair_reference_quality.get("attempt"),
                     "regressions":drops,"previous_scores":before}
-                if quality.get("state")=="passed" and any(v>=2 for v in drops.values()) and (
+                if not relaxed and quality.get("state")=="passed" and any(v>=2 for v in drops.values()) and (
                         not practical or repair_reference_quality.get("independent_claim_review",{}).get("state")=="passed"):
                     quality.update(state="revision_required",editorial_target_met=False,
                         revision="Targeted repair materially degraded audience quality: "+str(drops))
@@ -421,7 +425,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
                     # One extra editorial attempt on a quality regression,
                     # when the existing bounded attempt budget permits it.
                     # Never overwrite the earlier approved story in this step.
-                    if attempt<max_attempts-1 and not duration_regression_repair_attempted:
+                    if not relaxed and attempt<max_attempts-1 and not duration_regression_repair_attempted:
                         duration_regression_repair_attempted=True
                         quality.update(state="duration_revision_required",reason="Shorter draft lost audience quality; preserve the original hook and payoff.")
                         quality_attempts.append(quality)

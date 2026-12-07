@@ -626,3 +626,18 @@ def repair_citation_mismatch(review, remap, reverify):
     if verified.get("state")!="passed" or not verified.get("claim_anchors"):
         return {**review,"citation_repair":{"state":"failed","remap":repaired,"reverification":verified}}
     return {**verified,"citation_repair":{"state":"passed","original":review,"remap":repaired}}
+
+
+def apply_relaxed_audience_policy(quality):
+    """Style scores are advisory ONLY after the actual scientific audit passes."""
+    if quality.get("state")!="passed" or quality.get("independent_claim_review",{}).get("state")!="passed":
+        return quality
+    if set(quality.get("scores",{}))!=set(DIMENSIONS):
+        return quality
+    quality["style_advisory"]=audience_style_advisory(quality)
+    quality["quality_policy"]="advisory_85"
+    quality["editorial_target_met"]=(weighted_score(quality["scores"])>=85
+        and min(quality["scores"].values())>=AUDIENCE_MIN_SCORE
+        and quality.get("has_concrete_supported_surprise") is True
+        and not quality.get("audience_structure_issues"))
+    return quality

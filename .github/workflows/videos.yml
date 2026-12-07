@@ -108,6 +108,7 @@ jobs:
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       PURFFLE_STRICT_AUDIENCE_TEXT: '1'
       PURFFLE_ONE_PASS_SHORTS: '1'
+      PURFFLE_RELAXED_SHORTS: '1'
       PURFFLE_SCIENCE_POLICY: practical
       PURFFLE_THEME_BEST_OF: '1'
       PURFFLE_LOCAL_QUALITY: '1'

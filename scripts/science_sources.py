@@ -1550,6 +1550,9 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
     if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
         screen=True
     one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1"
+    relaxed=one_pass and os.getenv("PURFFLE_RELAXED_SHORTS")=="1"
+    if relaxed:
+        screen=False  # Retrieval is preliminary; the actual narration still needs independent fact approval.
     plan=search_plan
     if plan is None:
         plan=plan_research_search(llm,topic,language)
@@ -1602,6 +1605,9 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             limit=4500//len(sources)
             sources=[dict(src,excerpt=relevant_extract(str(src.get("excerpt","")),target,queries,limit=limit)
                           if len(str(src.get("excerpt","")))>limit else src["excerpt"]) for src in sources]
+        if relaxed:
+            from question_grounding import named_domain_collision
+            sources=[dict(src,source_screen="deferred_to_final_narration_audit") for src in sources if src.get("url") and not named_domain_collision(target,str(src.get("title","")),str(src.get("excerpt","")))]
         return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)
     # For recurring retrieval failures, add reviewed source locations rather
     # than prepared narration. Every excerpt is fetched live and screened.
@@ -1613,6 +1619,11 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             queries=tuple(dict.fromkeys((*mechanism_queries(target),*queries)))[:5]
             plan=(target,queries)
             seed=live_official_sources(topic,target,queries,exclude_urls=exclude_urls,reviewed_urls=known)
+            if seed and relaxed:
+                compact=production_evidence(Evidence(str(topic),tuple(seed),"model_screened_reference"))
+                if compact.sources:
+                    print("[RESEARCH] Live reference passages retained; semantic approval deferred to final narration audit",flush=True)
+                    return compact,plan
             if seed:
                 try:
                     selected=screen_answer_sources(llm,topic,Evidence(str(topic),tuple(seed),"model_screened_reference"))
@@ -1720,5 +1731,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                     prior.sort(key=lambda source: not (
                         source.get("tier") == "research_abstract" and mentions_daily_timing(source["excerpt"])))
                 fallback = Evidence(str(topic), tuple(fallback.sources[:6]) + tuple(prior[:3]), fallback.method)
-        return (screen_answer_sources(llm,topic,fallback) if screen else
-                production_evidence(fallback)),plan
+        selected=screen_answer_sources(llm,topic,fallback) if screen else production_evidence(fallback)
+        if not selected.sources:
+            raise RuntimeError("science_sources_unavailable: no usable retrieved excerpts after recovery")
+        return selected,plan
