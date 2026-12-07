@@ -11,10 +11,91 @@ METHOD="autonomous_source_preview"
 def enabled():
     return os.getenv("PURFFLE_AUTONOMOUS_SHORTS")=="1"
 
+def crossref_rows(document, topic, queries, exclude_urls=()):
+    """Retrieve actual deposited abstracts, not titles or model-generated URLs."""
+    from html import unescape
+    from urllib.parse import quote
+    from question_grounding import reference_relevant
+    from topic_footage import words, STOP
+    if not isinstance(document, dict) or not isinstance(document.get("message"), dict):
+        return []
+    excluded = {str(url).casefold().rstrip("/") for url in exclude_urls}
+    terms = [words(q) - STOP for q in (topic, *queries)]
+    results = []
+    items = document["message"].get("items")
+    for row in items if isinstance(items, list) else []:
+        if not isinstance(row, dict) or row.get("type") not in {"journal-article", "book-chapter", "book", "proceedings-article"}:
+            continue
+        titles = row.get("title")
+        if not isinstance(titles, list) or not titles:
+            continue
+        title = str(titles[0]).strip()
+        abstract = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", str(row.get("abstract") or "")))).strip()
+        doi = str(row.get("DOI") or "").strip()
+        if not re.fullmatch(r"10\.\d{4,9}/[^\s<>]+", doi) or len(abstract) < 180 or not title:
+            continue
+        url = "https://doi.org/" + quote(doi, safe="/")
+        if url.casefold().rstrip("/") in excluded or not reference_relevant(topic, title, abstract):
+            continue
+        content = words(title + " " + abstract)
+        if not any(t and len(t & content) >= min(2, len(t)) for t in terms):
+            continue
+        excluded.add(url.casefold().rstrip("/"))
+        results.append({"id": "crossref-" + str(len(results)+1), "title": title,
+                        "url": url, "tier": "research_abstract", "excerpt": abstract[:4500],
+                        "license": "Source publication terms; reference only"})
+        if len(results) >= 4:
+            break
+    return results
+
+
+def crossref_sources(topic, queries, exclude_urls=(), session=None):
+    """Bounded, keyless multidisciplinary backup when existing indexes fail."""
+    import requests
+    import time
+    client = session or requests.Session()
+    found = []
+    try:
+        for query in tuple(dict.fromkeys((*queries, topic)))[:4]:
+            started = time.monotonic()
+            try:
+                with client.get("https://api.crossref.org/works",
+                        params={"query.bibliographic": query, "filter": "has-abstract:true",
+                                "rows": 8, "select": "DOI,title,abstract,type"},
+                        headers={"User-Agent": "PurffleVideoStudio/4.0 (https://github.com/ahmedsaleh200507-prog/purffle-video-studio)",
+                                 "Accept": "application/json"},
+                        timeout=(5, 10), allow_redirects=False, stream=True) as response:
+                    if response.status_code != 200:
+                        print("[RESEARCH CROSSREF] HTTP", response.status_code, flush=True)
+                        continue
+                    data = bytearray()
+                    for chunk in response.iter_content(16384):
+                        data.extend(chunk)
+                        if len(data) > 500000 or time.monotonic() - started > 18:
+                            raise ValueError("Crossref response exceeded budget")
+                rows = crossref_rows(json.loads(data), topic, queries,
+                                     (*exclude_urls, *(r["url"] for r in found)))
+                for row in rows:
+                    row["id"] = "crossref-" + str(len(found)+1)
+                    found.append(row)
+                if len(found) >= 2:
+                    break
+            except (requests.RequestException, OSError, ValueError, TypeError, AttributeError) as exc:
+                print("[RESEARCH CROSSREF]", type(exc).__name__, flush=True)
+    finally:
+        if session is None:
+            client.close()
+    return found[:4]
+
+
+def fact_review_passed(verdict):
+    return isinstance(verdict, dict) and verdict.get("state") == "passed"
+
+
 def research(topic,language,llm,plan=None,exclude_urls=()):
     from science_sources import Evidence,discover_answer_evidence,discover_evidence,plan_research_search
     # Plan vocabulary for EVERY subject, not just fixed reference dossiers.
-    actual=plan_research_search(llm,topic,language)
+    actual=plan if plan and plan[1] else plan_research_search(llm,topic,language)
     if not actual[1]:
         actual=plan or (topic,())
     english,queries=actual
@@ -51,6 +132,10 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
                 return Evidence(topic,sources[:4],METHOD),(english,queries)
         except RuntimeError as exc:
             failures.append(str(exc)[:150])
+    # Independent multidisciplinary index, including non-biomedical topics.
+    sources=crossref_sources(english or topic,queries,exclude_urls)
+    if sources:
+        return Evidence(topic,tuple(sources),METHOD),(english,queries)
     raise RuntimeError("science_sources_unavailable: autonomous retrieval exhausted; "+ "; ".join(failures[-2:]))
 
 def writer_schema(ids):
@@ -145,11 +230,13 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                 verdict={"state":"unavailable","reason":type(exc).__name__}
             attempts.append({"attempt":attempt+1,"narration":lines,"verdict":verdict})
-            if verdict["state"]=="rejected":
-                feedback=verdict["reason"] or "Use only directly supported facts and answer the question."
+            if not fact_review_passed(verdict):
+                feedback=("Fact reviewer unavailable; retry the grounded draft and fact review."
+                          if verdict["state"]=="unavailable" else
+                          (verdict["reason"] or "Use only directly supported facts and answer the question."))
                 continue
-            # If optional review is technically unavailable, deliver a source-
-            # linked human-review preview, never claim scientific approval.
+            # Only explicit factual support and question relevance can reach rendering.
+            # Editorial preference scores are still not delivery vetoes.
             citations=[{"scene":i+1,"source_id":passages[p][0],"passage_id":p,"quote":passages[p][1]}
                        for i,b in enumerate(blocks) for p in b["passages"]]
             _report(Path(os.getenv("SCIENCE_REPORT",str(folder/"science-report.json"))),evidence,
