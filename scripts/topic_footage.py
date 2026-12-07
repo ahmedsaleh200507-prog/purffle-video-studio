@@ -524,9 +524,9 @@ def physical_component_plans(topic: str):
     if named_animal_terms(topic):
         return []
     raw=str(topic).casefold()
-    if not re.search(r"\\b(?:fiber|fibre|fibers|fibres|glasfaser)\\b",raw):
+    if not re.search(r"\b(?:fiber|fibre|fibers|fibres|glasfaser)\b",raw):
         return []
-    if not re.search(r"\\b(?:optic|optics|optical|glasfaser)\\b",raw):
+    if not re.search(r"\b(?:optic|optics|optical|glasfaser)\b",raw):
         return []
     pairs=(
         ("fiber optic cable","fiber optic cable"),
