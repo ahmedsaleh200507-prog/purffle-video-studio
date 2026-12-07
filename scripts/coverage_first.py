@@ -103,7 +103,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         from theme_delivery import enabled as theme_delivery
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
-                coverage_first=True,budget_seconds=900 if theme_delivery() or (curated_preview is not None and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1") else RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
+                coverage_first=True,budget_seconds=1200 if autonomous_enabled() else 900 if theme_delivery() or (curated_preview is not None and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1") else RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
     # For the writer team, defer all visual inference until approved speech.
@@ -359,6 +359,11 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             - (picture_wait_seconds - wait_before)), 3)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
+        # Autonomous mode can try a genuinely shorter source-reviewed story
+        # before resorting to repeated footage. Preserve the original recovery
+        # package until a replacement has measured voice coverage.
+        if evidence.method=="autonomous_source_preview" and result["state"]!="fits":
+            return result
         if recovery_enabled() and recovery_context is not None and result["state"]!="fits" and result["duration"]<60:
             raise CoverageInputError("coverage_insufficient: deliver verified moving-video reuse before rewriting narration")
         from shorts_source_preview import visual_retry
@@ -417,9 +422,22 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 evidence,search_plan=autonomous_research(topic,settings.language,studio.llm,search_plan,exclude_urls=tuple(s['url'] for s in evidence.sources))
                 screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
             result=check(screenplay)
-            if result['state']!='fits' and result['duration']>=60:
-                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,feedback='Shorten the spoken answer substantially.',word_limit=25)
-                result=check(screenplay)
+            if result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
+                # Do not cut speech/captions or fill with unrelated material.
+                # Ask for fewer verified claims, then measure the new WAV.
+                shortening_requested=True
+                compact_budget=max(12,min(25,result.get('next_word_budget',25)))
+                original_screenplay=screenplay
+                try:
+                    screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
+                        feedback='Explain only the central supported fact in two short sentences. Match the available footage duration.',
+                        word_limit=compact_budget)
+                    result=check(screenplay)
+                except (RuntimeError,ValueError) as exc:
+                    print("[AUTONOMOUS COMPACT RECOVERY] failed:",str(exc)[:180],flush=True)
+                    screenplay=original_screenplay
+                if result['state']=='fits' and recovery_context is not None:
+                    recovery_context.update(speech=prepared.speech,screenplay=screenplay,evidence=evidence)
             if result['state']!='fits':
                 raise CoverageInputError('autonomous preview cannot fit measured verified footage')
         elif evidence.method==METHOD:
