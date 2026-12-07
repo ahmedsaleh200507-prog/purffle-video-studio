@@ -58,3 +58,19 @@ def test_research_uses_independent_index_after_existing_sources_fail(monkeypatch
     bundle, plan = mod.research("Ocean currents","en",None)
     assert bundle.sources[0]["id"]=="crossref-1"
     assert plan[0]=="Ocean currents"
+
+
+def test_literal_topic_search_handles_unseen_subjects(monkeypatch):
+    import topic_footage as footage
+    monkeypatch.setattr(footage,"related_to_topic",lambda topic,obj,query: bool(footage.words(topic)&footage.words(obj)))
+    rows=footage.literal_topic_plans("How does a solar eclipse happen?")
+    assert rows[0]["object"]=="solar eclipse"
+    assert rows[0]["visual_search_query"]=="solar eclipse"
+    assert len(rows)<=15
+    assert footage.literal_topic_plans("Why do elephants flap their ears?")==[]
+
+
+def test_literal_topic_search_not_generic_filler(monkeypatch):
+    import topic_footage as footage
+    monkeypatch.setattr(footage,"related_to_topic",lambda topic,obj,query: False)
+    assert footage.literal_topic_plans("How do magnets work?")==[]
