@@ -255,6 +255,7 @@ def preserve_approved_voice(speech,screenplay,settings,report_dir,*,stage_cache=
 
 
 def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir,*,checkpoint_context=None,recovery_context=None):
+    import os
     from theme_story import draft_theme_story
     from simple_story import draft_story
     from visual_language_review import release_engines
@@ -390,7 +391,6 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             screenplay,pick,writer,evidence,data=resumed
             from short_recovery import save_reviewed_script
             from science_sources import _report
-            import os
             save_reviewed_script(screenplay,settings.language,topic)
             _report(Path(os.getenv("SCIENCE_REPORT",str(Path(report_dir)/"science-report.json"))),
                     evidence,"audience_editorial_review",checks=data["quality"]["claim_anchors"],claim_ledger=data["quality"]["independent_claim_review"].get("claim_ledger",[]))
