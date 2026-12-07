@@ -222,6 +222,9 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     """
     if camera_only_subject(obj):
         return False
+    from shorts_source_preview import related_preview
+    if related_preview(topic,obj,query):
+        return True
     if human_running_topic(topic):
         return running_query(obj) and running_query(query)
     from question_grounding import research_family
@@ -536,6 +539,10 @@ def deterministic_stock_shots(topic: str):
     The high-specificity phrase is kept in each query: do not replace aurora
     with unrelated sky shots or black sand with arbitrary beaches.
     """
+    from shorts_source_preview import visual_plans
+    retry_plans=visual_plans(topic)
+    if retry_plans:
+        return retry_plans
     t = words(topic)
     from question_grounding import research_family
     family = research_family(topic)

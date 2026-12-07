@@ -53,11 +53,15 @@ def evidence_for(topic,language):
     return Evidence(topic,({"id":"editor-ref-1","url":url,"title":title,"excerpt":excerpt,
         "tier":"editor_source_summary","excerpt_kind":"original_paraphrase_not_verbatim"},),METHOD)
 
-def draft(topic,language,evidence):
+def draft(topic,language,evidence,*,compact=False):
     data=row(topic,language)
     if data is None or evidence!=evidence_for(topic,language):
         raise ValueError("preview requires exact topic and source dossier")
     subject,query,_,_,_,lines=data
+    if compact:
+        lines=COMPACT.get(topic_key(topic))
+        if lines is None:
+            raise ValueError("no source-linked compact alternative for this topic")
     from purffle_shorts import script
     from purffle_shorts.topics import Topic
     from theme_story import use_theme
@@ -87,3 +91,30 @@ def record(screenplay,topic,language,evidence,report_dir):
     write_json(dest,{"topic":topic,"language":language,"reviewed":False,"publication_ready":False,
         "scenes":[{"narration":str(s.narration),**{k:str(getattr(s,k,"") or "") for k in
         ("main_character","object","action","location","time","visual_search_query")}} for s in screenplay.scenes]})
+
+QUERIES={
+"why does the ocean glow blue at night":("ocean",("bioluminescent ocean waves","sea sparkle bioluminescence","noctiluca scintillans glowing ocean waves","bioluminescent ocean beach night","glowing dinoflagellates ocean","bioluminescence blue sea waves","bioluminescent ocean plankton")),
+"why is the sunset blue on mars":("mars",("Mars rover blue sunset","Mars sunset Curiosity rover","Mars sunset Perseverance rover","Mars sunset Spirit rover","Mars Gale crater rover footage","Mars surface rover panorama footage")),
+"why can t you cry normally in space":("astronaut",("astronaut crying in space Chris Hadfield","astronaut water surface tension ISS","astronaut floating space station","astronaut inside ISS","astronaut drinking water ISS","astronaut microgravity","astronaut working space station","astronaut")),
+"why do sports cars have spoilers":("car",("sports car rear spoiler","race car rear wing","Porsche GT3 car rear wing","sports car driving rear view","sports car driving","race car driving track","sports car cornering","sports car","car")),
+}
+COMPACT={
+"why do sports cars have spoilers":("A spoiler changes airflow over the car.","Less lift can help the rear tires grip the road at speed."),
+"why can t you cry normally in space":("Tears don't fall in orbit.","Surface tension holds the water together, so tears gather in a blob on your face."),
+"why is the sunset blue on mars":("Mars can have blue sunsets.","Fine atmospheric dust lets blue light travel more effectively near the setting Sun."),
+"why does the ocean glow blue at night":("Some waves glow blue at night.","Microscopic plankton flash when moving water disturbs them, lighting up the shore."),
+}
+def topic_key(topic):
+    return re.sub(r"[^a-z]+"," ",str(topic).casefold()).strip()
+def visual_retry(topic):
+    return os.getenv("PURFFLE_SHORTS_SOURCE_PREVIEW")=="1" and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1" and topic_key(topic) in QUERIES
+def visual_plans(topic):
+    if not visual_retry(topic):
+        return []
+    subject,queries=QUERIES[topic_key(topic)]
+    return [dict(main_character="",object=subject,action="ambient",location="",time="",visual_search_query=q) for q in queries]
+def related_preview(topic,obj,query):
+    if not visual_retry(topic):
+        return False
+    subject,queries=QUERIES[topic_key(topic)]
+    return str(obj).casefold().strip()==subject and str(query).casefold().strip() in {q.casefold() for q in queries}

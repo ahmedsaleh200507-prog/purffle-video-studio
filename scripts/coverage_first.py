@@ -101,7 +101,7 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
     def collect_picture():
         with use_theme(),use_hybrid():
             return prepare_theme_pool(visual_topic,settings,None,None,
-                coverage_first=True,budget_seconds=RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
+                coverage_first=True,budget_seconds=900 if curated_preview is not None and os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1" else RESUME_VISUAL_BUDGET if resume_only else VISUAL_BUDGET,candidate_plans=plans,
                 stop=stop.is_set,allow_incomplete=story_callback is not None,
                 stage_cache=stage_cache,resume_total=resume_total,measured_target=lambda:voice_target[0])
     # For the writer team, defer all visual inference until approved speech.
@@ -345,6 +345,9 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             - (picture_wait_seconds - wait_before)), 3)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
+        from shorts_source_preview import visual_retry
+        if evidence.method=="source_linked_editor_preview" and visual_retry(topic):
+            return result
         if result["state"]!="fits" and result["duration"]<60:
             # Measured speech is authoritative. A failed 108-word revision
             # must not discard 29 seconds of real footage (#62). Use a
@@ -394,6 +397,14 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             from science_fact_guard import validate_unsourced_quantities
             validate_unsourced_quantities(screenplay,topic,evidence=evidence)
             result=check(screenplay)
+            from shorts_source_preview import visual_retry,COMPACT,topic_key
+            if result["state"]!="fits" and visual_retry(topic) and coverage>=5.0 and topic_key(topic) in COMPACT:
+                screenplay,pick,writer=preview_draft(topic,settings.language,evidence,compact=True)
+                validate_unsourced_quantities(screenplay,topic,evidence=evidence)
+                print("[SOURCE PREVIEW] exact compact fallback for verified footage shortage",flush=True)
+                result=check(screenplay)
+                if result["state"]=="fits":
+                    preview_record(screenplay,topic,settings.language,evidence,report_dir)
             if result["state"]!="fits":
                 raise CoverageInputError("source preview cannot fit measured verified footage")
         elif not resumed:

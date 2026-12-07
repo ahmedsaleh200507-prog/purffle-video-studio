@@ -344,6 +344,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     if (defer_until_voice or coverage_first) and isinstance(visuals,StrictVisuals):
         from footage_search import TopicCandidateCatalog
         visuals._topic_catalog=TopicCandidateCatalog(visuals.registry,topic)
+    from shorts_source_preview import visual_retry,visual_plans
+    retry=coverage_first and visual_retry(topic)
     family = research_family(topic)
     seeds = deterministic_stock_shots(topic)
     animals = animal_subjects(topic)
@@ -404,7 +406,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
          "visual_search_query": getattr(scene, "visual_search_query", "")}
         for scene in getattr(script,"scenes",())]
     # Prefer directly filmable qualifier-specific seeds when the topic has one.
-    ordered = list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
+    ordered = visual_plans(topic) if retry else list(seeds)+list(common)+hints if family=="autumn_leaf_color" else list(common)+list(seeds)+hints
     for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         from geography_policy import named_regions
@@ -438,7 +440,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
-    deadline = time.monotonic() + max(30, min(600, float(budget_seconds)))
+    deadline = time.monotonic() + max(30, min(900 if retry else 600, float(budget_seconds)))
     # The opening must not spend its whole budget proving a 20s take.
     # Normal cuts first; a long distinct source remains a coverage fallback.
     if best_of:
@@ -496,7 +498,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Warmup is outside the search allocation but inside the existing
         # enclosing render job timeout. Do not increase the candidate budget.
         visuals.report["verifier_warmup"]=prepare_visual_engines(visuals,items[0],plans[0])
-        deadline=time.monotonic()+max(30,min(600,float(budget_seconds)))
+        deadline=time.monotonic()+max(30,min(900 if retry else 600,float(budget_seconds)))
         visuals._save()
 
     def collect(target, *, final=False, allow_partial=False, measured=False):
@@ -718,8 +720,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # interval queue and cached candidates, never a new search pipeline.
             # A tiny gap still needs a fully screened real clip. Earlier
             # 25/60/90-second limits interrupted actual verification.
-            deadline = now + coverage_extension_budget(
-                total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1")
+            deadline = now + (480 if retry else coverage_extension_budget(
+                total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"))
             # Before another provider search, use verified long source files
             # already available locally. Raw source duration is not proof.
             from media_validation import use_media_deadline
@@ -751,7 +753,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                 save_clip(stage_cache,topic,items[i],plans[i],rows[i],cap,visuals.report.get("opening_review",{}))
                             break
                 visuals._save()
-            if not best_of:
+            if not best_of or retry:
                 extend_existing()
             catalog=getattr(visuals,"_topic_catalog",None)
             retry_transient=catalog.begin_recovery() if catalog is not None else 0
