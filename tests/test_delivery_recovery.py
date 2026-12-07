@@ -26,3 +26,12 @@ def test_recovery_has_no_still_image_path():
     assert 'photo_poster' not in source
     assert '"-loop"' not in source
     assert not hasattr(delivery_recovery,"find_photo")
+
+
+def test_recovery_uses_normal_caption_renderer():
+    import inspect, delivery_recovery
+    source=inspect.getsource(delivery_recovery.render)
+    assert "recovery_captions(speech.words,total,settings.language,work)" in source
+    assert "overlay=x=0:y={caption_y}" in source
+    assert "force_style" not in source
+    assert '"-map","[v]","-map","1:a:0"' in source
