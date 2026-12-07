@@ -13,8 +13,22 @@ def advisory_evidence(evidence,match,*,unlabeled=False):
     crop=match.get("crop_subject_proof") or {}
     if crop.get("verified") is not True or crop.get("matching_frames",0)<2:
         return evidence
-    # Preserve unidentified/unlabeled source checks and known lookalikes.
-    if unlabeled or evidence.get("zero_frame_checks",0):
+    # A missing metadata label or caption is not a negative visual result.
+    # In autonomous recovery, two independent positive frame checks plus
+    # positive crop proof can corroborate an otherwise unlabeled clip.
+    # Never override explicit species, safety or subject contradictions.
+    from autonomous_shorts import enabled as autonomous_enabled
+    if evidence.get("zero_frame_checks",0):
+        return evidence
+    if unlabeled:
+        if (autonomous_enabled() and evidence.get("positive_frame_checks",0)>=2
+                and crop.get("matching_frames",0)>=3
+                and evidence.get("reason") in {
+                    "missing_subject_corroboration_for_unlabeled_source",
+                    "visual_review_unavailable"}):
+            return {**evidence,"state":"passed","reason":"",
+                    "policy":"two_independent_frame_checks_without_metadata_label",
+                    "advisory_reason":evidence["reason"],"independent_review_complete":False}
         return evidence
     if evidence.get("reason") not in {"missing_positive_independent_frame_evidence","specific_subject_review_unavailable","visual_review_unavailable"}:
         return evidence
