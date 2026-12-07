@@ -101,3 +101,22 @@ def test_source_refresh_retains_original_references(monkeypatch):
     assert len(result.sources)==2
     assert {s["excerpt"] for s in result.sources}=={"Old evidence","New evidence"}
     assert len({s["id"] for s in result.sources})==2
+
+
+def test_physical_telecom_component_queries_are_grounded():
+    from topic_footage import physical_component_plans
+    rows=physical_component_plans("How do fiber optic cables carry information?")
+    assert rows[0]["visual_search_query"]=="fiber optic cable"
+    assert any(r["visual_search_query"]=="optical fibre" for r in rows)
+    assert any("splicer" in r["object"] for r in rows)
+    assert physical_component_plans("How do optical illusions work?")==[]
+    assert physical_component_plans("Why do elephants need fiber?")==[]
+
+
+def test_autonomous_provider_prefers_complete_subject_match(monkeypatch):
+    from types import SimpleNamespace
+    from footage_search import theme_provider_sequence
+    monkeypatch.setenv("PURFFLE_AUTONOMOUS_SHORTS","1")
+    queues={"stock":[SimpleNamespace(text="cable",extra={})],
+            "commons":[SimpleNamespace(text="equipment",extra={"source_title":"fiber optic cable"})]}
+    assert theme_provider_sequence(["stock","commons"],queues,{"fiber","optic","cable"})==["commons","stock"]
