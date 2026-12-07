@@ -249,7 +249,7 @@ def preserve_approved_voice(speech,screenplay,settings,report_dir,*,stage_cache=
     return proof
 
 
-def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir,*,checkpoint_context=None):
+def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report_dir,*,checkpoint_context=None,recovery_context=None):
     from theme_story import draft_theme_story
     from simple_story import draft_story
     from visual_language_review import release_engines
@@ -306,6 +306,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             started=time.monotonic()
             try:
                 palette=resolve_palette(total)
+                if recovery_context is not None:
+                    recovery_context['palette']=palette
                 coverage=sum(palette.capacities)
             finally:
                 picture_wait_seconds+=round(time.monotonic()-started,3)
@@ -332,8 +334,14 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         # A speculative shorter revision must not overwrite the original
         # approved story/WAV or its native timing unless it actually fits.
         revising=shortening_requested
+        from delivery_recovery import enabled as recovery_enabled
+        def preserve_for_recovery(speech,screenplay,settings):
+            if recovery_context is not None and recovery_enabled() and not revising:
+                recovery_context.update(speech=speech,screenplay=screenplay,evidence=evidence)
+            if not revising:
+                checkpoint(speech,screenplay,settings)
         result,prepared=measure_candidate(studio,settings,screenplay,trial,coverage,
-            extend=resolve_and_extend,on_speech=None if revising else checkpoint,
+            extend=resolve_and_extend,on_speech=preserve_for_recovery,
             stage_cache=None if revising else stage_cache,
             cached_speech=saved_voice if str(screenplay.narration)==saved_narration else None)
         if revising and prepared is not None:
@@ -346,6 +354,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             - (picture_wait_seconds - wait_before)), 3)
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
+        if recovery_enabled() and recovery_context is not None and result["state"]!="fits" and result["duration"]<60:
+            raise CoverageInputError("coverage_insufficient: deliver verified reuse or photo before rewriting narration")
         from shorts_source_preview import visual_retry
         if evidence.method=="source_linked_editor_preview" and visual_retry(topic):
             return result

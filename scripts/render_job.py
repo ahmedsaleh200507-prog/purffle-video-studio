@@ -129,6 +129,7 @@ def main(*, script_only=False):
     target = Path(os.environ['JOB_RESULT'])
     result = {'status': 'failed', 'mp4': None}
     stage = 'setup'
+    recovery_context={}
     def enter(next_stage):
         nonlocal stage
         stage=next_stage
@@ -212,10 +213,15 @@ def main(*, script_only=False):
             else:
                 palette,screenplay,pick,writer,evidence,prepared_voice=prepare_inputs(
                     studio,s,topic,story_callback=lambda evidence,plan,get_palette,checkpoint_context:draft_for_coverage(
-                        studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context))
+                        studio,s,topic,evidence,plan,get_palette,target.parent,checkpoint_context=checkpoint_context,recovery_context=recovery_context))
         except RuntimeError as source_error:
             if isinstance(source_error,CoverageInputError):
                 stage='verified_picture_preflight'
+                from delivery_recovery import enabled as recovery_enabled,render as recover_delivery
+                if recovery_enabled() and recovery_context.get('speech') is not None and not script_only and not os.getenv('PURFFLE_PARALLEL_STAGE'):
+                    enter('delivery_recovery')
+                    result.update(recover_delivery(recovery_context,s,topic,target,str(source_error)))
+                    return 0
             elif str(source_error).startswith('science_sources_unavailable:'):
                 write_source_failure(str(source_error),os.environ.get('SCIENCE_REPORT','science-report.json'))
             raise
