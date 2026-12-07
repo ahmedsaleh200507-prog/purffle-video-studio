@@ -1,0 +1,195 @@
+name: Frozen Shorts system - snake tongue validation
+on:
+  push:
+    branches: [validation/shorts-snake-tongue-frozen]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+  GROQ_API_KEY: ''
+  GEMINI_API_KEY: ''
+  PURFFLE_LOCAL_LLM: '1'
+  PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
+  PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
+  PURFFLE_STRICT_AUDIENCE_TEXT: '1'
+  PURFFLE_SCIENCE_POLICY: practical
+  PURFFLE_LOCAL_QUALITY: '1'
+  PURFFLE_LOCAL_PROFILE: 'ranked'
+  PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
+  PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
+  PURFFLE_CLOUD_MODEL_ROUTER: '1'
+  PURFFLE_RELIABLE_MODEL_PROFILE: '1'
+  NVIDIA_API_KEY: ''
+  PURFFLE_NVIDIA_FREE_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_FREE_CONFIRMED }}
+  PURFFLE_NVIDIA_PRODUCTION_CONFIRMED: ${{ vars.PURFFLE_NVIDIA_PRODUCTION_CONFIRMED }}
+  PURFFLE_NVIDIA_TRIAL_AUDIT: '0'
+  PURFFLE_SIGLIP_REVIEW: '1'
+  PURFFLE_VLM_SHADOW: '1'
+  PURFFLE_STAGED_VISUAL_REVIEW: '1'
+  PURFFLE_VOICE_FIRST_POOL: '0'
+  PURFFLE_COVERAGE_FIRST: '1'
+  PURFFLE_REQUIRE_COMPLETE_PACKAGE: '1'
+  PURFFLE_STAGE_CHECKPOINT_DIR: ${{ github.workspace }}/media_cache/production-checkpoints
+  PURFFLE_EVIDENCE_ANCHORS: '1'
+  PURFFLE_ANSWER_FIRST_RESEARCH: '1'
+  PURFFLE_STABLE_QUALITY: '1'
+  PURFFLE_VLM_REUSE: '1'
+  PURFFLE_THEME_SCRIPT_FIRST: '1'
+  PURFFLE_MEDIA_FIRST: '1'
+  PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled
+  # Compare up to two source-screened drafts; keep the first valid draft if the alternate fails.
+  PURFFLE_CREATIVE_COMPARE: '1'
+  LLM_PROVIDER: groq
+  LLM_MODEL: openai/gpt-oss-20b
+  SCRIPT_REVIEW: 'off'
+  SEO_KEYWORDS: 'false'
+  # Stock search is deadline-bounded (75 sec/scene). Consult two broad,
+  # working video indexes before tiny fixed catalogs or slower archives.
+  # Remaining providers are still checked when the first ones have no
+  # verified, relevant HD clip; license and CLIP checks stay unchanged.
+  VISUAL_SOURCES: pixabay,usgs-video,nps-video,wikimedia-video,nasa-video,archive-video,europeana-video,freenaturestock-video
+  # V4 fixed Piper Joe/Thorsten; no alternate voice or private model setup.
+  PURFFLE_NARRATOR_LOCK: '1'
+  TTS_ENGINE: piper
+  RESOLUTION: 1080x1920
+  PURFFLE_SHORTS_CENTER_CROP: '1'  # Default; verified object proposals can override
+  PURFFLE_SMART_CROP: '1'
+  PURFFLE_ACTION_WINDOW: '1'
+  PURFFLE_DYNAMIC_CROP: '1'  # Guarded; static fallback on failed derived validation
+  PURFFLE_VERIFIED_LIBRARY: '1'
+  PURFFLE_EVENT_THEME_REVIEW: '1'
+  PURFFLE_SHORTS_PORTRAIT_FIRST: '1'
+  # A 720p rerender is not the requested 1080x1920 deliverable.
+  # Relax absolute similarity, not subject-vs-negative or motion checks.
+  PURFFLE_CLIP_THRESHOLD: '0.20'
+  PURFFLE_SINGLE_SHORTS_PIPELINE: '1'  # one reviewed render path; failed remains failed
+  FPS: '30'
+  PRESET: medium
+  TRANSITION: none
+  KEN_BURNS: 'false'
+  COLOR_GRADE: none
+  SOUND_EFFECTS: 'false'
+  WATERMARK: none  # Remove only PurffleStudios; retain topic hook and word captions
+  CAPTION_EMOJI: 'false'
+  MUSIC_VOLUME: '0'
+  OUTPUT_DIR: output_videos
+  HF_HOME: ${{ github.workspace }}/.cache/huggingface
+  OMP_NUM_THREADS: '2'
+  MKL_NUM_THREADS: '2'
+  TOKENIZERS_PARALLELISM: 'false'
+  MAX_SHOT_SECONDS: '0'
+  CREDIT_FOOTAGE: 'true'
+  # Do not select assets that require a manual YouTube attribution.
+  PURFFLE_NO_ATTRIBUTION: '1'
+  UPLOAD: 'false'
+  PURFFLE_API_INTERVAL_SECONDS: '1.6'
+
+  INPUT_1: 'en|Why do snakes flick their tongues?'
+jobs:
+  render:
+    if: contains(github.event.head_commit.message, '[validate-snake-short]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+      EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+      PURFFLE_THEME_BEST_OF: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing production dependencies
+        run: |
+          # Ubuntu GitHub-hosted runners normally have FFmpeg preinstalled.
+          # Avoid an unnecessary apt mirror failure (production #74).
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            echo "[TOOLS] Using preinstalled FFmpeg and ffprobe"
+          else
+            installed=0
+            for attempt in 1 2 3; do
+              if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq && \
+                 sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq ffmpeg fonts-dejavu-core; then
+                installed=1
+                break
+              fi
+              echo "::warning::Ubuntu mirror failure during FFmpeg install, retry ${attempt}/3"
+              sleep $((attempt * 5))
+            done
+            if [[ "$installed" != 1 ]]; then
+              echo "::error::FFmpeg setup failed after three bounded attempts"
+              exit 1
+            fi
+          fi
+          ffmpeg -hide_banner -version | head -n 1
+          ffprobe -hide_banner -version | head -n 1
+          pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
+      - name: Verify visual montage regression tests
+        run: |
+          pip install pytest
+          for name in ${!PURFFLE_@}; do unset "$name"; done
+          unset LLM_PROVIDER LLM_MODEL SCRIPT_REVIEW SEO_KEYWORDS
+          python -m compileall -q scripts
+          python -m pytest -q tests/test_theme_best_of.py tests/test_coverage_first.py tests/test_theme_only_visuals.py
+      - name: Cache existing visual verifier weights before timed search
+        timeout-minutes: 5
+        run: |
+          # Same models as the successful runtime; no inference API, no
+          # new weights selected. Keep model downloads out of per-query budgets.
+          if ! timeout 240s python - <<'PY'
+          from media_validation import SceneMatcher
+          SceneMatcher._load()
+          from siglip_review import MODEL,REVISION
+          from transformers import AutoModel,AutoProcessor
+          AutoProcessor.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False)
+          AutoModel.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False,use_safetensors=True)
+          from object_framing import MODEL,REVISION
+          from transformers import AutoModelForZeroShotObjectDetection
+          AutoProcessor.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False)
+          AutoModelForZeroShotObjectDetection.from_pretrained(MODEL,revision=REVISION,trust_remote_code=False,use_safetensors=True)
+          PY
+          then
+            echo "::warning::Visual model cache warmup incomplete; normal verified media path remains active"
+          fi
+      - name: Confirm frozen successful Shorts runtime unchanged
+        run: |
+          git fetch --no-tags --depth=1 origin 8e2075b87af38f3b464ef278c442af07e5373b8c
+          test "$(git diff --name-only 8e2075b87af38f3b464ef278c442af07e5373b8c HEAD)" = ".github/workflows/snake-short-frozen-validation.yml"
+      - name: Real Piper, verified footage, captions, FFmpeg and final QA
+        env:
+          PURFFLE_STRICT: '1' # Only after pinned dependencies are installed
+        run: python scripts/batch.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-video-and-diagnostics
+          path:  |
+            finished/
+            media_cache/production-checkpoints/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Require actual validated 1080p output
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess
+          p=pathlib.Path('finished/video_01/job-result.json')
+          d=json.loads(p.read_text())
+          assert d['status']=='ok' and d['test_result']=='validated_output', d
+          video=pathlib.Path(d['mp4'])
+          assert video.is_file() and video.stat().st_size>0
+          data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(video)]))
+          assert any(s.get('width')==1080 and s.get('height')==1920 and s.get('codec_name')=='h264' for s in data['streams'])
+          assert any(s.get('codec_name')=='aac' for s in data['streams'])
+          approved=list(pathlib.Path('media_cache/production-checkpoints').glob('*/approved-story.json'))
+          assert len(approved)==1, approved
+          story=json.loads(approved[0].read_text())['value']['quality']
+          actual=json.loads(pathlib.Path('finished/video_01/reviewed-script.json').read_text())
+          assert story['weighted_score']>=85
+          assert [s['narration'] for s in actual['scenes']]==story['narration']
+          footage=json.loads(pathlib.Path('finished/video_01/footage-report.json').read_text())
+          assert footage['montage_comparison']['policy']=='bounded_verified_theme_combination'
+          assert footage['independent_visual_timeline'] is True
+          PY
