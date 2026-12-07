@@ -12,3 +12,7 @@ def test_reuse_covers_duration():
 def test_empty_pool_rejected():
     with pytest.raises(ValueError):
         frame_plan([],100)
+
+def test_use_full_verified_take_before_repeating():
+    assert frame_plan([14],360)==[(0,360,False)]
+    assert frame_plan([14,3],600)==[(0,420,False),(1,90,False),(0,90,True)]

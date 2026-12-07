@@ -25,7 +25,7 @@ def digest(path):
 
 def frame_plan(capacities,total_frames):
     """Use each real interval at normal speed; reuse only for remaining time."""
-    limits=[min(210,math.floor(float(c)*30)) for c in capacities]
+    limits=[math.floor(float(c)*30) for c in capacities]
     if not limits or min(limits)<30 or total_frames<=0:
         raise ValueError("no usable verified intervals")
     remaining=int(total_frames)
@@ -49,7 +49,7 @@ def clip_pool(palette):
     found=[]
     for item,plan,capacity in zip(palette.items,palette.plans,palette.capacities):
         ex=item.extra
-        path=Path(item.path)
+        path=Path(item.path).resolve()
         match=ex.get("match",{})
         lic=ex.get("license",{})
         if (not path.is_file() or not ex.get("strict_validated") or
@@ -141,7 +141,7 @@ def find_photo(topic,screenplay,work):
             if attempts>=20:
                 return None
             if (not isinstance(url,str) or urlparse(url).scheme!="https" or
-                urlparse(url).hostname not in {host,"cdn.pixabay.com","cdn.pixabay.com"} or
+                urlparse(url).hostname not in {host,"cdn.pixabay.com"} or
                 not words(subject)&words(metadata) or synthetic_metadata(metadata) or
                 non_scene_metadata(topic,metadata) or graphic_wildlife_metadata(topic,metadata) or
                 animal_metadata_conflict(topic,metadata) or explicit_subject_metadata_conflict(topic,metadata)):
@@ -274,6 +274,10 @@ def render(context,settings,topic,target,reason):
         vf="subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=5',setsar=1,format=yuv420p"
         run(ff+inputs+["-i","voice.wav","-vf",vf,"-af","apad","-t",str(total),"-map","0:v:0","-map","1:a:0",
             "-r","30"]+enc+["-c:a","aac","-b:a","160k","-movflags","+faststart",str(video)],cwd=work,timeout=240)
+        probe=json.loads(run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration","-of","json",str(video)]).stdout)
+        visual_duration=float(probe["streams"][0]["duration"])
+        if abs(visual_duration-total)>.12:
+            raise RuntimeError("recovery visual duration does not cover narration")
         qa=validate_timeline(video,folder/"captions.srt",expected_size=(1080,1920),
             expected_duration=total,expected_text=text,expected_codecs=("h264","aac"))
         write_json(qa_path,qa|{"delivery_mode":mode,"exact_narration_preserved":True})
