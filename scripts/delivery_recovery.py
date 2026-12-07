@@ -1,17 +1,14 @@
-"""Opt-in Shorts delivery recovery: exact narration, verified clips or licensed still.
-Never changes the scientific answer, source identity, or narrator. A photo
-preview is not a moving-footage production approval.
+"""Opt-in Shorts delivery recovery: real moving video only.
+Never changes the scientific answer, source identity, or narrator.
+No still images, slideshow, or simulated motion fallback.
 """
 import hashlib
-import html
 import json
 import math
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
-from urllib.parse import urlparse
 
 def enabled():
     return os.getenv("PURFFLE_DELIVERY_RECOVERY")=="1"
@@ -52,7 +49,7 @@ def clip_pool(palette):
         path=Path(item.path).resolve()
         match=ex.get("match",{})
         lic=ex.get("license",{})
-        if (not path.is_file() or not ex.get("strict_validated") or
+        if (item.kind!="video" or not path.is_file() or not ex.get("strict_validated") or
             not LicenseValidator.validate(lic) or lic.get("attribution_required") or
             match.get("crop_subject_proof",{}).get("verified") is not True or
             match.get("source_interval_qa",{}).get("state")!="passed" or
@@ -63,147 +60,6 @@ def clip_pool(palette):
             "source":item.source,"id":str(item.id),"subject":plan["object"],"license":lic,
             "sha256":ex["sha256"],"media_type":"video","visual_check":"original_verified_portrait_interval"})
     return found
-
-def plain(value):
-    return html.unescape(re.sub(r"<[^>]*>"," ",str(value or ""))).strip()
-
-def photo_candidates(topic,screenplay):
-    from topic_footage import deterministic_stock_shots,related_to_topic
-    rows=list(deterministic_stock_shots(topic))
-    rows += [{"object":str(s.object),"visual_search_query":str(s.visual_search_query)} for s in screenplay.scenes]
-    seen=set()
-    for row in rows:
-        subject=row["object"].strip()
-        query=row["visual_search_query"].strip()
-        if not subject or not query or not related_to_topic(topic,subject,query):
-            continue
-        query=re.sub(r"\b(?:footage|video|documentary|timelapse)\b","",query,flags=re.I).strip()
-        key=(subject,query)
-        if key not in seen:
-            seen.add(key)
-            yield key
-
-def find_photo(topic,screenplay,work):
-    """Search public APIs; use declared unrestricted licenses, not arbitrary web images."""
-    import requests
-    from PIL import Image,ImageOps
-    from video_sources import LicenseValidator,ProviderRegistry
-    from media_validation import SceneMatcher
-    from topic_footage import words
-    from hybrid_visual import synthetic_metadata
-    from hybrid_subject_guard import profile_for,animal_metadata_conflict,explicit_subject_metadata_conflict
-    from video_first_policy import check_topic_metadata,contrast_prompts
-    from scene_relevance import non_scene_metadata
-    from staged_visual_review import graphic_wildlife_metadata
-    from geography_policy import named_regions,specific,require_geography
-    from era_policy import scene_era,footage_allowed
-    matcher=SceneMatcher(threshold=.20)
-    http=requests.Session()
-    http.headers["User-Agent"]="PurffleVideoStudio/2.0 educational media lookup"
-    attempts=0
-    for subject,query in list(photo_candidates(topic,screenplay))[:6]:
-        candidates=[]
-        try:
-            resp=http.get("https://commons.wikimedia.org/w/api.php",params={
-                "action":"query","generator":"search","gsrsearch":"filetype:bitmap "+query,
-                "gsrnamespace":6,"gsrlimit":12,"prop":"imageinfo","iiprop":"url|size|mime|extmetadata",
-                "iiurlwidth":1280,"format":"json","formatversion":2},timeout=(8,20))
-            resp.raise_for_status()
-            for page in resp.json().get("query",{}).get("pages",[]):
-                info=(page.get("imageinfo") or [{}])[0]
-                meta=info.get("extmetadata",{})
-                val=lambda key:plain(meta.get(key,{}).get("value",""))
-                lid=LicenseValidator.identify(val("LicenseUrl"))
-                if lid not in {"CC0-1.0","PDM-1.0"} or val("Restrictions"):
-                    continue
-                lic=ProviderRegistry.license(lid,val("LicenseUrl"),val("Artist") or val("Credit"),info.get("descriptionurl",""))
-                if not str(lic.get("creator","")).strip() or not LicenseValidator.validate(lic):
-                    continue
-                candidates.append(("wikimedia-photo",str(page.get("pageid")),info.get("thumburl") or info.get("url"),
-                    page.get("title","")+" "+val("ImageDescription")+" "+val("ObjectName"),
-                    lic,"upload.wikimedia.org"))
-        except (requests.RequestException,ValueError,TypeError,KeyError):
-            pass
-        key=os.getenv("PIXABAY_API_KEY")
-        if key:
-            try:
-                resp=http.get("https://pixabay.com/api/",params={"key":key,"q":query[:100],"image_type":"photo",
-                      "safesearch":"true","per_page":20},timeout=(8,20))
-                resp.raise_for_status()
-                for hit in resp.json().get("hits",[]):
-                    lic=ProviderRegistry.license("PIXABAY",LicenseValidator.STOCK["PIXABAY"],hit.get("user",""),hit.get("pageURL",""))
-                    if LicenseValidator.validate(lic):
-                        candidates.append(("pixabay-photo",str(hit.get("id")),hit.get("largeImageURL"),
-                            hit.get("tags",""),lic,"pixabay.com"))
-            except (requests.RequestException,ValueError,TypeError,KeyError):
-                pass
-        for source,identifier,url,metadata,lic,host in candidates:
-            if attempts>=20:
-                return None
-            if (not isinstance(url,str) or urlparse(url).scheme!="https" or
-                urlparse(url).hostname not in {host,"cdn.pixabay.com"} or
-                not words(subject)&words(metadata) or synthetic_metadata(metadata) or
-                non_scene_metadata(topic,metadata) or graphic_wildlife_metadata(topic,metadata) or
-                animal_metadata_conflict(topic,metadata) or explicit_subject_metadata_conflict(topic,metadata)):
-                continue
-            try:
-                check_topic_metadata(topic,metadata)
-                require_geography(specific(named_regions(topic)),metadata)
-                if not footage_allowed(source,scene_era({"title":topic,"time":""}),metadata,""):
-                    continue
-            except (ValueError,RuntimeError,TypeError):
-                continue
-            attempts+=1
-            path=work/"candidate-photo.jpg"
-            try:
-                with http.get(url,timeout=(8,20),stream=True,allow_redirects=False) as response:
-                    response.raise_for_status()
-                    if response.status_code!=200:
-                        continue
-                    size=0
-                    with path.open("wb") as f:
-                        for chunk in response.iter_content(65536):
-                            size+=len(chunk)
-                            if size>12*1024*1024:
-                                raise ValueError("image too large")
-                            f.write(chunk)
-                with Image.open(path) as raw:
-                    if min(raw.size)<480 or raw.width*raw.height>40_000_000 or raw.format not in {"JPEG","PNG","WEBP"}:
-                        continue
-                    img=ImageOps.exif_transpose(raw).convert("RGB")
-                # One still, one visual comparison: never fabricate video-frame evidence.
-                profile=profile_for(topic,theme_only=True)
-                pos=[f"A real documentary photograph of {subject}."]
-                neg=["An unrelated landscape or object without the requested subject.",
-                     "A cartoon, illustration, diagram, logo, or computer generated image."]
-                if profile:
-                    pos+=list(profile["positive"]); neg+=list(profile["negative"])
-                neg+=contrast_prompts(subject,query)
-                scores=matcher._similarities([img],pos+neg)[0]
-                margin=max(scores[:len(pos)])-max(scores[len(pos):])
-                if max(scores[:len(pos)])<.19 or margin<.004:
-                    continue
-                lic={**lic,"changes":"Resized and displayed as a still; source audio not used"}
-                dest=work/"licensed-photo.jpg"
-                shutil.copyfile(path,dest)
-                return {"path":dest,"source":source,"id":identifier,"subject":subject,"license":lic,
-                    "sha256":digest(dest),"media_type":"photo","visual_check":"single_photo_subject_contrast",
-                    "subject_margin":round(margin,5),"source_metadata":metadata[:400]}
-            except (OSError,ValueError,RuntimeError,requests.RequestException,TypeError,IndexError):
-                continue
-    return None
-
-def photo_poster(source,dest,language):
-    from PIL import Image,ImageOps,ImageDraw,ImageFont
-    with Image.open(source) as raw:
-        image=ImageOps.contain(ImageOps.exif_transpose(raw).convert("RGB"),(1080,1500))
-    canvas=Image.new("RGB",(1080,1920),(18,36,55))
-    canvas.paste(image,((1080-image.width)//2,(1920-image.height)//2))
-    draw=ImageDraw.Draw(canvas)
-    font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",32)
-    draw.text((540,100),"Illustrative photo" if language=="en" else "Illustratives Foto",
-              font=font,anchor="mt",fill="white")
-    canvas.save(dest)
 
 def render(context,settings,topic,target,reason):
     from batch import write_json
@@ -247,28 +103,20 @@ def render(context,settings,topic,target,reason):
         credits=[]
         ff=["ffmpeg","-hide_banner","-nostdin","-y","-v","error","-filter_threads","1"]
         enc=["-c:v","libx264","-preset","veryfast","-crf","20","-threads","2"]
-        if pool:
-            plan=frame_plan([p["capacity"] for p in pool],total_frames)
-            parts=[]
-            for j,(idx,n,reused) in enumerate(plan):
-                item=pool[idx]; part=f"part-{j:03d}.mp4"
-                run(ff+["-i",str(item["path"]),"-vf",focus_filter(1080,1920,item["focus"])+",fps=30,format=yuv420p",
-                    "-frames:v",str(n),"-an"]+enc+[part],cwd=work)
-                parts.append(part)
-                credits.append({k:v for k,v in item.items() if k not in {"path","capacity"}} | {
-                    "index":j+1,"reused":reused,"screen_seconds":n/30,"verified_seconds":item["capacity"]})
-            (work/"concat.txt").write_text("".join("file '"+p+"'\n" for p in parts),encoding="utf8")
-            inputs=["-f","concat","-safe","0","-i","concat.txt"]
-            mode="verified_video_reuse"
-        else:
-            photo=find_photo(topic,screenplay,work)
-            if photo is None:
-                raise RuntimeError("no licensed, theme-verified photo available")
-            photo_poster(photo["path"],work/"poster.png",settings.language)
-            inputs=["-loop","1","-framerate","30","-i","poster.png"]
-            shutil.copyfile(photo["path"],folder/"source-photo.jpg")
-            credits=[{k:v for k,v in photo.items() if k!="path"}|{"index":1,"screen_seconds":total,"reused":False}]
-            mode="licensed_photo_preview"
+        if not pool:
+            raise RuntimeError("real_video_required: no licensed theme-verified moving footage available; still images prohibited")
+        plan=frame_plan([p["capacity"] for p in pool],total_frames)
+        parts=[]
+        for j,(idx,n,reused) in enumerate(plan):
+            item=pool[idx]; part=f"part-{j:03d}.mp4"
+            run(ff+["-i",str(item["path"]),"-vf",focus_filter(1080,1920,item["focus"])+",fps=30,format=yuv420p",
+                "-frames:v",str(n),"-an"]+enc+[part],cwd=work)
+            parts.append(part)
+            credits.append({k:v for k,v in item.items() if k not in {"path","capacity"}} | {
+                "index":j+1,"reused":reused,"screen_seconds":n/30,"verified_seconds":item["capacity"]})
+        (work/"concat.txt").write_text("".join("file '"+p+"'\n" for p in parts),encoding="utf8")
+        inputs=["-f","concat","-safe","0","-i","concat.txt"]
+        mode="verified_video_reuse"
         # Preserve readable centered captions with measured native timing;
         # use basic libass instead of another expensive visual model pass.
         vf="subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=5',setsar=1,format=yuv420p"
@@ -293,7 +141,7 @@ def render(context,settings,topic,target,reason):
         if footage.is_file():
             shutil.copyfile(footage,out/"original-footage-report.json")
         write_json(footage,{"state":"validated_delivery_recovery","strategy":mode,"visual_topic":topic,
-            "scenes":credits,"original_failure":str(reason)[:200],"real_moving_footage":mode=="verified_video_reuse",
+            "scenes":credits,"original_failure":str(reason)[:200],"real_moving_footage":True,"video_share":1.0,"photo_seconds":0.0,
             "publication_ready":False,"independent_visual_timeline":True})
         return {"status":"ok","stage":"complete","mp4":str(video),"test_result":"validated_recovery_output",
             "delivery_mode":mode,"publication_ready":False,"review_preview":True,

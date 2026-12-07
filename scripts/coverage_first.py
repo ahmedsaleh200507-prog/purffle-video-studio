@@ -355,7 +355,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         measured.append(result)
         print("[COVERAGE FIRST] Actual voice",result,"coverage",round(coverage,3),flush=True)
         if recovery_enabled() and recovery_context is not None and result["state"]!="fits" and result["duration"]<60:
-            raise CoverageInputError("coverage_insufficient: deliver verified reuse or photo before rewriting narration")
+            raise CoverageInputError("coverage_insufficient: deliver verified moving-video reuse before rewriting narration")
         from shorts_source_preview import visual_retry
         if evidence.method=="source_linked_editor_preview" and visual_retry(topic):
             return result

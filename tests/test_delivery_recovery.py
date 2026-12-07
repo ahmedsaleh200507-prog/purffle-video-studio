@@ -16,3 +16,13 @@ def test_empty_pool_rejected():
 def test_use_full_verified_take_before_repeating():
     assert frame_plan([14],360)==[(0,360,False)]
     assert frame_plan([14,3],600)==[(0,420,False),(1,90,False),(0,90,True)]
+
+def test_recovery_has_no_still_image_path():
+    import inspect
+    import delivery_recovery
+    source=inspect.getsource(delivery_recovery.render)
+    assert 'real_video_required' in source
+    assert 'find_photo' not in source
+    assert 'photo_poster' not in source
+    assert '"-loop"' not in source
+    assert not hasattr(delivery_recovery,"find_photo")
