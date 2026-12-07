@@ -125,6 +125,17 @@ def topic_source_order(topic, sources):
 def theme_provider_sequence(sources,queues,subject_words):
     """Prefer a relevant established index over a merely fresh provider hit."""
     from topic_footage import words
+    # A generic hit on one word ("cable") must not outrank a provider
+    # describing the entire subject ("fiber optic cable").
+    from autonomous_shorts import enabled as autonomous_enabled
+    def overlap(item):
+        actual=words(getattr(item,"text",""))
+        actual |= words((getattr(item,"extra",{}) or {}).get("source_title",""))
+        return len(subject_words & actual)
+    if autonomous_enabled():
+        return sorted(sources,key=lambda src:(
+            -max((overlap(item) for item in queues[src]),default=0),
+            sources.index(src)))
     return sorted(sources,key=lambda src:(
         not any(subject_words & words(getattr(item,"text","")) for item in queues[src]),
         sources.index(src)))
