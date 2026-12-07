@@ -65,7 +65,9 @@ def rank_candidate(match, quality, opening, metadata):
     motion=_unit((opening.get("motion") or 0)/18)
     components={"topic_relevance":relevance,"visual_impact":impact,
                 "crop_quality":native,"motion":motion,"metadata":_unit(metadata)}
-    score=sum(components[k]*w for k,w in zip(components,(35,30,15,15,5)))
+    from theme_delivery import enabled as theme_delivery
+    weights=(70,10,5,5,10) if theme_delivery() else (35,30,15,15,5)
+    score=sum(components[k]*w for k,w in zip(components,weights))
     return {"score":round(score,2),"components":{k:round(v,4) for k,v in components.items()},
             "scope":"bounded actual-frame editorial ranking; not retention prediction"}
 

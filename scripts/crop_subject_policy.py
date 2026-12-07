@@ -19,10 +19,18 @@ def verify_crop_subject(frames,spec,matcher):
     # Subject must survive the crop; event verification remains separate.
     threshold=max(.19,float(getattr(matcher,"threshold",.23))-.04)
     good=[r[0]>=threshold and r[1]>=threshold-.015 and r[0]-max(r[2:])>=.004 for r in rows]
-    if sum(good)<2:
+    from theme_delivery import enabled as theme_delivery,comparative_theme
+    from theme_story import active as theme_active
+    comparison=None
+    if hybrid_active() and theme_active() and theme_delivery():
+        comparison=comparative_theme(rows)
+        if not comparison["accepted"]:
+            raise ValueError("Actual output crop lacks relative theme support")
+        good=[max(r[:2])>max(r[2:]) for r in rows]
+    elif sum(good)<2:
         raise ValueError("Actual output crop lacks the requested subject in two of three frames")
     from siglip_review import observe
     second=observe(frames,subject,query)
     return {"verified":True,"siglip_shadow_review":second,"method":"clip_actual_crop_subject","matching_frames":sum(good),
             "sample_count":len(rows),"subject_scores":[round(r[0],4) for r in rows],
-            "threshold":threshold,"limitations":"Sampled visual similarity, not identity or geolocation proof"}
+            "threshold":threshold,"threshold_is_advisory":comparison is not None,"theme_comparison":comparison,"limitations":"Sampled visual similarity, not identity or geolocation proof"}

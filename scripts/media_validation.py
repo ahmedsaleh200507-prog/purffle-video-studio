@@ -796,7 +796,16 @@ class SceneMatcher:
             row[0] >= self.threshold and
             row[0] - max(row[2:]) >= required_margin
             for row in scores)
-        if (visual_score < self.threshold or object_score < self.threshold - .055
+        from theme_delivery import enabled as theme_delivery,comparative_theme
+        from theme_story import active as theme_active
+        theme_comparison=None
+        if relaxed and theme_active() and theme_delivery():
+            # A wide frame can contain a small but correct subject. The actual
+            # portrait crop below must still independently favor the theme.
+            theme_comparison=comparative_theme(scores,allow_one=True)
+            if not theme_comparison["accepted"]:
+                raise ValidationError("Visual scene mismatch: competing subject or no relative theme support")
+        elif (visual_score < self.threshold or object_score < self.threshold - .055
                 or visual_margin < required_margin
                 or matching_moments < 2):
             raise ValidationError(f"Visual scene mismatch: cosine={visual_score:.3f}, object={object_score:.3f}, margin={visual_margin:.3f}")
@@ -828,6 +837,7 @@ class SceneMatcher:
                 "scene_hard_negative_count": len(scene_specific_hard_negatives(spec)),
                 "required_visual_margin": round(required_margin, 4),
                 "matching_moments": matching_moments,
+                "theme_comparison":theme_comparison,
                 "verification": "local_clip_screening", "limitations": "Similarity screening cannot prove exact actions, identity or denomination."}
 
 

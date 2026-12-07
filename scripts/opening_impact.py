@@ -154,6 +154,11 @@ def _semantic_subject_screen(
                       for row, delta in zip(matrix, margins))
     accepted = (score >= .235 and margin >= minimum_margin
                 and (not require_all_frames or all_visible))
+    from theme_delivery import enabled as theme_delivery,comparative_theme
+    from theme_story import active as theme_active
+    if theme_delivery() and theme_active():
+        comparison=comparative_theme(matrix,positive_count=1)
+        accepted=comparison["accepted"] and (not require_all_frames or comparison["supporting_frames"]==len(frames))
     return {
         "verified": bool(accepted),
         "sampled_subject_frames": len(frames),

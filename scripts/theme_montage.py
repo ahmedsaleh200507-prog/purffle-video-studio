@@ -120,7 +120,10 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
             unique=len({str(queries[i]).casefold() for i in indices})
             average=sum(float(scores[i]) for i in indices)/count
             quality=average+8.*unique/count
-            rank=(-round(excess,3),-abs(count-preferred),round(quality,4),
+            from theme_delivery import enabled as theme_delivery
+            rank=(round(quality,4),-round(excess,3),-abs(count-preferred),
+                  min(float(scores[i]) for i in indices),tuple(-i for i in indices)) if theme_delivery() else (
+                  -round(excess,3),-abs(count-preferred),round(quality,4),
                   min(float(scores[i]) for i in indices),tuple(-i for i in indices))
             if best is None or rank>best[0]:
                 best=(rank,list(indices))

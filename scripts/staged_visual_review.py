@@ -193,7 +193,8 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
         if origin["state"]=="contradicted":
             return {"state":"rejected","reason":"synthetic_or_graphic_actual_frames","camera_origin_review":origin}
     visibility=review_visibility(frames,spec.object)
-    if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny":
+    from theme_delivery import enabled as theme_delivery
+    if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny" and not theme_delivery():
         return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
     profile=profile_for(topic,opening=False,theme_only=True)
     from event_theme_review import observe_theme

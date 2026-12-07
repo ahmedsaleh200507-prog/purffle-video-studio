@@ -20,3 +20,17 @@ def advisory_evidence(evidence,match,*,unlabeled=False):
         return evidence
     return {**evidence,"state":"passed","reason":"","policy":"verified_primary_theme_advisory_optional_votes",
             "advisory_reason":evidence["reason"],"independent_review_complete":False}
+
+def comparative_theme(rows,positive_count=2,*,allow_one=False):
+    """No absolute cosine floor: retain relative subject support and reject
+    explicit competing subjects. Scores remain uncalibrated ranking evidence."""
+    import math
+    if not rows or any(len(r)<=positive_count or not all(math.isfinite(float(x)) for x in r) for r in rows):
+        raise ValueError("invalid real-frame theme scores")
+    margins=[max(r[:positive_count])-max(r[positive_count:]) for r in rows]
+    supporting=sum(m>0 for m in margins)
+    contradicted=sum(m<=-.015 for m in margins)
+    majority=len(rows)//2+1
+    return {"accepted":contradicted<majority and supporting>=(1 if allow_one else majority),
+            "supporting_frames":supporting,"contradicting_frames":contradicted,
+            "margins":[round(m,5) for m in margins]}
