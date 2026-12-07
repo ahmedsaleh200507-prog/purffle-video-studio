@@ -77,3 +77,35 @@ def test_research_retry_after_exhausted_source_search(monkeypatch,tmp_path):
     result={"status":"failed","stage":"coverage_first_story","seconds":200,"error":"science_sources_unavailable: no retrieved passage answers the exact question"}
     assert batch.recovery_decision(result,tmp_path)["mode"]=="text_stage"
     assert batch.recovery_decision(result,tmp_path,used=["text_stage"])["action"]=="stop"
+
+
+def test_reviewed_reference_locations_are_topic_scoped():
+    from one_pass_sources import reviewed_urls
+    assert "support.apple.com" in reviewed_urls("Why do phone batteries drain faster in the cold?")[0]
+    assert "si.edu" in reviewed_urls("Why do airplane windows have tiny holes?")[0]
+    assert "berkeley.edu" in reviewed_urls("Why do cats have vertical pupils?")[0]
+    assert reviewed_urls("Why do popcorn kernels explode?")
+    assert reviewed_urls("How do noise-cancelling headphones work?")
+    assert not reviewed_urls("Why do phone batteries swell?")
+
+def test_live_reviewed_sources_still_need_screening(monkeypatch):
+    import science_sources as ss
+    monkeypatch.setenv("PURFFLE_ONE_PASS_SHORTS","1")
+    monkeypatch.setenv("PURFFLE_WRITER_TEAM","1")
+    monkeypatch.setenv("PURFFLE_LOCAL_ONLY","1")
+    topic="Why do phone batteries drain faster in the cold?"
+    source={"id":"official-live-1","url":"https://support.apple.com/en-us/101575","excerpt":"retrieved passage"}
+    calls=[]
+    def live(*args,**kwargs):
+        assert source["url"] in kwargs["reviewed_urls"]
+        calls.append("live")
+        return [source]
+    def screen(llm,question,bundle):
+        assert bundle.sources==(source,)
+        calls.append("screen")
+        return bundle
+    monkeypatch.setattr(ss,"live_official_sources",live)
+    monkeypatch.setattr(ss,"screen_answer_sources",screen)
+    bundle,_=ss.discover_answer_evidence(topic,"en",None,search_plan=(topic,()),screen=False)
+    assert calls==["live","screen"]
+    assert bundle.sources==(source,)

@@ -104,7 +104,7 @@ def draft_theme_story(studio, settings, topic, original_evidence, *, script_only
     writer_team=os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1"
     parallel=bool(os.getenv("PURFFLE_PARALLEL_WRITER_DIR"))
     one_pass=os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1" and writer_team
-    practical=parallel and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical"
+    practical=(parallel or one_pass) and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical"
     max_attempts = 4 if duration_check is not None or word_budget is not None or parallel else 5
     for attempt in range(max_attempts):
         screenplay = None

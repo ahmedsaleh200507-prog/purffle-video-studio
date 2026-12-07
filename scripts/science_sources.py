@@ -1454,7 +1454,7 @@ def screen_answer_sources(llm,topic,bundle):
     return Evidence(str(topic),tuple(selected),bundle.method)
 
 
-def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
+def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,reviewed_urls=None):
     """Retrieve actual paragraphs from existing reviewed official URLs.
     A prior script or a bare URL is not a retrieved scientific quotation.
     """
@@ -1462,7 +1462,7 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
     from urllib.parse import urlsplit
     import requests
     kind=_official_kind(topic)
-    urls=[url for url in _OFFICIAL.get(kind,()) if url not in exclude_urls][:3]
+    urls=[url for url in (_OFFICIAL.get(kind,()) if reviewed_urls is None else reviewed_urls) if url not in exclude_urls][:3]
     if not urls:
         return []
     class Paragraphs(HTMLParser):
@@ -1512,7 +1512,7 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
                 if len(excerpt)<180:
                     continue
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
-                    "title":parser.title or urlsplit(url).netloc,"tier":"official_science",
+                    "title":parser.title or urlsplit(url).netloc,"tier":"official_science" if reviewed_urls is None else "reviewed_reference",
                     "excerpt":excerpt,"license":"Source publication terms; use as reference only"})
             except (requests.RequestException,OSError,ValueError,TypeError,RuntimeError):
                 continue
@@ -1603,6 +1603,34 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             sources=[dict(src,excerpt=relevant_extract(str(src.get("excerpt","")),target,queries,limit=limit)
                           if len(str(src.get("excerpt","")))>limit else src["excerpt"]) for src in sources]
         return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)
+    # For recurring retrieval failures, add reviewed source locations rather
+    # than prepared narration. Every excerpt is fetched live and screened.
+    if one_pass:
+        from one_pass_sources import reviewed_urls
+        from research_fallback import mechanism_queries
+        known=reviewed_urls(topic)
+        if known:
+            queries=tuple(dict.fromkeys((*mechanism_queries(target),*queries)))[:5]
+            plan=(target,queries)
+            seed=live_official_sources(topic,target,queries,exclude_urls=exclude_urls,reviewed_urls=known)
+            if seed:
+                try:
+                    selected=screen_answer_sources(llm,topic,Evidence(str(topic),tuple(seed),"model_screened_reference"))
+                    if selected.sources:
+                        print("[RESEARCH] Reviewed reference locations supplied exact answer",flush=True)
+                        return selected,plan
+                except RuntimeError as exc:
+                    if not str(exc).startswith(("science_sources_unavailable:","science_review_unavailable:")):
+                        raise
+                    print("[RESEARCH] Reviewed references need complementary live evidence",flush=True)
+                # Retain actual retrieved source text for complementary search.
+                # Never turn an unavailable or negative source screen into approval.
+            else:
+                seed=[]
+        else:
+            seed=[]
+    else:
+        seed=[]
     # In the current answer-first pipeline, use live passages even for older
     # curated topics. The old dossier path remains available to legacy users.
     curated=bool(kind)
@@ -1630,6 +1658,9 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
     try:
         lookup_language="de" if not screen and str(language).startswith("de") and target==topic and not queries else "en"
         bundle=discover_evidence(target,lookup_language,exclude_urls=exclude_urls,extra_queries=queries,**live_kwargs)
+        if seed:
+            seen={src["url"] for src in seed}
+            bundle=Evidence(str(topic),tuple(seed)+tuple(src for src in bundle.sources if src["url"] not in seen),bundle.method)
         if not screen:
             # Retrieval already checks real source relevance. The writer and
             # combined editor will establish material claim support. Keep the
@@ -1665,7 +1696,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         # A failed exact-answer screen is not repaired by reviewing the
         # identical source bundle again. Keep the question and search for
         # distinct passages using the existing alternate vocabulary.
-        attempted=tuple(dict.fromkeys((*exclude_urls,*(src.get("url","") for src in bundle.sources)))) if bundle else tuple(exclude_urls)
+        attempted=tuple(dict.fromkeys((*exclude_urls,*(src.get("url","") for src in bundle.sources)))) if bundle else tuple(dict.fromkeys((*exclude_urls,*(src["url"] for src in seed))))
         from research_fallback import research_queries
         alternate=tuple(dict.fromkeys((*research_queries(topic,language),*reversed(queries))))
         if one_pass:
@@ -1674,6 +1705,8 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         else:
             fallback=discover_evidence(topic,language,exclude_urls=attempted,
                                        extra_queries=() if target!=topic else alternate[:3],**live_kwargs)
+        if seed and bundle is None:
+            bundle=Evidence(str(topic),tuple(seed),"model_screened_reference")
         # Rejected as a complete answer does not mean every passage was
         # irrelevant. A timing study and a separate explanation may jointly
         # answer the question. Re-screen the combination from scratch.

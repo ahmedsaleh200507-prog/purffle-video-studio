@@ -6,6 +6,16 @@ from urllib.parse import quote
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
     rules=(
+        (r"\b(?:phones?|smartphones?|iphones?)\b.*\bbatter\w*\b.*\b(?:cold|winter|freez\w*)\b",
+         ("lithium ion battery low temperature impedance","cold temperature smartphone battery capacity","low temperature battery discharge")),
+        (r"\b(?:airplanes?|aircraft|planes?)\b.*\bwindows?\b.*\bholes?\b",
+         ("aircraft window breather hole pressure","airplane window panes pressure equalization","aircraft cabin window bleed hole")),
+        (r"\b(?:cats?|felines?)\b.*\b(?:vertical|slit)\b.*\bpupils?\b",
+         ("cat vertical slit pupil ambush predator","animal pupil shape ecological niche","vertical pupil depth perception")),
+        (r"\bpopcorn\b.*\b(?:pop\w*|explod\w*)\b",
+         ("popcorn popping mechanism pressure vessel","popcorn kernel water vapor pressure starch","popcorn popping critical temperature")),
+        (r"\bnoise.cancel\w*\b.*\bheadphones?\b",
+         ("active noise cancellation destructive interference","noise cancelling headphones microphone sound waves","active noise control low frequencies")),
         (r"\b(?:smartphones?|phones?|handys?)\b.*\b(?:touchscreens?|touch screens?|touch|touchscreen)\b",
          ("capacitive touchscreen","projected capacitive touch sensing","smartphone touchscreen finger capacitance")),
         (r"\b(?:snakes?|schlangen?)\b.*\b(?:tongues?|zungen?)\b",

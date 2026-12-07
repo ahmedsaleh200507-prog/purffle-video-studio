@@ -188,7 +188,7 @@ def assess_practical(llm,topic,language,screenplay,evidence):
 
 def assess(llm, topic, language, screenplay, evidence, *, audience_first=False):
     """Reject unverified/malformed review and any weak editorial dimension."""
-    if audience_first and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical" and os.getenv("PURFFLE_PARALLEL_WRITER_DIR"):
+    if audience_first and os.getenv("PURFFLE_SCIENCE_POLICY")=="practical" and (os.getenv("PURFFLE_PARALLEL_WRITER_DIR") or os.getenv("PURFFLE_ONE_PASS_SHORTS")=="1"):
         return assess_practical(llm,topic,language,screenplay,evidence)
     from simple_story import reference_context
     texts=[str(scene.narration) for scene in screenplay.scenes]
