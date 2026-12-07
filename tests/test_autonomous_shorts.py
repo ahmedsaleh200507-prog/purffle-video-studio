@@ -11,3 +11,50 @@ def test_citations_must_be_retrieved():
 
 def test_schema_limits_actual_ids():
     assert writer_schema(["p1"])["properties"]["blocks"]["items"]["properties"]["passages"]["items"]["enum"]==["p1"]
+
+
+def test_fact_review_failure_cannot_pass():
+    from autonomous_shorts import fact_review_passed
+    assert fact_review_passed({"state": "passed"})
+    for result in (None, {}, {"state": "unavailable"}, {"state": "rejected"}):
+        assert not fact_review_passed(result)
+
+
+def test_crossref_requires_real_relevant_abstract_and_distinct_doi(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from autonomous_shorts import crossref_rows
+    monkeypatch.setitem(sys.modules, "topic_footage", SimpleNamespace(
+        words=lambda s: set(s.lower().split()), STOP={"how", "do", "the"}))
+    monkeypatch.setitem(sys.modules, "question_grounding", SimpleNamespace(
+        reference_relevant=lambda topic,title,excerpt: "unrelated" not in title))
+    text = "Ocean currents transport heat through the ocean. " * 5
+    row = {"type":"journal-article", "title":["Ocean currents"],
+           "DOI":"10.1234/fixture", "abstract":"<p>"+text+"</p>"}
+    doc = {"message":{"items":[row, row, dict(row, DOI="invalid"),
+           dict(row, DOI="10.1234/missing", abstract=""),
+           dict(row, DOI="10.1234/other", title=["unrelated"]),
+           dict(row, DOI="10.1234/preprint", type="posted-content")]}}
+    rows = crossref_rows(doc,"ocean currents",("ocean heat",))
+    assert len(rows)==1
+    assert rows[0]["url"]=="https://doi.org/10.1234/fixture"
+    assert "<p>" not in rows[0]["excerpt"]
+    assert crossref_rows(doc,"ocean currents",(),[rows[0]["url"]])==[]
+
+
+def test_research_uses_independent_index_after_existing_sources_fail(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import autonomous_shorts as mod
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("science_sources_unavailable: simulated failure")
+    monkeypatch.setitem(sys.modules,"science_sources",SimpleNamespace(
+        Evidence=lambda topic,sources,method: SimpleNamespace(topic=topic,sources=sources,method=method),
+        discover_answer_evidence=unavailable,discover_evidence=unavailable,
+        plan_research_search=lambda *args: ("Ocean currents",("ocean heat",))))
+    monkeypatch.setitem(sys.modules,"topic_footage",SimpleNamespace(deterministic_stock_shots=lambda *args: []))
+    monkeypatch.setitem(sys.modules,"question_grounding",SimpleNamespace(animal_subjects=lambda *args: set()))
+    monkeypatch.setattr(mod,"crossref_sources",lambda *args: [{"id":"crossref-1","url":"https://doi.org/10.1234/fixture","excerpt":"Test abstract."}])
+    bundle, plan = mod.research("Ocean currents","en",None)
+    assert bundle.sources[0]["id"]=="crossref-1"
+    assert plan[0]=="Ocean currents"
