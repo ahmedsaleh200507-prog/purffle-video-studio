@@ -15,8 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
+      video_1: "en|How do fiber optic cables carry information?"
           python-version: '3.12'
-      - run: python -m py_compile scripts/topic_footage.py scripts/theme_montage.py scripts/theme_delivery.py scripts/autonomous_shorts.py scripts/coverage_first.py
+      - run: python -m py_compile scripts/footage_search.py scripts/topic_footage.py scripts/theme_montage.py scripts/theme_delivery.py scripts/autonomous_shorts.py scripts/coverage_first.py
       - run: |
           python -m pip install pytest
           python -m pytest -q tests/test_autonomous_shorts.py tests/test_delivery_recovery.py tests/test_theme_delivery.py
@@ -24,9 +25,5 @@ jobs:
     needs: checks
     uses: ./.github/workflows/videos.yml
     with:
-      video_1: "en|How does a solar eclipse happen?"
-      video_2: "en|Why do magnets attract iron?"
-      video_3: "en|Why do humans get goosebumps?"
-      video_4: "en|How did Roman aqueducts carry water?"
-      artifact_group: autonomous-recovery-v2
+      artifact_group: autonomous-recovery-v3
     secrets: inherit
