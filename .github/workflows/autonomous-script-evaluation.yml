@@ -1,0 +1,85 @@
+name: Autonomous Shorts narration quality evaluation
+on:
+  push:
+    branches: [validation/theme-best-of-montage]
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: contains(github.event.head_commit.message, '[audience-script-test]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile scripts/autonomous_editorial.py scripts/autonomous_shorts.py scripts/evaluate_autonomous_script.py
+      - run: |
+          python -m pip install pytest
+          python -m pytest -q tests/test_autonomous_editorial.py tests/test_autonomous_shorts.py
+  script:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - id: animal
+            topic: Why do butterflies taste with their feet?
+          - id: space
+            topic: How does a solar eclipse happen?
+          - id: history
+            topic: How did Roman aqueducts carry water?
+          - id: technology
+            topic: How do fiber optic cables carry information?
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+      GROQ_API_KEY: ''
+      GEMINI_API_KEY: ''
+      NVIDIA_API_KEY: ''
+      PURFFLE_LOCAL_LLM: '1'
+      PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
+      PURFFLE_LOCAL_ONLY: '1'
+      PURFFLE_LOCAL_QUALITY: '1'
+      PURFFLE_LOCAL_PROFILE: ranked
+      PURFFLE_WRITER_TEAM: '1'
+      PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
+      PURFFLE_CLOUD_MODEL_ROUTER: '1'
+      PURFFLE_RELIABLE_MODEL_PROFILE: '1'
+      PURFFLE_AUTONOMOUS_SHORTS: '1'
+      PURFFLE_SCIENCE_POLICY: practical
+      PURFFLE_THEME_SCRIPT_FIRST: '1'
+      PURFFLE_EVIDENCE_ANCHORS: '1'
+      PURFFLE_ANSWER_FIRST_RESEARCH: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HOME: ${{ github.workspace }}/.cache/huggingface
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+            .cache/local-llm/llama-b12644.tar.gz
+          key: purffle-qwen-fast-v1-${{ runner.os }}
+      - name: Generate and evaluate actual narration
+        env:
+          TOPIC: ${{ matrix.topic }}
+        run: python scripts/evaluate_autonomous_script.py --topic "$TOPIC" --language en
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: narration-${{ matrix.id }}
+          path: script-evaluation/
+          if-no-files-found: warn
