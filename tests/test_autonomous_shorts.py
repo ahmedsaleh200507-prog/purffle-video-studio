@@ -74,3 +74,30 @@ def test_literal_topic_search_not_generic_filler(monkeypatch):
     import topic_footage as footage
     monkeypatch.setattr(footage,"related_to_topic",lambda topic,obj,query: False)
     assert footage.literal_topic_plans("How do magnets work?")==[]
+
+
+def test_citation_repair_preserves_text_and_rejects_invented_ids():
+    from autonomous_shorts import repair_block_citations
+    blocks=[{"narration":"First sentence.","passages":["p1"]},
+            {"narration":"Second sentence.","passages":["p2"]}]
+    passages={"p1":("source","First"),"p2":("source","Second")}
+    fixed=repair_block_citations(blocks,{"blocks":[{"passages":["p2"]},{"passages":["p1"]}]},passages)
+    assert [r["narration"] for r in fixed]==[r["narration"] for r in blocks]
+    assert fixed[0]["passages"]==["p2"]
+    assert blocks[0]["passages"]==["p1"]
+    assert repair_block_citations(blocks,{"blocks":[{"passages":["made-up"]},{"passages":["p1"]}]},passages) is None
+    assert repair_block_citations(blocks,{"blocks":[{"passages":["p1"]}]},passages) is None
+
+
+def test_source_refresh_retains_original_references(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from autonomous_shorts import merge_source_bundles
+    Evidence=lambda topic,sources,method: SimpleNamespace(topic=topic,sources=sources,method=method)
+    monkeypatch.setitem(sys.modules,"science_sources",SimpleNamespace(Evidence=Evidence))
+    original=Evidence("Question",({"id":"p","url":"https://example.org/a","excerpt":"Old evidence"},),"old")
+    fresh=Evidence("Question",({"id":"p","url":"https://example.org/b","excerpt":"New evidence"},),"fresh")
+    result=merge_source_bundles(original,fresh)
+    assert len(result.sources)==2
+    assert {s["excerpt"] for s in result.sources}=={"Old evidence","New evidence"}
+    assert len({s["id"] for s in result.sources})==2
