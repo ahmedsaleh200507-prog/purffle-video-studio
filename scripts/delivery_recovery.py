@@ -65,7 +65,8 @@ def render(context,settings,topic,target,reason):
     from batch import write_json
     from studio_runtime import _validate_free_speech
     from local_voice import provenance
-    from purffle_shorts.timing import caption_chunks,srt,tokenize
+    from purffle_shorts.timing import tokenize
+    from short_caption_style import recovery_captions
     from output_qa import validate_timeline
     from portrait_layout import focus_filter
     from retention_storyboard import validate_short_duration
@@ -96,9 +97,8 @@ def render(context,settings,topic,target,reason):
     try:
         # Capture original native timing; no TTS regeneration.
         shutil.copyfile(speech.audio,work/"voice.wav")
-        chunks=caption_chunks(speech.words,2,total=total)
-        (folder/"captions.srt").write_text(srt(chunks),encoding="utf8")
-        shutil.copyfile(folder/"captions.srt",work/"captions.srt")
+        playlist,caption_y,caption_srt=recovery_captions(speech.words,total,settings.language,work)
+        (folder/"captions.srt").write_text(caption_srt,encoding="utf8")
         pool=clip_pool(context.get("palette"))
         credits=[]
         ff=["ffmpeg","-hide_banner","-nostdin","-y","-v","error","-filter_threads","1"]
@@ -117,10 +117,11 @@ def render(context,settings,topic,target,reason):
         (work/"concat.txt").write_text("".join("file '"+p+"'\n" for p in parts),encoding="utf8")
         inputs=["-f","concat","-safe","0","-i","concat.txt"]
         mode="verified_video_reuse"
-        # Preserve readable centered captions with measured native timing;
-        # use basic libass instead of another expensive visual model pass.
-        vf="subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=5',setsar=1,format=yuv420p"
-        run(ff+inputs+["-i","voice.wav","-vf",vf,"-af","apad","-t",str(total),"-map","0:v:0","-map","1:a:0",
+        # Same transparent, timed Anton caption states as the normal render.
+        # These PNGs are text overlays only; the picture is always real video.
+        vf=f"[2:v]format=yuva420p[cap];[0:v][cap]overlay=x=0:y={caption_y}:format=yuv420,setsar=1,format=yuv420p[v]"
+        run(ff+inputs+["-i","voice.wav","-f","concat","-safe","0","-i",str(playlist.resolve()),
+            "-filter_complex_threads","1","-filter_complex",vf,"-af","apad","-t",str(total),"-map","[v]","-map","1:a:0",
             "-r","30"]+enc+["-c:a","aac","-b:a","160k","-movflags","+faststart",str(video)],cwd=work,timeout=240)
         probe=json.loads(run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration","-of","json",str(video)]).stdout)
         visual_duration=float(probe["streams"][0]["duration"])
@@ -128,7 +129,7 @@ def render(context,settings,topic,target,reason):
             raise RuntimeError("recovery visual duration does not cover narration")
         qa=validate_timeline(video,folder/"captions.srt",expected_size=(1080,1920),
             expected_duration=total,expected_text=text,expected_codecs=("h264","aac"))
-        write_json(qa_path,qa|{"delivery_mode":mode,"exact_narration_preserved":True})
+        write_json(qa_path,qa|{"delivery_mode":mode,"exact_narration_preserved":True,"caption_style":"reference_anton_active_yellow"})
         write_json(folder/"script.json",{"topic":topic,"language":settings.language,"scenes":[
             {"narration":str(s.narration),"visual_subject":str(s.object),"visual_search_query":str(s.visual_search_query)}
             for s in screenplay.scenes]})
