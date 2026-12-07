@@ -515,6 +515,36 @@ def opening_subject_prompts(topic: str, *, theme_only=False):
     return None
 
 
+def physical_component_plans(topic: str):
+    """Concrete equipment and related infrastructure, not invented events.
+    Reusable stock vocabulary for physical technology/documentary subjects.
+    Only activate a family when its identifying terms occur in the topic.
+    Each plan must still pass real-frame relevance and license checks.
+    """
+    if named_animal_terms(topic):
+        return []
+    raw=str(topic).casefold()
+    if not re.search(r"\\b(?:fiber|fibre|fibers|fibres|glasfaser)\\b",raw):
+        return []
+    if not re.search(r"\\b(?:optic|optics|optical|glasfaser)\\b",raw):
+        return []
+    pairs=(
+        ("fiber optic cable","fiber optic cable"),
+        ("fiber optic cable","fibre optic cable"),
+        ("optical fiber","optical fibre"),
+        ("fiber optic strands","glowing fiber optic strands"),
+        ("fiber optic connector","optical fiber connector"),
+        ("fiber optic splicer","fiber optic fusion splicer"),
+        ("fiber optic patch panel","fiber optic patch panel"),
+        ("fiber optic cable reel","fiber optic cable reel"),
+        ("fiber optic cable","fiber optic cable installation"),
+        ("optical fiber","optical fiber light demonstration"),
+        ("fiber optic cable","fiber optic cable manufacturing"),
+    )
+    return [dict(main_character="",object=obj,action="ambient",location="",time="",
+                 visual_search_query=query) for obj,query in pairs]
+
+
 def literal_topic_plans(topic: str):
     """Last-resort search vocabulary for subjects outside the fixed lexicon.
     A query is not proof: every downloaded interval still needs frame QA.
@@ -537,6 +567,8 @@ def literal_topic_plans(topic: str):
             current.append(token)
     phrases = []
     for group in groups:
+        if len(group) >= 3:
+            phrases.extend(" ".join(group[i:i+3]) for i in range(len(group)-2))
         if len(group) > 1:
             phrases.extend(" ".join(group[i:i+2]) for i in range(len(group)-1))
         phrases.extend(group)
