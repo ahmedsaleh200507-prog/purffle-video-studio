@@ -92,7 +92,7 @@ jobs:
   create-videos:
     name: create-videos | Video ${{ matrix.slot }} of 10
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -106,7 +106,7 @@ jobs:
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
-      PURFFLE_STRICT_AUDIENCE_TEXT: '1'
+      PURFFLE_STRICT_AUDIENCE_TEXT: '0' # Test branch: audience floor is advisory
       PURFFLE_LOCAL_QUALITY: '1'
       PURFFLE_LOCAL_PROFILE: 'ranked'
       PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
@@ -129,6 +129,9 @@ jobs:
       PURFFLE_STABLE_QUALITY: '1'
       PURFFLE_VLM_REUSE: '1'
       PURFFLE_THEME_SCRIPT_FIRST: '1'
+      PURFFLE_THEME_BEST_OF: '1'
+      PURFFLE_SHORTS_SOURCE_PREVIEW: '1' # exact five source-linked topics only
+      PURFFLE_SHORTS_VISUAL_RETRY: '1' # scoped query recovery; wider Pixabay search
       PURFFLE_MEDIA_FIRST: '1'
       PURFFLE_HYBRID_VISUAL_FIRST: '0'  # legacy draft-from-pictures path disabled
       # Compare up to two source-screened drafts; keep the first valid draft if the alternate fails.
