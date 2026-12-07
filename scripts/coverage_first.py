@@ -428,6 +428,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 shortening_requested=True
                 compact_budget=max(12,min(25,result.get('next_word_budget',25)))
                 original_screenplay=screenplay
+                original_pick,original_writer=pick,writer
+                # A failed shorter draft must not relabel the original
+                # recovery narration with a different source or voice report.
+                report_paths={Path(report_dir)/"editorial-quality-report.json",
+                    Path(os.getenv("SCIENCE_REPORT",str(Path(report_dir)/"science-report.json"))),
+                    Path(os.getenv("PURFFLE_REVIEWED_SCRIPT",str(Path(report_dir)/"reviewed-script.json")))}
+                if os.getenv("VOICE_REPORT"):
+                    report_paths.add(Path(os.environ["VOICE_REPORT"]))
+                snapshots={p:p.read_bytes() if p.is_file() else None for p in report_paths}
                 try:
                     screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
                         feedback='Explain only the central supported fact in two short sentences. Match the available footage duration.',
@@ -436,6 +445,13 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 except (RuntimeError,ValueError) as exc:
                     print("[AUTONOMOUS COMPACT RECOVERY] failed:",str(exc)[:180],flush=True)
                     screenplay=original_screenplay
+                if result['state']!='fits':
+                    screenplay,pick,writer=original_screenplay,original_pick,original_writer
+                    for path,previous in snapshots.items():
+                        if previous is None:
+                            path.unlink(missing_ok=True)
+                        else:
+                            path.write_bytes(previous)
                 if result['state']=='fits' and recovery_context is not None:
                     recovery_context.update(speech=prepared.speech,screenplay=screenplay,evidence=evidence)
             if result['state']!='fits':
