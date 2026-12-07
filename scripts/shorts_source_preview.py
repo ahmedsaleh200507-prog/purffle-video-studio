@@ -1,4 +1,4 @@
-"""Explicit five-topic recovery previews, with source-linked original paraphrases.
+"""Explicit topic recovery previews, with source-linked original paraphrases.
 No claim of independent model approval. This path is off in ordinary production.
 """
 import os
@@ -7,6 +7,12 @@ from pathlib import Path
 
 METHOD="source_linked_editor_preview"
 ROWS={
+"why can t penguins fly":(
+"penguin","penguin swimming underwater",
+"https://www.allaboutbirds.org/news/why-cant-penguins-fly",
+"Cornell Lab of Ornithology: Why Can’t Penguins Fly?",
+"Penguin wings are short and rigid, specialized to propel them through water. Their dense, muscular bodies and stiff flippers are adapted to swimming and diving instead of aerial flight.",
+("Penguins have wings, but they are built for a different kind of travel.","Their short, stiff wings push them through water, not air.","A penguin is too heavy for those small wings to lift it into the sky. Underwater, the same wings become powerful flippers.")),
 "why does the ocean glow blue at night":(
 "ocean", "bioluminescent ocean waves",
 "https://scripps.ucsd.edu/news/red-tide-brings-bioluminescence-san-diego-beaches",
@@ -93,12 +99,14 @@ def record(screenplay,topic,language,evidence,report_dir):
         ("main_character","object","action","location","time","visual_search_query")}} for s in screenplay.scenes]})
 
 QUERIES={
+"why can t penguins fly":("penguin",("penguin swimming underwater","penguin diving","penguin swimming","penguin colony","penguin walking","penguin","penguins")),
 "why does the ocean glow blue at night":("ocean",("bioluminescent ocean waves","sea sparkle bioluminescence","noctiluca scintillans glowing ocean waves","bioluminescent ocean beach night","glowing dinoflagellates ocean","bioluminescence blue sea waves","bioluminescent ocean plankton")),
 "why is the sunset blue on mars":("mars",("Mars rover blue sunset","Mars sunset Curiosity rover","Mars sunset Perseverance rover","Mars sunset Spirit rover","Mars Gale crater rover footage","Mars surface rover panorama footage")),
 "why can t you cry normally in space":("astronaut",("astronaut crying in space Chris Hadfield","astronaut water surface tension ISS","astronaut floating space station","astronaut inside ISS","astronaut drinking water ISS","astronaut microgravity","astronaut working space station","astronaut")),
 "why do sports cars have spoilers":("car",("sports car rear spoiler","race car rear wing","Porsche GT3 car rear wing","sports car driving rear view","sports car driving","race car driving track","sports car cornering","sports car","car")),
 }
 COMPACT={
+"why can t penguins fly":("Penguins have wings built for swimming, not flying.","Their short, stiff flippers push them through water, but cannot lift their heavy bodies into the air."),
 "why do sports cars have spoilers":("A spoiler changes airflow over the car.","Less lift can help the rear tires grip the road at speed."),
 "why can t you cry normally in space":("Tears don't fall in orbit.","Surface tension holds the water together, so tears gather in a blob on your face."),
 "why is the sunset blue on mars":("Mars can have blue sunsets.","Fine atmospheric dust lets blue light travel more effectively near the setting Sun."),

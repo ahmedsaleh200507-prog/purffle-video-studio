@@ -1,0 +1,14 @@
+name: Retry penguin Shorts with source-linked answer
+on:
+  push:
+    branches: [validation/theme-best-of-montage]
+permissions:
+  contents: read
+jobs:
+  retry:
+    if: contains(github.event.head_commit.message, '[penguin-delivery-retry]')
+    uses: ./.github/workflows/videos.yml
+    with:
+      video_1: "en|Why can't penguins fly?"
+      artifact_group: penguin-retry
+    secrets: inherit

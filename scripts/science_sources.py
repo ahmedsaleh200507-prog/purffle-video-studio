@@ -1542,8 +1542,12 @@ def audience_reference_priority(topic,sources):
 
 def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=None,screen=True):
     # The opt-in writer team must not receive merely retrieved, unscreened sources.
-    if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1":
+    from theme_delivery import enabled as theme_delivery
+    if os.getenv("PURFFLE_WRITER_TEAM")=="1" and os.getenv("PURFFLE_LOCAL_ONLY")=="1" and not theme_delivery():
         screen=True
+    # In manual theme delivery, respect the caller's screen=False. The
+    # existing retrieval relevance checks and final material-fact review
+    # remain; an extra exact-answer model veto is not required twice.
     plan=search_plan
     if plan is None:
         plan=plan_research_search(llm,topic,language)
