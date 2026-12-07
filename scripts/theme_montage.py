@@ -434,6 +434,16 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     and not synthetic_metadata(obj+" "+query)):
                 seen.add(query.casefold())
                 candidates.append(_scene_data(row))
+    # Search literal topic phrases even when the static stock vocabulary has
+    # never seen the subject. They remain unverified search candidates.
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and len(candidates)<8 and not animals:
+        from topic_footage import literal_topic_plans
+        for row in literal_topic_plans(topic):
+            obj,query=row["object"],row["visual_search_query"]
+            if query.casefold() not in seen and not synthetic_metadata(obj+" "+query):
+                seen.add(query.casefold())
+                candidates.append(_scene_data(row))
     if not candidates:
         raise RuntimeError("theme_montage_no_grounded_queries: no safe visible subject survived deterministic and planned search")
     desired = float(resume_total) if resume_total is not None else 30.0 if coverage_first else total_target(script, settings.language)
@@ -447,7 +457,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     dest = Path(os.getenv("MEDIA_FIRST_WORK_DIR", "media_cache/v3_preflight"))
     dest.mkdir(parents=True, exist_ok=True)
     items, plans, capacities, rows, attempts = [], [], [], [], []
-    deadline = time.monotonic() + max(30, min(900 if retry or delivery else 600, float(budget_seconds)))
+    deadline = time.monotonic() + max(30, min(1200 if autonomous_enabled() else 900 if retry or delivery else 600, float(budget_seconds)))
     # The opening must not spend its whole budget proving a 20s take.
     # Normal cuts first; a long distinct source remains a coverage fallback.
     if best_of:
@@ -583,7 +593,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             if best_of and known_target and variety_until is None:
                 # The actual voice duration determines pacing, not the
                 # number or semantics of spoken sentences.
-                need=min(need,max(4.5,min(6.5,target/preferred_theme_cuts(target)+.5)))
+                need=min(need,max(3.5 if autonomous_enabled() else 4.5,min(6.5,target/preferred_theme_cuts(target)+.5)))
             if coverage_first and not best_of and not measured and variety_until is None and need>4.5:
                 actual=measured_target()
                 if actual is not None and 0<actual<60 and sum(capacities)<actual:
