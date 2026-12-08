@@ -94,3 +94,22 @@ def test_quality_lock_rejects_regression_even_with_higher_total():
     candidate=style(8)
     candidate["scores"]["natural_spoken_language"]=7
     assert not prefer_revision(weak,candidate)
+
+
+def test_candidate_budget_is_bounded_and_opt_in(monkeypatch):
+    from autonomous_editorial import candidate_budget
+    monkeypatch.delenv("PURFFLE_AUDIENCE_CANDIDATES",raising=False)
+    assert candidate_budget(44)==1
+    assert candidate_budget(20)==0
+    monkeypatch.setenv("PURFFLE_AUDIENCE_CANDIDATES","1")
+    assert candidate_budget(44)==3
+    assert candidate_budget(20)==0
+
+def test_distinct_candidate_angles_keep_source_constraints():
+    from autonomous_editorial import candidate_brief
+    briefs=[candidate_brief(i) for i in range(3)]
+    assert len(set(briefs))==3
+    assert "everyday observation" in briefs[1]
+    assert "concrete contrast" in briefs[2]
+    assert all("passage IDs" in b for b in briefs)
+    assert all("No invented" in b for b in briefs[1:])
