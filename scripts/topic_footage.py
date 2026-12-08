@@ -222,6 +222,10 @@ def related_to_topic(topic, obj, query, existing_subjects=()):
     """
     if camera_only_subject(obj):
         return False
+    from autonomous_visual_focus import family,allowed_plan
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and family(topic):
+        return allowed_plan(topic,obj,query)
     from shorts_source_preview import related_preview
     if related_preview(topic,obj,query):
         return True
@@ -549,6 +553,10 @@ def literal_topic_plans(topic: str):
     """Last-resort search vocabulary for subjects outside the fixed lexicon.
     A query is not proof: every downloaded interval still needs frame QA.
     """
+    from autonomous_visual_focus import family,plans
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and family(topic):
+        return plans(topic)
     if named_animal_terms(topic):
         return []
     tokens = re.findall(r"[a-zäöüß]+", str(topic).casefold())
@@ -608,6 +616,10 @@ def deterministic_stock_shots(topic: str):
     The high-specificity phrase is kept in each query: do not replace aurora
     with unrelated sky shots or black sand with arbitrary beaches.
     """
+    from autonomous_visual_focus import family,plans
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and family(topic):
+        return plans(topic)
     from shorts_source_preview import visual_plans
     retry_plans=visual_plans(topic)
     if retry_plans:
