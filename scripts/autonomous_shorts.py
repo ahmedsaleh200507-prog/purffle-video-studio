@@ -99,6 +99,18 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
     if not actual[1]:
         actual=plan or (topic,())
     english,queries=actual
+    # Entertainment-first reference mode: try readable background material
+    # before specialist abstracts. If unavailable, keep the full existing
+    # retrieval path. This does not bypass factual review.
+    if os.getenv("PURFFLE_CASUAL_FACTS")=="1":
+        try:
+            general=discover_evidence(english or topic,"en",exclude_urls=exclude_urls,
+                extra_queries=tuple(queries),live_only=True,prefer_general_context=True)
+            if any(str(s.get("excerpt","")).strip() for s in general.sources):
+                print("[CASUAL FACTS] general reference retrieved",flush=True)
+                return Evidence(topic,tuple(general.sources),METHOD),actual
+        except Exception as exc:
+            print("[CASUAL FACTS] general reference fallback",type(exc).__name__,flush=True)
     from autonomous_visual_focus import family as focus_family
     context_queries={"saturn":("Saturn","rings of Saturn"),"wet_fingers":("water immersion wrinkling","wrinkled fingertips water"),"popcorn":("popcorn","popcorn popping mechanism"),"owl_flight":("owl","silent owl flight")}
     general_context=None
@@ -221,7 +233,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
     from question_grounding import narration_relevant
     from batch import write_json
     from writer_preflight import language_issues
-    from autonomous_editorial import writer_brief,candidate_budget,candidate_brief,review as editorial_review,needs_polish,prefer_revision
+    from autonomous_editorial import writer_brief,casual_facts_brief,candidate_budget,candidate_brief,review as editorial_review,needs_polish,prefer_revision
     folder=Path(report_dir)
     passages=literal_source_passages(evidence,include_pairs=True)
     if not passages:
@@ -279,7 +291,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             excluded=used_writers if is_edit and edit_budget>1 else ()
             with model_role("writer",exclude=excluded,allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
-                    (writer_brief() if not is_edit else candidate_brief(edits-1))+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
+                    ((casual_facts_brief() if os.getenv("PURFFLE_CASUAL_FACTS")=="1" else writer_brief()) if not is_edit else candidate_brief(edits-1))+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
                         "references":edit_refs,"revision_feedback":feedback,
                         "compact_mode":attempt>0 and best is None,
