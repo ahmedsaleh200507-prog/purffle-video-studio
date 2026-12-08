@@ -65,3 +65,32 @@ def test_same_score_prefers_fewer_style_issues():
     old=style(8)
     old["structure_advisories"]={"natural_spoken_language":"jargon"}
     assert prefer_revision(old,style(8))
+
+
+def test_quality_target_requires_all_dimensions_and_no_advisories():
+    from autonomous_editorial import quality_target_met
+    assert quality_target_met(style(8))
+    assert not quality_target_met(style(7))
+    weak=style(9)
+    weak["scores"]["hook"]=7
+    assert not quality_target_met(weak)
+    assert needs_polish(weak)
+    assert not quality_target_met({"state":"unavailable"})
+    assert not needs_polish({"state":"unavailable"})
+    high=style(9)
+    high["structure_advisories"]={"hook":"generic"}
+    assert not quality_target_met(high)
+
+def test_quality_lock_rejects_regression_even_with_higher_total():
+    baseline=style(8)
+    baseline["scores"]["hook"]=9
+    baseline["weighted_score"]=82
+    candidate=style(9)
+    candidate["scores"]["hook"]=8
+    assert not prefer_revision(baseline,candidate)
+    assert prefer_revision(baseline,style(9))
+    weak=style(7)
+    weak["scores"]["natural_spoken_language"]=8
+    candidate=style(8)
+    candidate["scores"]["natural_spoken_language"]=7
+    assert not prefer_revision(weak,candidate)
