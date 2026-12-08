@@ -41,3 +41,27 @@ def test_real_review_schema_and_scores(monkeypatch):
     class Broken:
         def complete_json(self,*args): raise RuntimeError("offline")
     assert review(Broken(),"Why?","en",["A sentence."])["state"]=="unavailable"
+
+
+def test_plain_language_editor_preserves_claims_and_citations():
+    from autonomous_editorial import plain_language_brief
+    prompt=plain_language_brief()
+    assert "do not add new facts" in prompt
+    assert "existing passage IDs" in prompt
+    assert "short everyday words" in prompt
+
+def test_academic_jargon_is_advisory_even_without_score():
+    from autonomous_editorial import readability_advisories
+    issues=readability_advisories(["Elongated filaments act as a dry lubricant to reduce aerodynamic noise."])
+    assert "natural_spoken_language" in issues
+    assert readability_advisories(["Soft feathers help wings move more quietly."])=={}
+    previous={"state":"unavailable","structure_advisories":issues}
+    revised={"state":"unavailable","structure_advisories":{}}
+    assert needs_polish(previous)
+    assert prefer_revision(previous,revised)
+    assert not prefer_revision(revised,previous)
+
+def test_same_score_prefers_fewer_style_issues():
+    old=style(8)
+    old["structure_advisories"]={"natural_spoken_language":"jargon"}
+    assert prefer_revision(old,style(8))
