@@ -221,7 +221,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
     from question_grounding import narration_relevant
     from batch import write_json
     from writer_preflight import language_issues
-    from autonomous_editorial import writer_brief,plain_language_brief,review as editorial_review,needs_polish,prefer_revision
+    from autonomous_editorial import writer_brief,candidate_budget,candidate_brief,review as editorial_review,needs_polish,prefer_revision
     folder=Path(report_dir)
     passages=literal_source_passages(evidence,include_pairs=True)
     if not passages:
@@ -241,22 +241,31 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
     attempts=[]
     best=None
     polish_used=False
+    edit_budget=candidate_budget(word_limit)
+    edits=0
+    used_writers=set()
     def deliver(candidate):
         screenplay,scenes,citations,verdict,style,number=candidate
         _report(Path(os.getenv("SCIENCE_REPORT",str(folder/"science-report.json"))),evidence,
                 "autonomous_source_preview_"+verdict["state"],checks=citations)
         write_json(folder/"editorial-quality-report.json",{"state":"preview_unapproved","selected_attempt":number,
             "publication_ready":False,"attempts":attempts,"fact_review":verdict,"source_citations":citations,
-            "style_advisory":style,"style_polish_attempted":polish_used})
+            "style_advisory":style,"style_polish_attempted":polish_used,"alternative_attempts":edits,"alternative_budget":edit_budget})
         write_json(Path(os.getenv("PURFFLE_REVIEWED_SCRIPT",str(folder/"reviewed-script.json"))),
             {"topic":topic,"language":settings.language,"reviewed":False,"publication_ready":False,
              "scenes":scenes,"source_citations":citations,"fact_review":verdict,"style_advisory":style})
         return screenplay,Topic(topic,"manual"),"autonomous_source_writer"
-    for attempt in range(4):
-        # Reserve one independent optional edit even if the third factual draft
-        # was the first one to pass. Never add a fourth factual draft.
-        if attempt==3 and best is None:
+    for attempt in range(3+edit_budget):
+        # Keep the original three factual attempts. Once a factual baseline
+        # exists, extra attempts are optional and cannot erase it.
+        if attempt>=3 and best is None:
             break
+        is_edit=best is not None
+        if is_edit:
+            if edits>=edit_budget or not needs_polish(best[4]):
+                return deliver(best)
+            edits+=1
+            polish_used=True
         try:
             # Progressively reduce factual surface area after a failed review.
             # A compact, fully supported answer is preferable to a failed long draft.
@@ -267,14 +276,16 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             selected_ids={row["passage_id"] for row in best[2]} if best is not None else set()
             edit_refs=[r for r in refs if r["id"] in selected_ids] if best is not None else refs
             edit_schema=writer_schema([r["id"] for r in edit_refs])
-            with model_role("writer",allow_reuse=True) as writer_role:
+            excluded=used_writers if is_edit and edit_budget>1 else ()
+            with model_role("writer",exclude=excluded,allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
-                    (writer_brief() if best is None else plain_language_brief())+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
+                    (writer_brief() if not is_edit else candidate_brief(edits-1))+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
                         "references":edit_refs,"revision_feedback":feedback,
                         "compact_mode":attempt>0 and best is None,
                         "previous_fact_approved_narration":[s["narration"] for s in best[1]] if best is not None else None,
                         "instruction":"When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim."},ensure_ascii=False),edit_schema)
+            used_writers.update(writer_role["accepted"])
             blocks=validate_blocks(raw,passages)
             title=str(raw.get("title","")).strip() or topic
             lines=[normalize_spoken_punctuation(x["narration"]) for x in blocks]
@@ -347,11 +358,13 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                 verdict={"state":"unavailable","reason":type(exc).__name__}
             attempts.append({"attempt":attempt+1,"narration":lines,"verdict":verdict,
+                             "writer_models":list(writer_role["accepted"]),"candidate_angle":edits if is_edit else 0,
                              "lexical_topic_match":lexical_topic_match,"word_target":target})
             print("[AUTONOMOUS FACT REVIEW]",attempt+1,verdict["state"],verdict.get("reason","")[:160],flush=True)
             if not fact_review_passed(verdict):
                 if best is not None:
-                    return deliver(best)
+                    feedback="The alternative did not pass factual review; retain the approved facts without exaggeration."
+                    continue
                 feedback=("Fact reviewer unavailable; retry the grounded draft and fact review."
                           if verdict["state"]=="unavailable" else
                           (verdict["reason"] or "Use only directly supported facts and answer the question."))
@@ -365,14 +378,10 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             attempts[-1]["style_advisory"]=style
             print("[AUTONOMOUS EDITORIAL]",style.get("state"),style.get("weighted_score"),flush=True)
             candidate=(screenplay,scenes,citations,verdict,style,attempt+1)
-            if best is not None:
-                return deliver(candidate if prefer_revision(best[4],style) else best)
-            best=candidate
-            # One optional polish, never a new production veto. Compact
-            # footage recovery must not spend extra calls on style.
-            if attempt<3 and word_limit>=35 and needs_polish(style):
-                polish_used=True
-                feedback="Simplify the exact approved explanation, not a new factual story. Preserve all qualifiers and source support. "+style.get("feedback","")+" "+ " ".join(style.get("structure_advisories",{}).values())
+            if best is None or prefer_revision(best[4],style):
+                best=candidate
+            if edits<edit_budget and needs_polish(best[4]):
+                feedback="Write a better spoken version of the approved facts without adding claims. "+best[4].get("feedback","")+" "+" ".join(best[4].get("structure_advisories",{}).values())
                 continue
             return deliver(best)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
@@ -380,6 +389,8 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             attempts.append({"attempt":attempt+1,"state":"draft_retry","reason":feedback})
             print("[AUTONOMOUS DRAFT RETRY]",attempt+1,feedback[:160],flush=True)
             if best is not None:
-                return deliver(best)
+                continue
+    if best is not None:
+        return deliver(best)
     write_json(folder/"editorial-quality-report.json",{"state":"failed","attempts":attempts,"publication_ready":False})
     raise RuntimeError("autonomous_story_unavailable: all bounded source-linked drafts failed")
