@@ -1,6 +1,7 @@
 """Advisory audience editing for autonomous source-bound Shorts."""
 import json
 import re
+import os
 from editorial_quality import WEIGHTS, weighted_score, audience_structure_feedback
 
 QUALITY_TARGET=80
@@ -48,6 +49,36 @@ def plain_language_brief():
         "If a necessary term cannot be replaced accurately, explain it simply. Aim for two or three short spoken "
         "blocks. Use the existing passage IDs that support the same claims. Return only the specified JSON."
     )
+
+def candidate_budget(word_limit):
+    """Extra candidates are opt-in until real text benchmarks justify rollout."""
+    if word_limit<35:
+        return 0
+    return 3 if os.getenv("PURFFLE_AUDIENCE_CANDIDATES")=="1" else 1
+
+def candidate_brief(index):
+    """Distinct spoken approaches; facts stay anchored to the approved text."""
+    if index==0:
+        return plain_language_brief()
+    angles=(
+        "Start with a specific everyday observation or a striking consequence already supported by the evidence. "
+        "Make the listener curious about how it happens. Answer in the next sentence with one simple causal chain. "
+        "End on the visible result, not a generic summary.",
+        "Start with a concrete contrast or a tiny real-world mystery supported by the approved explanation. "
+        "Use direct conversational sentences that build naturally toward the answer. "
+        "Finish with a short, memorable consequence, not another definition.",
+    )
+    return (
+        "You are a professional short-form science storyteller. Write a substantially DIFFERENT new spoken script "
+        "using only the factual meaning of the supplied approved narration and its cited passages. "
+        +angles[(index-1)%len(angles)]+
+        " Prefer 30-45 words and two or three blocks, but never cut a necessary qualification. "
+        "Avoid academic terms, fake shock, rhetorical filler, generic questions and repeated endings. "
+        "Do not exaggerate a reduction into a complete absence, a possibility into certainty, or a tendency into a universal rule. "
+        "No invented statistics, facts or anecdotes. Return the required JSON with real passage IDs. "
+        "This is a new narrative angle, not a synonym substitution or a source abstract."
+    )
+
 
 def readability_advisories(lines, language="en"):
     # Deliberately conservative; scientific terms can be necessary.
