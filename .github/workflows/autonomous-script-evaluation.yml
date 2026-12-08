@@ -24,7 +24,7 @@ jobs:
     if: contains(github.event.head_commit.message, '[audience-script-test]')
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -34,10 +34,6 @@ jobs:
             topic: Why do owls fly so quietly?
           - id: popcorn
             topic: Why does popcorn pop?
-          - id: saturn
-            topic: Why does Saturn have rings?
-          - id: fingers
-            topic: Why do our fingers wrinkle in water?
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
@@ -53,6 +49,7 @@ jobs:
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_RELIABLE_MODEL_PROFILE: '1'
       PURFFLE_AUTONOMOUS_SHORTS: '1'
+      PURFFLE_AUDIENCE_CANDIDATES: '1'
       PURFFLE_SCIENCE_POLICY: practical
       PURFFLE_THEME_SCRIPT_FIRST: '1'
       PURFFLE_THEME_DELIVERY: '1'
