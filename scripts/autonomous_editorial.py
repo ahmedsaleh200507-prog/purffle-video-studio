@@ -165,6 +165,9 @@ def prefer_revision(previous, revised):
                 previous["scores"][k]>=DIMENSION_TARGET and revised["scores"][k]<DIMENSION_TARGET
                 for k in ("complete_exact_answer","natural_spoken_language")):
             return True
+    if any(previous["scores"][k]>=DIMENSION_TARGET and revised["scores"][k]<DIMENSION_TARGET
+           for k in ("complete_exact_answer","natural_spoken_language")):
+        return False
     if any(revised["scores"][k]<previous["scores"][k]-1 for k in priority):
         return False
     if len(revised.get("structure_advisories",{}))>len(previous.get("structure_advisories",{})):
