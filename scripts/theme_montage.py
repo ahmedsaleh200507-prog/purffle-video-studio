@@ -420,6 +420,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Put precise physical objects and spelling aliases before generic
         # technician/scene suggestions. Search is not approval.
         ordered=physical_component_plans(topic)+list(ordered)
+    from autonomous_visual_focus import family as focus_family,plans as focus_plans,allowed_plan
+    focused=autonomous_enabled() and bool(focus_family(topic))
+    if focused:
+        ordered=focus_plans(topic)+list(ordered)
     for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         from geography_policy import named_regions
@@ -469,7 +473,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     if best_of:
         # Broad subject vocabulary first, then varied compositions. A query
         # label is not a requirement to prove the exact narrated action.
-        candidates.sort(key=lambda p: p["visual_search_query"].casefold()!=p["object"].casefold())
+        if not focused:
+            candidates.sort(key=lambda p: p["visual_search_query"].casefold()!=p["object"].casefold())
     pending = iter(theme_search_requests(candidates,normal_need) if best_of else interval_requests(candidates, normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
