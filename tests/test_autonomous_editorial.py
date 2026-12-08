@@ -113,3 +113,18 @@ def test_distinct_candidate_angles_keep_source_constraints():
     assert "concrete contrast" in briefs[2]
     assert all("passage IDs" in b for b in briefs)
     assert all("No invented" in b for b in briefs[1:])
+
+
+def test_substantial_gain_before_target_not_blocked_by_weak_hook():
+    old=style(4)
+    old["scores"]["hook"]=6
+    new=style(6)
+    new["scores"]["hook"]=4
+    assert prefer_revision(old,new)
+
+def test_casual_brief_uses_plain_language_and_real_evidence():
+    from autonomous_editorial import casual_facts_brief
+    prompt=casual_facts_brief()
+    assert "25-45 everyday words" in prompt
+    assert "No made-up claims" in prompt
+    assert "real retrieved passage IDs" in prompt
