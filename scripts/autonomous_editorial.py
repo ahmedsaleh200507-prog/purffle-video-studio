@@ -44,7 +44,7 @@ def readability_advisories(lines, language="en"):
     if not str(language).lower().startswith("en"):
         return {}
     text=" ".join(lines).casefold()
-    phrases=re.findall(r"\\b(?:elongated filaments?|frictional noise|dry lubricant|aerodynamic noise|air turbulence|qualitative emergence|roughness.flow relationships?|signal integrity|sensory system|quantified|underpins?|oviposition|chemosensory|morpholog\\w*|physiolog\\w*)\\b",text)
+    phrases=re.findall(r"\b(?:elongated filaments?|frictional noise|dry lubricant|aerodynamic noise|air turbulence|qualitative emergence|roughness.flow relationships?|signal integrity|sensory system|quantified|underpins?|oviposition|chemosensory|morpholog\w*|physiolog\w*)\b",text)
     long_sentences=[s for s in re.split(r"[.!?]+",text) if len(s.split())>23]
     result={}
     if phrases:
