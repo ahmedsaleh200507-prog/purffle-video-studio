@@ -161,7 +161,9 @@ def prefer_revision(previous, revised):
     if not quality_target_met(previous):
         gain=revised["weighted_score"]-previous["weighted_score"]
         if gain>=8 and all(revised["scores"][k]>=previous["scores"][k]-1
-                           for k in ("complete_exact_answer","natural_spoken_language")):
+                           for k in ("complete_exact_answer","natural_spoken_language")) and not any(
+                previous["scores"][k]>=DIMENSION_TARGET and revised["scores"][k]<DIMENSION_TARGET
+                for k in ("complete_exact_answer","natural_spoken_language")):
             return True
     if any(revised["scores"][k]<previous["scores"][k]-1 for k in priority):
         return False
