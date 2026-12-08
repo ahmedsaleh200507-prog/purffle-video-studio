@@ -160,6 +160,11 @@ def profile_for(topic, *, opening=False,theme_only=False):
     from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
     terms = words(topic)
     normalized = str(topic).casefold()
+    from autonomous_visual_focus import profile
+    from autonomous_shorts import enabled as autonomous_enabled
+    focused=profile(topic) if autonomous_enabled() else None
+    if focused:
+        return focused
     from question_grounding import research_family
     family = research_family(topic)
     from topic_footage import human_running_topic
