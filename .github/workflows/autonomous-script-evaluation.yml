@@ -29,14 +29,10 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - id: animal
-            topic: Why do butterflies taste with their feet?
-          - id: space
-            topic: How does a solar eclipse happen?
-          - id: history
-            topic: How did Roman aqueducts carry water?
-          - id: technology
-            topic: How do fiber optic cables carry information?
+          - id: nature-rain
+            topic: Why does rain smell so good after a dry spell?
+          - id: physics-ice
+            topic: Why does ice float on water?
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
