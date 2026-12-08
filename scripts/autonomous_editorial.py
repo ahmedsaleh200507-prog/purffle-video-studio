@@ -3,6 +3,17 @@ import json
 import re
 from editorial_quality import WEIGHTS, weighted_score, audience_structure_feedback
 
+QUALITY_TARGET=80
+DIMENSION_TARGET=8
+PRIORITY_DIMENSIONS=("hook","curiosity","natural_spoken_language","complete_exact_answer","memorable_payoff","coherent_story")
+
+def quality_target_met(style):
+    """An editorial target, never a rendering gate or measured retention."""
+    scores=style.get("scores",{})
+    return (style.get("state")=="reviewed" and style.get("weighted_score",0)>=QUALITY_TARGET
+            and all(type(scores.get(k)) is int and scores[k]>=DIMENSION_TARGET for k in WEIGHTS)
+            and not style.get("structure_advisories"))
+
 def writer_brief():
     return (
         "Write an original curiosity-first spoken short for a casual viewer, not a textbook. "
@@ -72,16 +83,17 @@ def review(llm, topic, language, lines, exclude=()):
         scores=raw["scores"]
         score=weighted_score(scores)
         issues={**audience_structure_feedback(lines),**readability_advisories(lines,language)}
-        return {"state":"reviewed","scores":scores,"weighted_score":score,"feedback":str(raw["feedback"])[:500],
+        result={"state":"reviewed","scores":scores,"weighted_score":score,"feedback":str(raw["feedback"])[:500],
                 "structure_advisories":issues,"models":list(role["accepted"]),
                 "scope":"advisory editorial opinion, not viewer retention"}
+        result["quality_target_met"]=quality_target_met(result)
+        result["quality_target"]={"weighted_score":QUALITY_TARGET,"minimum_each_dimension":DIMENSION_TARGET}
+        return result
     except Exception as exc:
         return {"state":"unavailable","reason":type(exc).__name__,"structure_advisories":readability_advisories(lines,language),"scope":"advisory only"}
 
 def needs_polish(style):
-    return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and (
-        style["weighted_score"]<80 or
-        any(style["scores"][k]<7 for k in ("hook","curiosity","natural_spoken_language","memorable_payoff"))))
+    return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and not quality_target_met(style))
 
 def prefer_revision(previous, revised):
     """Only compare already fact-approved candidates; missing scores never veto delivery."""
@@ -90,7 +102,15 @@ def prefer_revision(previous, revised):
                 and not revised.get("structure_advisories"))
     if previous.get("state")!="reviewed":
         return True
-    priority=("hook","curiosity","natural_spoken_language","memorable_payoff","complete_exact_answer")
+    # Never sacrifice an already strong viewer-facing dimension to raise the total.
+    # Once the full target is reached, retain it unless the new version is at least
+    # as strong on every viewer-facing dimension and still meets the target.
+    priority=PRIORITY_DIMENSIONS
+    if quality_target_met(previous) and (not quality_target_met(revised) or
+            any(revised["scores"][k]<previous["scores"][k] for k in priority)):
+        return False
+    if any(previous["scores"][k]>=DIMENSION_TARGET and revised["scores"][k]<DIMENSION_TARGET for k in priority):
+        return False
     if any(revised["scores"][k]<previous["scores"][k]-1 for k in priority):
         return False
     if len(revised.get("structure_advisories",{}))>len(previous.get("structure_advisories",{})):
