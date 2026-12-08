@@ -418,7 +418,7 @@ def full_reference_extract(client,endpoint,pageid):
         return ""
 
 
-def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=(), live_only=False) -> Evidence:
+def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(), extra_queries=(), live_only=False, prefer_general_context=False) -> Evidence:
     """Fail closed if no source can be retrieved; no model-generated URLs.
 
     English/German Wikipedia lead paragraphs are bounded reference context
@@ -449,7 +449,7 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
         primary = university_sources(client, topic, exclude_urls=excluded)
         if family != "autumn_leaf_color" or not primary:
             primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
-        if primary:
+        if primary and not prefer_general_context:
             return Evidence(str(topic), tuple(primary[:3]), 'model_screened_reference')
     from research_fallback import mechanism_queries
     extra_queries=tuple(dict.fromkeys((*mechanism_queries(topic),*extra_queries)))[:5]
@@ -565,6 +565,10 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     } for i, (_, title, excerpt) in enumerate(ranked[:4 if extra_queries else 2], 1))
     # Do not restrict an unanswered question to encyclopedia introductions.
     # A second public index can supply real research abstracts, never LLM URLs.
+    if prefer_general_context and sources:
+        # Preserve readable, topic-matched background excerpts ahead of specialist abstracts.
+        # They are still screened by the independent fact reviewer; no factual bypass.
+        return Evidence(str(topic),sources,"model_screened_reference")
     physical=bool(words(topic)&{"telescope","geyser","landslide","photovoltaic","solar","aurora"}) and not family
     if not physical and kind not in {"northern_lights_glow","northern_lights_dance"} and (extra_queries or excluded or not sources or (has_answer_intent(topic) and len(sources) < 2)):
         supplemental = europe_pmc_sources(client, topic, lang, exclude_urls=excluded,**({"extra_queries":extra_queries} if extra_queries else {}))
