@@ -221,7 +221,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
     from question_grounding import narration_relevant
     from batch import write_json
     from writer_preflight import language_issues
-    from autonomous_editorial import writer_brief,review as editorial_review,needs_polish,prefer_revision
+    from autonomous_editorial import writer_brief,plain_language_brief,review as editorial_review,needs_polish,prefer_revision
     folder=Path(report_dir)
     passages=literal_source_passages(evidence,include_pairs=True)
     if not passages:
@@ -252,19 +252,29 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             {"topic":topic,"language":settings.language,"reviewed":False,"publication_ready":False,
              "scenes":scenes,"source_citations":citations,"fact_review":verdict,"style_advisory":style})
         return screenplay,Topic(topic,"manual"),"autonomous_source_writer"
-    for attempt in range(3):
+    for attempt in range(4):
+        # Reserve one independent optional edit even if the third factual draft
+        # was the first one to pass. Never add a fourth factual draft.
+        if attempt==3 and best is None:
+            break
         try:
             # Progressively reduce factual surface area after a failed review.
             # A compact, fully supported answer is preferable to a failed long draft.
             target=word_limit if best is not None else min(word_limit,(44,30,20)[attempt])
+            # The editor sees the approved text and its actual citations, not a
+            # large catalog of unrelated technical abstracts. Full catalog stays
+            # available for citation repair and independent factual re-check.
+            selected_ids={row["passage_id"] for row in best[2]} if best is not None else set()
+            edit_refs=[r for r in refs if r["id"] in selected_ids] if best is not None else refs
+            edit_schema=writer_schema([r["id"] for r in edit_refs])
             with model_role("writer",allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
-                    (writer_brief() if best is None else "Rewrite the previous fact-approved narration in everyday spoken words. Keep the same supported meaning and uncertainty. Use an interesting concrete first line, answer the question early, and remove needless technical terms, repeated facts and side details. Do not copy the reviewers suggested example if it introduces new facts. Cite real passage IDs again for every block. Return only JSON.")+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
+                    (writer_brief() if best is None else plain_language_brief())+" Answer the exact question in two to four complete blocks; no invented numbers or anecdotes. If only a partial explanation is supported, preserve its limitation accurately.",
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
-                        "references":refs,"revision_feedback":feedback,
+                        "references":edit_refs,"revision_feedback":feedback,
                         "compact_mode":attempt>0 and best is None,
                         "previous_fact_approved_narration":[s["narration"] for s in best[1]] if best is not None else None,
-                        "instruction":"When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim."},ensure_ascii=False),schema)
+                        "instruction":"When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim."},ensure_ascii=False),edit_schema)
             blocks=validate_blocks(raw,passages)
             title=str(raw.get("title","")).strip() or topic
             lines=[normalize_spoken_punctuation(x["narration"]) for x in blocks]
@@ -360,9 +370,9 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             best=candidate
             # One optional polish, never a new production veto. Compact
             # footage recovery must not spend extra calls on style.
-            if attempt<2 and word_limit>=35 and needs_polish(style):
+            if attempt<3 and word_limit>=35 and needs_polish(style):
                 polish_used=True
-                feedback="Improve the previous fact-approved wording, preserve all qualifiers and source support. "+style.get("feedback","")+" "+ " ".join(style.get("structure_advisories",{}).values())
+                feedback="Simplify the exact approved explanation, not a new factual story. Preserve all qualifiers and source support. "+style.get("feedback","")+" "+ " ".join(style.get("structure_advisories",{}).values())
                 continue
             return deliver(best)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
