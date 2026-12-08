@@ -254,6 +254,10 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
         if row.get("state")=="observed" and graphic_wildlife_caption(topic,row.get("caption","")):
             return {"state":"rejected","reason":"graphic_or_predation_caption",
                     "model":model,"visibility":visibility}
+    from autonomous_visual_focus import explicit_conflict
+    from autonomous_shorts import enabled as autonomous_enabled
+    if autonomous_enabled() and explicit_conflict(topic,[row.get("caption","") for row in review.get("models",{}).values() if row.get("state")=="observed"]):
+        return {"state":"rejected","reason":"explicit_wrong_topic_subject","visibility":visibility,"models":review.get("models",{})}
     if explicit_visual_disagreement(topic,spec.object,match,review):
         return {"state":"rejected","reason":"independent_frames_and_caption_subject_disagreement",
                 "visibility":visibility,"models":review.get("models",{})}
