@@ -114,6 +114,8 @@ def _evaluate_frames(frames) -> dict:
         "motion": round(motion, 2),
         "detail": round(detail, 2),
         "hot_lava_ratio": round(hot, 4),
+        "color_spread": round(color_spread, 2),
+        "second_frame_brightness": round(float(second.mean[0]), 2),
     }
 
 
@@ -186,6 +188,17 @@ def _measure_opening(path, focus, specification, *, preverified_subject=None):
             _semantic_subject_screen(frames, specification))
     return result
 
+
+def daylight_opening_bonus(topic, measurements):
+    """Soft ranking only: do not veto a relevant dark scene or a night topic."""
+    from autonomous_visual_focus import family
+    if family(topic)!="hot_air_balloon":
+        return 0.
+    # A bright, colorful balloon view should outrank an indoor or night
+    # inflation shot when both have passed the original relevance checks.
+    light=min(float(measurements.get("brightness",0)),
+              float(measurements.get("second_frame_brightness",measurements.get("brightness",0))))
+    return 32.*max(0.,min(1.,(light-35.)/65.))+min(10.,float(measurements.get("color_spread",0))/4.)
 
 def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
                        semantic_analyzer=None,theme_only=False) -> dict:
@@ -260,7 +273,8 @@ def prioritize_opening(topic, items, plans, reports, *, analyzer=None,
                               if subject_screen else 0.0)
             rating = (impact + 18.0 * relevance +
                       min(14.0, max(0.0, subject_margin) * 160) +
-                      (min(40.0, 400 * hot) if lava else 0.0))
+                      (min(40.0, 400 * hot) if lava else 0.0) +
+                      daylight_opening_bonus(topic,measurements))
         measurements.update(original_scene=idx + 1, rank=round(rating, 2),
                             query=str(plan.get("visual_search_query", ""))[:100])
         choices.append(measurements)
