@@ -19,9 +19,22 @@ def family(topic):
         return "peacock_display"
     if re.search(r"\b(?:penguins?|pinguin\w*)\b",t) and re.search(r"\b(?:huddle\w*|cold|warm\w*|zusammen\w*)\b",t):
         return "penguin_huddle"
+    if re.search(r"\b(?:geckos?|gekkos?)\b",t):
+        return "gecko"
+    if re.search(r"\bflamingos?\b",t):
+        return "flamingo"
+    if re.search(r"\bhot.air balloons?\b",t):
+        return "hot_air_balloon"
+    if re.search(r"\bdolphins?\b",t) and re.search(r"\b(?:jump\w*|leap\w*|breach\w*|water)\b",t):
+        return "dolphin_jump"
     return ""
 
 QUERIES={
+    "gecko":("gecko",("gecko climbing vertical wall","gecko feet close up","gecko walking glass","gecko climbing tree","gecko close up","gecko")),
+    "flamingo":("flamingo",("flamingo standing on one leg","flamingo one leg close up","flamingos standing in water","flamingo flock","flamingo close up")),
+    "hot_air_balloon":("hot air balloon",("colorful hot air balloons flying daylight","hot air balloon rising blue sky","hot air balloon burner inflation","hot air balloons landscape","hot air balloon")),
+    "dolphin_jump":("dolphin",("dolphins jumping out of ocean","dolphin leaping above water","dolphin pod jumping","dolphins surfacing","dolphin swimming")),
+
     "housecat":("domestic cat",("domestic cat purring close up","pet cat resting","house cat close up","domestic kitten","domestic cat")),
     "bee_dance":("honey bee",("honey bee waggle dance","honeybee dance hive","honey bees on honeycomb","honey bee colony","honey bee on flower")),
     "peacock_display":("peacock",("peacock spreading tail feathers","peacock fan tail display","peacock displaying open tail","peacock courtship display","peacock close up")),
@@ -33,6 +46,28 @@ QUERIES={
     "owl_flight":("owl",("owl flying slow motion","barn owl flight","owl flying","owl landing","owl wings close up","owl close up","owl")),
 }
 PROFILES={
+    "gecko":{
+        "positive":("A recognizable real gecko with broad adhesive toe pads climbing a wall, branch or glass.","A real gecko with its characteristic head and feet in close view."),
+        "negative":("A chameleon with grasping feet, an iguana, monitor lizard, skink or bearded dragon.","A snake, frog or crocodile."),
+        "caption_positive":r"\b(?:geckos?|gekkos?)\b",
+        "caption_negative":r"\b(?:chameleons?|iguanas?|monitor lizards?|skinks?|bearded dragons?|snakes?|frogs?|crocodiles?)\b",
+        "strict_caption":True},
+    "flamingo":{
+        "positive":("A real pink flamingo standing on one leg with its other leg tucked up.","A recognizable real flamingo standing or walking in shallow water."),
+        "negative":("A heron, stork, crane or other bird instead of a flamingo.","An animation or illustration."),
+        "caption_positive":r"\bflamingos?\b",
+        "caption_negative":r"\b(?:herons?|storks?|cranes?|animation|illustration)\b"},
+    "hot_air_balloon":{
+        "positive":("Real colorful hot air balloons floating in daylight with their baskets visible.","A real hot air balloon being inflated or rising."),
+        "negative":("A party balloon, a weather balloon, a parachute or an aircraft without a hot air balloon.","An animation or illustration."),
+        "caption_positive":r"\b(?:hot.air balloons?|balloon baskets?)\b",
+        "caption_negative":r"\b(?:party balloons?|weather balloons?|parachutes?|animation|illustration)\b"},
+    "dolphin_jump":{
+        "positive":("Real dolphins leaping above the water surface or surfacing in the ocean.","A recognizable real dolphin swimming."),
+        "negative":("A whale, shark, sea lion or unrelated fish.","An animation or illustration."),
+        "caption_positive":r"\bdolphins?\b",
+        "caption_negative":r"\b(?:whales?|sharks?|sea lions?|animation|illustration)\b"},
+
     "housecat":{
         "positive":("Real domestic house cat or kitten resting or being petted.","A recognizable domestic pet cat with visible face or body."),
         "negative":("A wild big cat such as a lion, leopard, tiger, jaguar or cheetah.","A dog or other animal without a domestic cat."),
@@ -87,7 +122,7 @@ def allowed_plan(topic,obj,query):
         return True
     o=str(obj).casefold()
     q=str(query).casefold()
-    patterns={"housecat":r"\b(?:cats?|kittens?)\b","bee_dance":r"\b(?:honey\s?bees?)\b","peacock_display":r"\b(?:peacocks?|peafowl)\b","penguin_huddle":r"\b(?:penguins?)\b","saturn":r"\bsaturn\b","wet_fingers":r"\b(?:hands?|fingers?|fingertips?)\b","popcorn":r"\b(?:popcorn|corn kernels|popping corn)\b","owl_flight":r"\bowls?\b"}
+    patterns={"gecko":r"\b(?:geckos?|gekkos?)\b","flamingo":r"\bflamingos?\b","hot_air_balloon":r"\bhot.air balloons?\b","dolphin_jump":r"\bdolphins?\b","housecat":r"\b(?:cats?|kittens?)\b","bee_dance":r"\b(?:honey\s?bees?)\b","peacock_display":r"\b(?:peacocks?|peafowl)\b","penguin_huddle":r"\b(?:penguins?)\b","saturn":r"\bsaturn\b","wet_fingers":r"\b(?:hands?|fingers?|fingertips?)\b","popcorn":r"\b(?:popcorn|corn kernels|popping corn)\b","owl_flight":r"\bowls?\b"}
     return bool(re.search(patterns[f],o) and re.search(patterns[f],q)) and not wrong_subject(topic,o+" "+q)
 
 def profile(topic):
@@ -108,7 +143,7 @@ def wrong_subject(topic,text):
     """Explicit wrong species or environment only; missing labels aren't proof."""
     f=family(topic)
     p=PROFILES.get(f)
-    if f not in {"housecat","bee_dance","penguin_huddle"} or not p:
+    if f not in {"housecat","bee_dance","penguin_huddle","gecko","flamingo","hot_air_balloon","dolphin_jump"} or not p:
         return False
     value=str(text).casefold()
     if re.search(r"\b(?:not|no|without|possibly|might)\b",value):
@@ -118,7 +153,7 @@ def wrong_subject(topic,text):
 def behavior_bonus(topic,match):
     """Only observed frame captions can earn a behavior preference."""
     f=family(topic)
-    patterns={"peacock_display":r"(?:spread\w*|fan\w*|open\w*|display\w*).{0,55}(?:tail|feathers)|(?:tail|feathers).{0,55}(?:spread\w*|fan\w*|open\w*)",
+    patterns={"gecko":r"\b(?:climbing|walking up|clinging to|on a wall)\b","flamingo":r"\b(?:one leg|single leg|other leg tucked)\b","dolphin_jump":r"\b(?:jumping|leaping|breaching|out of the water|above the water)\b","hot_air_balloon":r"\b(?:floating|flying|rising|airborne)\b","peacock_display":r"(?:spread\w*|fan\w*|open\w*|display\w*).{0,55}(?:tail|feathers)|(?:tail|feathers).{0,55}(?:spread\w*|fan\w*|open\w*)",
               "penguin_huddle":r"\b(?:huddling|huddled|huddle|clustered together|packed together)\b",
               "bee_dance":r"\b(?:waggle dance|dancing bees?|bee dancing)\b",
               "owl_flight":r"\b(?:flying|in flight|soaring|gliding)\b",
