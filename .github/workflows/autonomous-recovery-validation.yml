@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m py_compile scripts/footage_search.py scripts/topic_footage.py scripts/theme_montage.py scripts/theme_delivery.py scripts/autonomous_shorts.py scripts/coverage_first.py scripts/delivery_recovery.py scripts/short_caption_style.py scripts/autonomous_editorial.py scripts/autonomous_visual_focus.py scripts/science_sources.py scripts/hybrid_subject_guard.py scripts/staged_visual_review.py
+      - run: python -m py_compile scripts/footage_search.py scripts/topic_footage.py scripts/theme_montage.py scripts/theme_delivery.py scripts/autonomous_shorts.py scripts/coverage_first.py scripts/delivery_recovery.py scripts/short_caption_style.py scripts/autonomous_editorial.py scripts/autonomous_visual_focus.py scripts/science_sources.py scripts/hybrid_subject_guard.py scripts/staged_visual_review.py scripts/opening_impact.py
       - run: |
           python -m pip install pytest
           python -m pytest -q tests/test_autonomous_shorts.py tests/test_delivery_recovery.py tests/test_theme_delivery.py tests/test_short_caption_style.py tests/test_autonomous_editorial.py tests/test_autonomous_visual_focus.py
@@ -24,15 +24,15 @@ jobs:
     needs: checks
     uses: ./.github/workflows/videos.yml
     with:
-      video_1: "en|Why do autumn leaves change color?"
-      video_2: "en|Why do ocean waves break?"
-      video_3: "en|How do geckos climb walls?"
-      video_4: "en|Why do flamingos stand on one leg?"
-      video_5: "en|Why do hot air balloons rise?"
-      video_6: "en|Why do rivers curve?"
-      video_7: "en|Why do zebras have stripes?"
-      video_8: "en|Why do clouds turn orange at sunset?"
-      video_9: "en|Why do volcanoes erupt?"
-      video_10: "en|Why do dolphins jump out of water?"
-      artifact_group: casual-facts-distinct-ten-v2
+      video_1: "en|Why do hummingbirds hover?"
+      video_2: "en|Why do ducks float on water?"
+      video_3: "en|Why do squirrels bury nuts?"
+      video_4: "en|Why do rabbits have long ears?"
+      video_5: "en|Why can horses sleep standing up?"
+      video_6: "en|Why does bread rise?"
+      video_7: "en|Why does sea foam form?"
+      video_8: "en|Why do pine cones open and close?"
+      video_9: "en|Why are spider webs sticky?"
+      video_10: "en|Why do lighthouses flash?"
+      artifact_group: casual-facts-paced-ten-v3
     secrets: inherit
