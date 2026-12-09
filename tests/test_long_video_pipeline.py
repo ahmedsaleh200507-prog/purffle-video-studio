@@ -462,7 +462,7 @@ def test_long_stock_can_complete_with_real_wikimedia_video_without_pexels(monkey
             text=f"Octopus swimming underwater ocean close up animal {i}",
             url=f"https://upload.wikimedia.org/fake-test-clip-{i}.webm",
             extra={"license":{
-                "id":"CC-BY-4.0","creator":"Documented contributor",
+                "id":"CC-BY-4.0","creator":"Documented contributor","url":"https://creativecommons.org/licenses/by/4.0/",
                 "source_page":f"https://commons.wikimedia.org/wiki/File:Octopus_{i}.webm"
             }})
         for i in range(3)
