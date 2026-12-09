@@ -11,15 +11,52 @@ def family(topic):
         return "popcorn"
     if re.search(r"\b(?:owls?|eulen?)\b",t) and re.search(r"\b(?:fly|flight|flying|fliegen|flug|quiet\w*|silent\w*|lautlos\w*)\b",t):
         return "owl_flight"
+    if re.search(r"\b(?:cats?|katz\w*)\b",t) and re.search(r"\b(?:purr\w*|schnurr\w*)\b",t):
+        return "housecat"
+    if re.search(r"\b(?:bees?|honeybees?|bien\w*)\b",t) and re.search(r"\b(?:dance|dancing|waggle|tanz\w*)\b",t):
+        return "bee_dance"
+    if re.search(r"\b(?:peacocks?|peafowl|pfau\w*)\b",t):
+        return "peacock_display"
+    if re.search(r"\b(?:penguins?|pinguin\w*)\b",t) and re.search(r"\b(?:huddle\w*|cold|warm\w*|zusammen\w*)\b",t):
+        return "penguin_huddle"
     return ""
 
 QUERIES={
+    "housecat":("domestic cat",("domestic cat purring close up","pet cat resting","house cat close up","domestic kitten","domestic cat")),
+    "bee_dance":("honey bee",("honey bee waggle dance","honeybee dance hive","honey bees on honeycomb","honey bee colony","honey bee on flower")),
+    "peacock_display":("peacock",("peacock spreading tail feathers","peacock fan tail display","peacock displaying open tail","peacock courtship display","peacock close up")),
+    "penguin_huddle":("emperor penguin",("emperor penguins huddling snow","emperor penguin colony winter","penguins huddle Antarctica","emperor penguins on ice","emperor penguin snow")),
+
     "saturn":("Saturn rings",("Saturn telescope video","Saturn rings telescope observation","Saturn planet telescope footage","Cassini Saturn rings camera footage","Saturn rings","Saturn planet","Saturn observatory footage")),
     "wet_fingers":("human fingers",("wrinkled fingertips water","pruney fingers water","hands submerged water close up","wet fingers close up","hand in water","hands washing close up","human fingers close up")),
     "popcorn":("popcorn",("popcorn popping slow motion","corn kernels popping","popcorn popping in pan","popcorn machine popping","popcorn kernels","popcorn close up")),
     "owl_flight":("owl",("owl flying slow motion","barn owl flight","owl flying","owl landing","owl wings close up","owl close up","owl")),
 }
 PROFILES={
+    "housecat":{
+        "positive":("Real domestic house cat or kitten resting or being petted.","A recognizable domestic pet cat with visible face or body."),
+        "negative":("A wild big cat such as a lion, leopard, tiger, jaguar or cheetah.","A dog or other animal without a domestic cat."),
+        "caption_positive":r"\b(?:domestic cat|house cat|pet cat|kitten|tabby)\b",
+        "caption_negative":r"\b(?:lion|lioness|leopard|tiger|jaguar|cheetah|lynx|big cat|dog)s?\b",
+        "strict_caption":True},
+    "bee_dance":{
+        "positive":("Real honey bees on a hive or honeycomb, including a honey bee waggle dance.","A recognizable honey bee in real macro footage."),
+        "negative":("A large round furry bumblebee, wasp or hornet.","An empty flower without a honey bee."),
+        "caption_positive":r"\b(?:honey\s?bees?|honeycomb|apis)\b",
+        "caption_negative":r"\b(?:bumble\s?bees?|wasps?|hornets?)\b",
+        "strict_caption":True},
+    "peacock_display":{
+        "positive":("A male peacock spreading its colorful tail feathers into a broad fan.","A real recognizable male peacock, close camera view."),
+        "negative":("A turkey, chicken or other bird instead of a peacock.","An illustration or animation."),
+        "caption_positive":r"\b(?:peacock|peafowl)s?\b",
+        "caption_negative":r"\b(?:turkeys?|chickens?|animation|illustration)\b"},
+    "penguin_huddle":{
+        "positive":("Emperor penguins clustered together on Antarctic snow or ice.","Real emperor penguins in a snowy or icy polar environment."),
+        "negative":("Penguins on a sunny sandy beach, in a zoo swimming pool or on a warm green lawn.","Tropical birds or other animals."),
+        "caption_positive":r"\b(?:emperor penguins?|penguins? (?:on|in) (?:the )?(?:snow|ice)|penguin huddle)\b",
+        "caption_negative":r"\b(?:sandy beach|sunny beach|sand|swimming pool|zoo pool|green lawn|tropical)\b",
+        "strict_caption":True},
+
     "saturn":{
         "positive":("Real telescope or spacecraft camera observation of Saturn with its distinctive broad planetary rings.","Actual astronomical observation of the ringed planet Saturn."),
         "negative":("A factory or industrial plant, pipes, machinery or buildings.","A solar eclipse, Moon or ordinary unringed planet.","Jewelry rings, a logo, computer animation or illustration."),
@@ -50,8 +87,8 @@ def allowed_plan(topic,obj,query):
         return True
     o=str(obj).casefold()
     q=str(query).casefold()
-    patterns={"saturn":r"\bsaturn\b","wet_fingers":r"\b(?:hands?|fingers?|fingertips?)\b","popcorn":r"\b(?:popcorn|corn kernels|popping corn)\b","owl_flight":r"\bowls?\b"}
-    return bool(re.search(patterns[f],o) and re.search(patterns[f],q))
+    patterns={"housecat":r"\b(?:cats?|kittens?)\b","bee_dance":r"\b(?:honey\s?bees?)\b","peacock_display":r"\b(?:peacocks?|peafowl)\b","penguin_huddle":r"\b(?:penguins?)\b","saturn":r"\bsaturn\b","wet_fingers":r"\b(?:hands?|fingers?|fingertips?)\b","popcorn":r"\b(?:popcorn|corn kernels|popping corn)\b","owl_flight":r"\bowls?\b"}
+    return bool(re.search(patterns[f],o) and re.search(patterns[f],q)) and not wrong_subject(topic,o+" "+q)
 
 def profile(topic):
     return PROFILES.get(family(topic))
@@ -66,3 +103,27 @@ def explicit_conflict(topic, captions):
     if any(re.search(p["caption_positive"],c,re.I) for c in captions):
         return False
     return sum(bool(re.search(p["caption_negative"],c,re.I)) for c in captions)>=2
+
+def wrong_subject(topic,text):
+    """Explicit wrong species or environment only; missing labels aren't proof."""
+    f=family(topic)
+    p=PROFILES.get(f)
+    if f not in {"housecat","bee_dance","penguin_huddle"} or not p:
+        return False
+    value=str(text).casefold()
+    if re.search(r"\b(?:not|no|without|possibly|might)\b",value):
+        return False
+    return bool(re.search(p["caption_negative"],value) and not re.search(p["caption_positive"],value))
+
+def behavior_bonus(topic,match):
+    """Only observed frame captions can earn a behavior preference."""
+    f=family(topic)
+    patterns={"peacock_display":r"(?:spread\w*|fan\w*|open\w*|display\w*).{0,55}(?:tail|feathers)|(?:tail|feathers).{0,55}(?:spread\w*|fan\w*|open\w*)",
+              "penguin_huddle":r"\b(?:huddling|huddled|huddle|clustered together|packed together)\b",
+              "bee_dance":r"\b(?:waggle dance|dancing bees?|bee dancing)\b",
+              "owl_flight":r"\b(?:flying|in flight|soaring|gliding)\b",
+              "popcorn":r"\b(?:popping|bursting)\b"}
+    if f not in patterns:
+        return 0
+    captions=[str(r.get("caption","")) for r in (match.get("visual_language_review") or {}).get("models",{}).values() if r.get("state")=="observed"]
+    return 25 if any(re.search(patterns[f],s,re.I) and not re.search(r"\b(?:not|no|without)\b",s,re.I) for s in captions) else 0
