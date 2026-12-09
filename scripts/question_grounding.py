@@ -9,6 +9,10 @@ _ANIMALS = ANIMAL_SUBJECTS
 def research_family(topic):
     """Known scientific synonyms, not a replacement for the user's question."""
     t = str(topic).casefold()
+    if (re.search(r"\b(?:ducks?|ducklings?|enten?)\b",t)
+            and re.search(r"\b(?:float\w*|sink\w*|buoyan\w*|schwimm\w*|sink\w*|auftrieb)\b",t)
+            and not re.search(r"\b(?:rubber|toy|plastic|bath toy|gummi|spielzeug|plastik)\b",t)):
+        return "duck_buoyancy"
     if re.search(r"\b(?:elephants?|elefanten?)\b",t) and re.search(r"\b(?:bees?|honeybees?|bienen?)\b",t) and re.search(r"fear|afraid|scare|avoid|retreat|angst|fürcht|flieh",t):
         return "elephant_bees"
     if re.search(r"\b(?:hummingbirds?|kolibris?)\b",t) and re.search(r"backward|reverse|rückwärts|rueckwaerts",t):
@@ -41,6 +45,8 @@ def research_subject_matches(topic, text):
         return bool(re.search(r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain|side cramp|side ache)\b",str(text),re.I))
     family = research_family(topic)
     text = str(text).casefold()
+    if family == "duck_buoyancy":
+        return bool(re.search(r"\b(?:ducks?|ducklings?|waterfowl|mallards?|anseriformes|enten?)\b",text))
     if family == "elephant_bees":
         return bool(re.search(r"elephant|loxodonta|elephas|elefant",text) and re.search(r"bee|apis|biene",text))
     if family == "hummingbird_backward":
@@ -121,6 +127,14 @@ def reference_relevant(topic, title, excerpt):
     """Reject explicit wrong-domain meanings, not every ambiguous title."""
     if named_domain_collision(topic,title,excerpt):
         return False
+    # Animal-name overlap alone is not evidence about a living animal.
+    # Preserve legitimate toy/model questions and articles about real birds
+    # that merely mention a toy elsewhere in their text.
+    if animal_subjects(topic) and not re.search(r"\b(?:toy|toys|rubber|plastic|robot\w*|figurine\w*|spielzeug|gummi|plastik)\b",topic,re.I):
+        if re.search(r"\b(?:rubber duck\w*|plastic duck\w*|bath toys?|toy animals?|toy ducks?|robotic ducks?|gummiente\w*|spielzeugente\w*)\b",title,re.I):
+            return False
+        if re.search(r"\b(?:is|are)\s+(?:an?\s+)?(?:toy|bath toy|rubber toy|plastic toy)\b",excerpt[:300],re.I):
+            return False
     if (re.search(r"\((?:disambiguation|begriffsklärung)\)\s*$", title, re.I)
             or re.search(r"\b(?:may(?: also)? refer to|can(?: also)? refer to)\s*:", excerpt[:400], re.I)):
         return False
@@ -169,6 +183,9 @@ def has_answer_intent(topic):
 
 def answer_signal(topic, text):
     family = research_family(topic)
+    if family == "duck_buoyancy":
+        return int(bool(re.search(r"\b(?:float\w*|afloat|buoyan\w*|body density|auftrieb|schwimm\w*)\b",text,re.I)
+                        and re.search(r"\b(?:air sacs?|trapped air|trap\w* air|air.{0,30}feathers?|feathers?.{0,30}air|low.{0,15}density|waterproof\w*|preen\w*|luft\w*|gefieder)\b",text,re.I)))
     if family == "elephant_bees":
         return int(bool(re.search(r"bee|apis|biene",text,re.I) and re.search(r"retreat|avoid|flight|flee|run|alarm|sting|threat|move\w* away|disturb|flieh|stich|flucht",text,re.I)))
     if family == "hummingbird_backward":
