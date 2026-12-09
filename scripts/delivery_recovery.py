@@ -20,11 +20,25 @@ def digest(path):
             h.update(chunk)
     return h.hexdigest()
 
-def frame_plan(capacities,total_frames):
+def frame_plan(capacities,total_frames,*,allow_reuse=True):
     """Use each real interval at normal speed; reuse only for remaining time."""
     limits=[math.floor(float(c)*30) for c in capacities]
     if not limits or min(limits)<30 or total_frames<=0:
         raise ValueError("no usable verified intervals")
+    if not allow_reuse:
+        if sum(limits)<total_frames:
+            raise RuntimeError("recovery_insufficient_distinct_footage: reuse disabled")
+        from theme_montage import allocate_durations
+        durations=allocate_durations(total_frames/30,[n/30 for n in limits])
+        counts=[min(n,math.floor(d*30+1e-6)) for n,d in zip(limits,durations)]
+        missing=total_frames-sum(counts)
+        for i in range(len(counts)):
+            add=min(missing,limits[i]-counts[i])
+            counts[i]+=add
+            missing-=add
+        if missing or sum(counts)!=total_frames:
+            raise RuntimeError("recovery frame allocation mismatch")
+        return [(i,n,False) for i,n in enumerate(counts) if n]
     remaining=int(total_frames)
     plan=[]
     i=0
@@ -105,7 +119,17 @@ def render(context,settings,topic,target,reason):
         enc=["-c:v","libx264","-preset","veryfast","-crf","20","-threads","2"]
         if not pool:
             raise RuntimeError("real_video_required: no licensed theme-verified moving footage available; still images prohibited")
-        plan=frame_plan([p["capacity"] for p in pool],total_frames)
+        allow_reuse=os.getenv("PURFFLE_NO_FOOTAGE_REUSE")!="1"
+        if not allow_reuse:
+            seen=set()
+            distinct=[]
+            for p in pool:
+                key=p["sha256"]
+                if key not in seen:
+                    distinct.append(p)
+                    seen.add(key)
+            pool=distinct
+        plan=frame_plan([p["capacity"] for p in pool],total_frames,allow_reuse=allow_reuse)
         parts=[]
         for j,(idx,n,reused) in enumerate(plan):
             item=pool[idx]; part=f"part-{j:03d}.mp4"
@@ -116,7 +140,7 @@ def render(context,settings,topic,target,reason):
                 "index":j+1,"reused":reused,"screen_seconds":n/30,"verified_seconds":item["capacity"]})
         (work/"concat.txt").write_text("".join("file '"+p+"'\n" for p in parts),encoding="utf8")
         inputs=["-f","concat","-safe","0","-i","concat.txt"]
-        mode="verified_video_reuse"
+        mode="verified_video_reuse" if any(reused for _,_,reused in plan) else "verified_distinct_video"
         # Same transparent, timed Anton caption states as the normal render.
         # These PNGs are text overlays only; the picture is always real video.
         vf=f"[2:v]format=yuva420p[cap];[0:v][cap]overlay=x=0:y={caption_y}:format=yuv420,setsar=1,format=yuv420p[v]"
