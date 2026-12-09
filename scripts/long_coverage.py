@@ -34,7 +34,55 @@ def fit_pool(pool,seconds):
     return [(path,duration,{**credit,"shot_seconds":span})
             for (path,duration,credit),span in zip(pool,allocation)]
 
-def references(section):
+# Explicit anchors for the ten curated pilot subjects. General user-selected
+# topics still receive the full-topic prompt and independent reviewer.
+PILOT_ANCHORS = (
+    (r"\boctopus(?:es)?\b",r"\boctop(?:us|uses|od|ods|i)\b"),
+    (r"\bwolv(?:es|e)|\bwolf\b",r"\b(?:wolf|wolves)\b"),
+    (r"\bdolphins?\b",r"\bdolphins?\b"),
+    (r"\bbutterfl(?:y|ies)\b",r"\b(?:butterfly|butterflies|caterpillar|caterpillars|chrysalis|chrysalises)\b"),
+    (r"\bwaterfalls?\b",r"\bwaterfalls?\b"),
+    (r"\bvolcano(?:es)?\b",r"\b(?:volcan\w*|lava|magma)\b"),
+    (r"\bpenguins?\b",r"\bpenguins?\b"),
+    (r"\bowls?\b",r"\bowls?\b"),
+    (r"\bcrocodiles?\b",r"\bcrocodil\w*\b"),
+    (r"\bglaciers?\b",r"\bglaci(?:er\w*|al)\b"),
+    (r"\belephants?\b",r"\belephants?\b"),
+)
+
+def anchor_pattern(topic):
+    import re
+    return next((pattern for topic_re,pattern in PILOT_ANCHORS
+                 if re.search(topic_re,topic,re.I)),None)
+
+def anchored(topic,text):
+    import re
+    pattern=anchor_pattern(topic)
+    return not pattern or bool(re.search(pattern,str(text),re.I))
+
+def check_outline_topic(raw,topic):
+    from long_audience import validate_outline
+    plan=validate_outline(raw)
+    for row in plan:
+        if not anchored(topic,row["visual_subject"]):
+            raise ValueError("unrelated visible subject: "+row["visual_subject"]+
+                             "; each chapter must depict the requested main subject")
+    return plan
+
+def check_landscape_black(path,seconds=None):
+    """Scan all decoded frames of the actual landscape interval, before reuse."""
+    import re
+    import subprocess
+    args=["ffmpeg","-nostdin","-hide_banner","-v","info","-filter_threads","1","-xerror","-i",str(path)]
+    if seconds is not None:
+        args+=["-t",f"{seconds:.3f}"]
+    args+=["-an","-vf","scale=160:-2,blackdetect=d=0.45:pix_th=0.05:pic_th=0.90","-f","null","-"]
+    result=subprocess.run(args,capture_output=True,text=True,timeout=180)
+    if result.returncode or re.search(r"black_start:",result.stderr):
+        raise RuntimeError("long_landscape_black_or_decode_failure")
+    return True
+
+def references(section,topic=""):
     from science_sources import discover_evidence
     subject=section["visual_subject"].replace("-"," ")
     # Search English even for German narration: translation happens only in
@@ -44,7 +92,8 @@ def references(section):
             evidence=discover_evidence(query,"en",live_only=True,prefer_general_context=True,
                                        extra_queries=(subject,section["visual_search_query"]))
             rows=[dict(title=s["title"],url=s["url"],excerpt=str(s["excerpt"])[:2600])
-                  for s in evidence.sources if s.get("url") and s.get("title") and s.get("excerpt")]
+                  for s in evidence.sources if s.get("url") and s.get("title") and s.get("excerpt")
+                  and anchored(topic,s["title"]+" "+str(s["excerpt"]))]
             if rows:
                 return rows[:3]
         except (RuntimeError,ValueError,OSError) as exc:
@@ -54,18 +103,18 @@ def references(section):
 def outline_for(topic,language,client,checkpoint):
     from long_audience import request,validate_outline
     from long_generic import OUTLINE_SCHEMA,LANGUAGES
-    identity=[topic,language,"coverage-v3"]
+    identity=[topic,language,"coverage-v3-topic-guard"]
     plan=checkpoint.get("coverage-outline",identity)
     if plan is not None:
-        return validate_outline({"sections":plan})
+        return check_outline_topic({"sections":plan},topic)
     plan=request(client,
         f"Plan eight distinct chapters for an engaging factual documentary about {topic!r}. "
         f"Titles in {LANGUAGES[language]}. Begin with a striking concrete observation, then new discoveries, then a satisfying final insight. "
-        "Choose common, easily filmed real subjects, e.g. elephants walking, elephant herd, elephant trunk, reef fish, octopus, jellyfish. "
+        "Choose common, easily filmed real subjects that directly depict the requested topic. Every visual subject must explicitly name the main subject, or an exact relevant life stage. Never switch to a different animal or unrelated example. "
         "Each chapter must make sense independently if another chapter is omitted. No unseen mechanisms as visual subjects, no historical reenactments. "
         "Use simple English concrete noun phrases (one to four words) as visual_subject and include that phrase in the short English visual_search_query. "
         "Return exactly eight sections with title, visual_subject, visual_search_query.",
-        OUTLINE_SCHEMA,"coverage_outline",validate_outline)
+        OUTLINE_SCHEMA,"coverage_outline",lambda raw: check_outline_topic(raw,topic))
     checkpoint.put("coverage-outline",identity,plan)
     return plan
 
@@ -115,6 +164,7 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             video=next(x for x in data["streams"] if x["codec_type"]=="video")
             if duration<2.4 or (video["width"],video["height"])!=(1920,1080):
                 continue
+            check_landscape_black(target)
             credit={**credit,"source_sha256":sha,"verified_capacity":min(seconds,duration-.1),
                     "media_type":"video","source_offset_seconds":0.0}
             item=f"picture-{index}-{j}"
@@ -156,6 +206,8 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
             import re
             if not MIN_CHAPTER_WORDS<=count_words(text)<=max(MIN_CHAPTER_WORDS,limit+15):
                 raise ValueError(f"{count_words(text)} words; use about {limit} words")
+            if not anchored(topic,text):
+                raise ValueError("narration must name the requested subject")
             if not re.search(r"[.!?][\"']?$",text):
                 raise ValueError("end with a full sentence")
             if re.search(r"\b(?:subscribe|like this video|abonnier\w*)\b",text,re.I):
@@ -179,7 +231,7 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
                     CHAPTER_SCHEMA,"coverage_chapter",validate)
             with model_role("fact_reviewer",exclude=set(writer.get("accepted",[])),allow_reuse=True):
                 verdict=request(client,
-                    "Independently check the narration against these retrieved source excerpts. "
+                    f"Independently check the narration for the requested topic {topic!r}, chapter {section['title']!r}, against these retrieved source excerpts. Reject a chapter devoted to another subject even if its facts are correct. "
                     "Pass only when every material factual claim is supported, it stays on topic, and there is no invented claim. "
                     "Ordinary analogies and transitions are allowed when they do not imply false facts. "
                     "Return passed and a concise reason; if rejected explain what to remove. Sources: "+source_text+
@@ -188,7 +240,7 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
                 feedback=verdict["reason"][:400]
                 print("[LONG V3 FACT REJECT]",index,feedback,flush=True)
                 continue
-        row={**section,"narration":text,"source_urls":[s["url"] for s in refs]}
+        row={**section,"planned_index":index,"narration":text,"source_urls":[s["url"] for s in refs]}
         audios,captions,seconds=narrate([row],work/f"chapter-voice-{index}",language,
                                        checkpoint=checkpoint,enforce_total=False,key_prefix=f"coverage-voice-{index}")
         fitted=fit_pool(pool,seconds)
@@ -214,7 +266,7 @@ def prepare(topic,language,work,output,checkpoint,registry,find_stock,narrate,ru
             identity=[topic,section]
             refs=checkpoint.get(f"research-{index}",identity)
             if refs is None:
-                refs=references(section)
+                refs=references(section,topic)
                 if refs:
                     checkpoint.put(f"research-{index}",identity,refs)
             if not refs:
