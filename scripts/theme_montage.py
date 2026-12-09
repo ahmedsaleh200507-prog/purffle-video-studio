@@ -121,7 +121,7 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
             average=sum(float(scores[i]) for i in indices)/count
             quality=average+8.*unique/count
             from theme_delivery import enabled as theme_delivery
-            rank=(round(quality,4),-round(excess,3),-abs(count-preferred),
+            rank=(-round(excess,3),-abs(count-preferred),round(quality,4),
                   min(float(scores[i]) for i in indices),tuple(-i for i in indices)) if theme_delivery() else (
                   -round(excess,3),-abs(count-preferred),round(quality,4),
                   min(float(scores[i]) for i in indices),tuple(-i for i in indices))
@@ -849,7 +849,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     def finalize(total):
         # The estimate is not the final cut. Discard low-ranked surplus shots
         # only when the exact measured voice still has enough verified seconds.
+        from autonomous_visual_focus import behavior_bonus
         scores = [float(row.get("match",{}).get("editorial_rank",{}).get("score",0))
+                  + behavior_bonus(topic,row.get("match",{}))
                   - (25 if row.get("match",{}).get("visual_diversity",{}).get("state")=="similar" else 0)
                   for row in rows]
         if best_of:
@@ -868,7 +870,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             queries=[p["visual_search_query"] for p in plans]
             keep=choose_best_theme_indices(total,capacities,scores,queries,openings)
             first=max((i for i in keep if i in openings),
-                      key=lambda i:(openings[i]["chosen_score"],scores[i],-i))
+                      key=lambda i:(behavior_bonus(topic,rows[i].get("match",{})),openings[i]["chosen_score"],scores[i],-i))
             # Order the remaining real clips by actual editorial merit,
             # preferring a different grounded query to the preceding shot.
             order=[first]
