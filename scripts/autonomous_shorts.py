@@ -104,6 +104,8 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
     from research_fallback import mechanism_queries
     focused_queries=mechanism_queries(topic)
     if focused_queries:
+        if str(language).lower().startswith("en"):
+            english=topic
         queries=tuple(dict.fromkeys((*focused_queries,*queries)))[:5]
         actual=(english,queries)
     # Entertainment-first reference mode: try readable background material
