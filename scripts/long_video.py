@@ -91,6 +91,9 @@ def words(s):
 
 
 def chapters(topic, language="en"):
+    from long_audience import enabled,build
+    if enabled():
+        return build(topic,language)
     from long_script import build_documentary
     # Preserve the proven English volcano workflow. Mixed-language jobs and
     # other documentary subjects receive genuinely topic-specific outlines.
@@ -169,6 +172,9 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
     if language not in ("en","de"):
         raise RuntimeError("Only English or German long documentaries are supported")
     from local_voice import synthesize as piper_synthesize
+    from long_audience import enabled,MIN_SECONDS,MAX_SECONDS
+    adaptive=enabled()
+    low_seconds=15 if adaptive else 20
     audios, lines, offset=[],[],0.0
     for i,c in enumerate(data):
         text=c["narration"]
@@ -182,7 +188,7 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
             try:
                 with wave.open(str(path),"rb") as wav:
                     duration=wav.getnframes()/wav.getframerate()
-                if not 20<=duration<=110 or abs(duration-info["duration"])>.02:
+                if not low_seconds<=duration<=110 or abs(duration-info["duration"])>.02:
                     saved=None
             except (OSError,ValueError,KeyError,wave.Error,EOFError):
                 saved=None
@@ -198,7 +204,7 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
             from studio_runtime import _validate_free_speech
             _validate_free_speech(speech, "piper", language)
             if (not Path(speech.audio).is_file() or not speech.words
-                    or not 20<=speech.duration<=110):
+                    or not low_seconds<=speech.duration<=110):
                 raise RuntimeError(f"Chapter {i+1} {language} voice invalid")
             duration=float(speech.duration)
             captions=real_word_captions(speech,0.)
@@ -216,12 +222,13 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
         audios.append((path,duration))
         lines.extend((offset+a,offset+b,line) for a,b,line in captions)
         offset+=duration
-        print(f"[VOICE] language={language} chapter={i+1}/14 "
+        print(f"[VOICE] language={language} chapter={i+1}/{len(data)} "
               f"seconds={duration:.1f}",flush=True)
-    if not 540<=offset<=660:
+    minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+    if not minimum<=offset<=maximum:
         raise RuntimeError(
             f"Real {language} narration duration={offset:.1f}s "
-            "outside 9-11 min; no silent padding")
+            f"outside {minimum}-{maximum}s; no silent padding")
     return audios,lines,offset
 
 
@@ -329,7 +336,11 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
     )
     val = QualityValidator(min_short_side=720)
     chosen, attempted = [], set()
+    from long_audience import enabled,allocate_picture_seconds
+    adaptive=enabled() and not single_shot
     attempts, max_attempts, max_per_query, max_per_provider = (0, 14, 8, 2) if single_shot else (0, 60, 24, 3)
+    if adaptive:
+        max_attempts,max_per_query,max_per_provider=90,30,5
     expected_subject = long_expected_subject(index, topic, chapter)
     from era_policy import scene_era, footage_allowed
     era = scene_era(chapter)
@@ -379,9 +390,9 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         check=lambda x: int(x["width"]) >= 1280 and int(x["height"]) >= 720)
                     duration = float(q["duration"])
                     if (int(q["width"]) < 1280 or int(q["height"]) < 720
-                            or duration * 1.5 < chapter_seconds / 4):
+                            or (duration < 2.5 if adaptive else duration * 1.5 < chapter_seconds / 4)):
                         continue
-                    visual_span = min(duration, chapter_seconds if single_shot else chapter_seconds / 3)
+                    visual_span = min(duration-.1,12.0) if adaptive else min(duration, chapter_seconds if single_shot else chapter_seconds / 3)
                     if chapter and chapter.get("visual_search_query"):
                         visual = long_visual_verifier(
                             path,candidate.text,visual_span,
@@ -392,7 +403,7 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                             path,candidate.text,visual_span,
                             expected_subject=expected_subject)
                     crop_check=None
-                    if single_shot:
+                    if single_shot or adaptive:
                         from long_sentence_plan import crop_proof
                         from media_validation import SceneMatcher
                         crop_check=crop_proof(path,visual_span,expected_subject,
@@ -419,11 +430,20 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         credit.update(landscape_crop_proof=crop_check,shot_seconds=chapter_seconds,media_type="video",
                             narration_group=chapter["index"],spoken_text=chapter["narration"],
                             start_frame=chapter["start_frame"],end_frame=chapter["end_frame"])
+                    if adaptive:
+                        credit.update(landscape_crop_proof=crop_check,media_type="video",verified_capacity=visual_span)
                     seen.add(key)
                     chosen.append((path, duration, credit))
                     if single_shot:
                         return chosen
-                    if len(chosen) >= 4:
+                    if adaptive:
+                        allocation=allocate_picture_seconds([x[2]["verified_capacity"] for x in chosen],chapter_seconds)
+                        if allocation is not None and len(chosen)>=3:
+                            for item,seconds in zip(chosen,allocation):
+                                item[2]["shot_seconds"]=seconds
+                            print("[LONG V2 COVERAGE]",index+1,len(chosen),round(chapter_seconds,2),flush=True)
+                            return chosen
+                    elif len(chosen) >= 4:
                         return chosen
                 except Exception as ex:
                     # Include bounded diagnostic reason, not provider tokens/URLs.
@@ -433,6 +453,12 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                 break
         if attempts >= max_attempts:
             break
+    if adaptive:
+        allocation=allocate_picture_seconds([x[2]["verified_capacity"] for x in chosen],chapter_seconds)
+        if allocation is not None:
+            for item,seconds in zip(chosen,allocation): item[2]["shot_seconds"]=seconds
+            return chosen
+        raise RuntimeError(f"long_real_coverage_insufficient chapter={index+1} verified={sum(x[2]['verified_capacity'] for x in chosen):.1f}s need={chapter_seconds:.1f}s")
     if single_shot:
         raise RuntimeError("No verified real video for timed group")
     # 3 clips each need enough unique motion for their chapter share.
@@ -636,8 +662,10 @@ def main():
     output,work=OUT/"result",OUT/"work"
     output.mkdir(parents=True,exist_ok=True)
     work.mkdir(parents=True,exist_ok=True)
+    from long_audience import enabled,CHAPTERS,MIN_SECONDS,MAX_SECONDS
+    adaptive=enabled()
     report={"mode":"long_video","status":"failed","mp4":None,"topic":a.topic,
-            "language":a.language,"target_duration":600,"resolution":"1920x1080"}
+            "language":a.language,"target_duration":None if adaptive else 600,"resolution":"1920x1080"}
     from production_checkpoint import Checkpoint,digest,write
     revision=os.getenv("GITHUB_SHA") or run(["git","rev-parse","HEAD"],10).strip()
     checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
@@ -667,7 +695,7 @@ def main():
         save(output/"script.json",{"language":a.language,"chapters":text})
         save(output/"script-quality.json",preliminary_qa)
         stage="fixed_piper_voice"
-        scene_groups={} if os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
+        scene_groups={} if not adaptive and os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
         audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups)
         with (output/"captions.srt").open("w",encoding="utf8") as f:
             for j,(start,end,line) in enumerate(subs,1):
@@ -715,7 +743,7 @@ def main():
                     recovery_chapters.append(i+1)
                 resumed_chapters.append(i+1)
                 record_completed(i+1,saved_path)
-                print(f"[CHAPTER RESUME] {i+1}/14",flush=True)
+                print(f"[CHAPTER RESUME] {i+1}/{len(text)}",flush=True)
                 continue
             used_before=set(used)
             still_before=set(still_ids)
@@ -830,12 +858,12 @@ def main():
                 Path(scene).unlink(missing_ok=True)
                 print(f"[CHAPTER DEFERRED] {i+1} {type(check_error).__name__}",flush=True)
                 continue
-            print(f"[RENDER] {i+1}/14",flush=True)
+            print(f"[RENDER] {i+1}/{len(text)}",flush=True)
             stage="real_stock"
         report.update(resumed_chapters=resumed_chapters,failed_chapters=failed_chapters,
                       completed_chapters=len(scenes))
         save(output/"credits.json",credits)
-        if failed_chapters or len(scenes)!=14:
+        if failed_chapters or len(scenes)!=(CHAPTERS if adaptive else 14):
             raise RuntimeError("documentary has missing chapters; verified completed chapters saved: "+str(failed_chapters))
         if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1" and any(c.get("media_type","video")!="video" for c in credits):
             raise RuntimeError("long_real_video_required: nonvideo source in final credits")
@@ -843,7 +871,8 @@ def main():
         final=output/"long-video.mp4"
         finish(scenes,output/"captions.srt",final,work)
         duration,width,height,audible=probe(final)
-        if not (540<=duration<=660 and width==1920 and height==1080 and audible):
+        minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+        if not (minimum<=duration<=maximum and width==1920 and height==1080 and audible):
             raise RuntimeError("Final video failed measured duration/1080p/audio validation")
         stage="full_timeline_qa"
         from output_qa import validate_timeline
