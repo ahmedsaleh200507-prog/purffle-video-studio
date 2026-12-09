@@ -128,3 +128,15 @@ def test_casual_brief_uses_plain_language_and_real_evidence():
     assert "25-45 everyday words" in prompt
     assert "No made-up claims" in prompt
     assert "real retrieved passage IDs" in prompt
+
+
+def test_repeated_information_is_detected():
+    from autonomous_editorial import readability_advisories
+    assert "repeated_information" in readability_advisories([
+        "The shell bursts when pressure builds inside.",
+        "The shell bursts when pressure builds inside."
+    ])
+    assert "repeated_information" not in readability_advisories([
+        "Water turns into steam when heated.",
+        "The pressure eventually breaks the shell."
+    ])
