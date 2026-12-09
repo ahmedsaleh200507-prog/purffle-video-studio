@@ -42,7 +42,7 @@ def casual_facts_brief():
         "and a short satisfying ending. Aim for 25-45 everyday words. "
         "Use familiar concrete words, active verbs and natural rhythm. Skip paper names, research methods, "
         "Latin names, jargon, definitions and unnecessary statistics. Say 'staying warm' instead of 'thermoregulation', and 'getting too cold' instead of 'hypothermia'. "
-        "Use a playful comparison only if it preserves the meaning. "
+        "Use a playful comparison only if it preserves the meaning. Every sentence must add new information; never explain the same fact twice. Avoid absolutes such as always, never, completely or the only unless the source explicitly supports them. "
         "Pick one interesting fact that the retrieved evidence supports. No made-up claims, fake certainty or clickbait. "
         "If scientists are unsure, say 'may' or 'one reason could be'. "
         "Example style only: 'A tiny seed has a big surprise inside. Heat builds pressure until its shell bursts. "
@@ -108,6 +108,10 @@ def readability_advisories(lines, language="en"):
         result["natural_spoken_language"]="Explain these terms in ordinary words if possible: "+", ".join(dict.fromkeys(phrases))
     if long_sentences:
         result["spoken_rhythm"]="Split long sentences into short spoken thoughts."
+    sentences=[re.findall(r"[a-z]+",s) for s in re.split(r"[.!?]+",text)]
+    unique=[set(s) for s in sentences if len(s)>=6]
+    if any(len(a&b)/max(len(a|b),1)>=.8 for i,a in enumerate(unique) for b in unique[i+1:]):
+        result["repeated_information"]="Remove repeated sentences; each sentence should add a new idea."
     return result
 
 def review(llm, topic, language, lines, exclude=()):
