@@ -20,8 +20,11 @@ class DocumentaryQualityError(RuntimeError):
 
 
 def verify_narration(chapters, language: str = "en") -> dict:
-    if not isinstance(chapters, list) or len(chapters) != 14:
-        raise DocumentaryQualityError("long_requires_14_substantive_chapters")
+    from long_audience import enabled,CHAPTERS,MIN_WORDS
+    adaptive=enabled()
+    count=CHAPTERS if adaptive else 14
+    if not isinstance(chapters, list) or len(chapters) != count:
+        raise DocumentaryQualityError(f"long_requires_{count}_substantive_chapters")
     utterances = []
     titles = []
     counts = []
@@ -31,7 +34,7 @@ def verify_narration(chapters, language: str = "en") -> dict:
         line = " ".join(str(c.get("narration", "")).split())
         title = " ".join(str(c.get("title", "")).split()).casefold()
         words = re.findall(r"\b[\wÄÖÜäöüß'-]+\b", line, re.UNICODE)
-        if len(words) < 80:
+        if len(words) < (70 if adaptive else 80):
             raise DocumentaryQualityError(
                 f"chapter_{i+1}_has_only_{len(words)}_spoken_words")
         utterances.append(" ".join(words).casefold())
@@ -39,11 +42,11 @@ def verify_narration(chapters, language: str = "en") -> dict:
         counts.append(len(words))
     if len(set(utterances)) != len(utterances):
         raise DocumentaryQualityError("long_repeated_narration_chapters")
-    if len(set(titles)) != 14:
+    if len(set(titles)) != count:
         raise DocumentaryQualityError("long_repeated_chapter_titles")
     # Protect against near-duplicate chapters with only changed intro text.
     # Small common 5-grams are normal; a large overlap is not.
-    for i in range(14):
+    for i in range(count):
         tokens = utterances[i].split()
         a = {" ".join(tokens[x:x+7]) for x in range(len(tokens)-6)}
         for j in range(i):
@@ -54,9 +57,10 @@ def verify_narration(chapters, language: str = "en") -> dict:
                 raise DocumentaryQualityError(
                     f"long_repetitive_chapters_{j+1}_and_{i+1}")
     total = sum(counts)
-    if total < 1200:
+    minimum=MIN_WORDS if adaptive else 1200
+    if total < minimum:
         raise DocumentaryQualityError(
-            f"long_only_{total}_spoken_words_need_at_least_1200")
+            f"long_only_{total}_spoken_words_need_at_least_{minimum}")
     return {"chapters":len(chapters),"spoken_words":total,
             "minimum_chapter_words":min(counts),
             "narration_not_repeated":True}
@@ -70,7 +74,8 @@ def verify_finished(video, chapters, credits, *, language="en") -> dict:
                 and c.get("visual_check") == "local_clip_screening"
                 and c.get("source") and c.get("id") is not None]
     unique = {(c["source"], str(c["id"])) for c in verified}
-    if len(verified) < 14 or len(unique) < 10:
+    from long_audience import enabled,CHAPTERS
+    if len(verified) < (CHAPTERS if enabled() else 14) or len(unique) < (CHAPTERS if enabled() else 10):
         raise DocumentaryQualityError(
             f"long_insufficient_real_video_variety_verified={len(verified)}"
             f"_unique={len(unique)}")
