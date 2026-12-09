@@ -98,7 +98,8 @@ jobs:
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
       PURFFLE_TIMED_LONG_SCENES: '1'
-      PURFFLE_LONG_REAL_VIDEO_ONLY: ${{ github.event_name == 'push' && '1' || '0' }}
+      PURFFLE_LONG_REAL_VIDEO_ONLY: '1'
+      PURFFLE_LONG_AUDIENCE_V2: '1'
       PURFFLE_LONG_LLM_PRIMARY: ${{ vars.PURFFLE_LONG_LLM_PRIMARY || 'gemini' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
@@ -124,7 +125,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && matrix.slot == 1 && 'en|The secret life beneath the ocean surface' || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && matrix.slot == 1 && 'en|The secret life beneath the ocean surface' || github.event_name == 'push' && matrix.slot == 2 && 'en|The astonishing secret world of elephants' || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary
@@ -134,14 +135,16 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
-      - name: Test long documentary languages and slot isolation
+      - name: Test long documentary languages, adaptive plan and slot isolation
         if: steps.selected.outputs.render == 'true'
-        continue-on-error: true
+        env:
+          PURFFLE_LONG_AUDIENCE_V2: '0'
+          PURFFLE_LONG_REAL_VIDEO_ONLY: '0'
         run: |
           python -m compileall -q scripts
           python scripts/long_video.py --self-test
           python -m pip install 'pytest>=8,<10'
-          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py
+          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py
 
       - name: Check fixed Piper Joe/Thorsten policy
         if: steps.selected.outputs.render == 'true'
@@ -303,7 +306,7 @@ jobs:
           command -v ffprobe
           python scripts/emergency_result.py --mode long --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
-      - name: Verify real 9–11 minute 1080p MP4 and selected language
+      - name: Verify real adaptive-duration 1080p MP4 and selected language
         if: steps.selected.outputs.render == 'true'
         env:
           EXPECT_LANGUAGE: ${{ steps.selected.outputs.language }}
@@ -318,10 +321,15 @@ jobs:
           if os.getenv('PURFFLE_LONG_REAL_VIDEO_ONLY')=='1':
               credits=json.loads((root/'credits.json').read_text())
               assert credits and all(c.get('media_type','video')=='video' for c in credits), 'nonvideo asset in real-video-only test'
-          assert publication['spoken_words']>=1200
+          adaptive=os.getenv('PURFFLE_LONG_AUDIENCE_V2')=='1'
+          from long_audience import MIN_SECONDS,MAX_SECONDS,MIN_WORDS,CHAPTERS
+          assert publication['spoken_words'] >= (MIN_WORDS if adaptive else 1200)
+          if adaptive:
+              assert publication['chapters']==CHAPTERS
+              assert report['status']=='ok'
           if report['status']=='ok':
               assert publication['publication_quality']=='narrated_real_footage_validated'
-              assert publication['unique_verified_source_videos']>=10
+              assert publication['unique_verified_source_videos'] >= (CHAPTERS if adaptive else 10)
               assert publication['long_silence_gaps_over_5_seconds']==0
           else:
               assert publication['publication_quality']=='review_mixed_media'
@@ -337,7 +345,8 @@ jobs:
           duration=float(info['format']['duration'])
           v=next(x for x in info['streams'] if x['codec_type']=='video')
           a=next(x for x in info['streams'] if x['codec_type']=='audio')
-          assert 540<=duration<=660 and (v['width'],v['height'])==(1920,1080)
+          minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+          assert minimum<=duration<=maximum and (v['width'],v['height'])==(1920,1080)
           assert v['codec_name']=='h264' and a['codec_name']=='aac'
           assert not any(x['codec_type']=='subtitle' for x in info['streams'])
           assert (root/'captions.srt').is_file()
