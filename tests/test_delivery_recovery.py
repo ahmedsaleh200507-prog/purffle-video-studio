@@ -35,3 +35,11 @@ def test_recovery_uses_normal_caption_renderer():
     assert "overlay=x=0:y={caption_y}" in source
     assert "force_style" not in source
     assert '"-map","[v]","-map","1:a:0"' in source
+
+
+def test_distinct_recovery_balances_without_replaying():
+    plan=frame_plan([9,9,9,9],480,allow_reuse=False)
+    assert plan==[(0,120,False),(1,120,False),(2,120,False),(3,120,False)]
+    assert sum(n for _,n,_ in frame_plan([2,4,9],361,allow_reuse=False))==361
+    with pytest.raises(RuntimeError,match="reuse disabled"):
+        frame_plan([3,4],300,allow_reuse=False)
