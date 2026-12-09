@@ -5,9 +5,10 @@ from urllib.parse import quote
 
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
+    from question_grounding import research_family
+    if research_family(topic)=="duck_buoyancy":
+        return ("duck buoyancy feathers trapped air","waterfowl buoyancy air sacs","duck floating water surface physiology")
     rules=(
-        (r"\b(?:ducks?|ducklings?|enten?)\b.*\b(?:float\w*|sink\w*|buoyan\w*|schwimm\w*|auftrieb)\b",
-         ("duck buoyancy feathers trapped air","waterfowl buoyancy air sacs","duck floating water surface physiology")),
         (r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",
          ("exercise related transient abdominal pain","side stitch running cause","ETAP parietal peritoneum review")),
         (r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",
