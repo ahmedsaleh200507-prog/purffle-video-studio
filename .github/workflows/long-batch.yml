@@ -124,7 +124,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && matrix.slot == 1 && 'en|How volcanoes shape our planet' || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && matrix.slot == 1 && 'en|The secret life beneath the ocean surface' || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary
