@@ -42,3 +42,26 @@ def test_real_autonomous_planning_integration(monkeypatch):
     assert not f.related_to_topic(topic,"ring","Saturn ring")
     assert all("Saturn" in row["object"] for row in f.literal_topic_plans(topic))
     assert profile_for(topic,theme_only=True)==profile(topic)
+
+
+def test_species_and_habitat_observed_false_positives():
+    from autonomous_visual_focus import wrong_subject
+    cat="Why do cats purr?"
+    bee="Why do bees dance?"
+    penguin="Why do penguins huddle together?"
+    assert wrong_subject(cat,"lion and leopard")
+    assert not wrong_subject(cat,"domestic cat sleeping")
+    assert wrong_subject(bee,"bumblebee on flower")
+    assert not wrong_subject(bee,"honey bee on honeycomb")
+    assert wrong_subject(penguin,"penguin swimming pool sandy beach")
+    assert not wrong_subject(penguin,"emperor penguins on ice")
+    for topic in (cat,bee,penguin,"Why do peacocks spread their tails?"):
+        assert profile(topic)
+        assert all(allowed_plan(topic,r["object"],r["visual_search_query"]) for r in plans(topic))
+
+def test_behavior_rank_requires_observed_frame_description():
+    from autonomous_visual_focus import behavior_bonus
+    topic="Why do peacocks spread their tails?"
+    assert behavior_bonus(topic,{})==0
+    assert behavior_bonus(topic,{"visual_language_review":{"models":{"qwen":{"state":"observed","caption":"A peacock spreads its tail feathers."}}}})>0
+    assert behavior_bonus(topic,{"visual_language_review":{"models":{"qwen":{"state":"observed","caption":"A peacock is not spreading its tail."}}}})==0
