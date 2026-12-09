@@ -28,9 +28,20 @@ def frame_plan(capacities,total_frames,*,allow_reuse=True):
     if not allow_reuse:
         if sum(limits)<total_frames:
             raise RuntimeError("recovery_insufficient_distinct_footage: reuse disabled")
-        from theme_montage import allocate_durations
-        durations=allocate_durations(total_frames/30,[n/30 for n in limits])
-        counts=[min(n,math.floor(d*30+1e-6)) for n,d in zip(limits,durations)]
+        counts=[0]*len(limits)
+        remaining=int(total_frames)
+        active=list(range(len(limits)))
+        while active:
+            share,extra=divmod(remaining,len(active))
+            short=[i for i in active if limits[i]<share]
+            if not short:
+                for j,i in enumerate(active):
+                    counts[i]=min(limits[i],share+(j<extra))
+                break
+            for i in short:
+                counts[i]=limits[i]
+                remaining-=limits[i]
+                active.remove(i)
         missing=total_frames-sum(counts)
         for i in range(len(counts)):
             add=min(missing,limits[i]-counts[i])
@@ -140,7 +151,7 @@ def render(context,settings,topic,target,reason):
                 "index":j+1,"reused":reused,"screen_seconds":n/30,"verified_seconds":item["capacity"]})
         (work/"concat.txt").write_text("".join("file '"+p+"'\n" for p in parts),encoding="utf8")
         inputs=["-f","concat","-safe","0","-i","concat.txt"]
-        mode="verified_video_reuse" if any(reused for _,_,reused in plan) else "verified_distinct_video"
+        mode="verified_video_reuse" if allow_reuse else "verified_distinct_video"
         # Same transparent, timed Anton caption states as the normal render.
         # These PNGs are text overlays only; the picture is always real video.
         vf=f"[2:v]format=yuva420p[cap];[0:v][cap]overlay=x=0:y={caption_y}:format=yuv420,setsar=1,format=yuv420p[v]"
