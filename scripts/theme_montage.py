@@ -22,6 +22,11 @@ THEME_PREFERRED_MAX_CUT = 6.5
 def preferred_theme_cuts(total):
     return max(1,min(10,math.ceil(float(total)/4.8)))
 
+def balanced_picture_pool(capacities,total):
+    """Soft pacing goal; never reduce verified capacity for delivery."""
+    return (len(capacities)>=min(10,preferred_theme_cuts(total)) and
+            sum(min(float(c),THEME_PREFERRED_MAX_CUT) for c in capacities)+1e-6>=float(total))
+
 def compatible_baseline_store(store, directory):
     """Read-only access to the prior successful visual checkpoint.
 
@@ -555,12 +560,12 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     # Compare surplus distinct, verified clips after coverage
                     # has been reached. Bounded extra work; a valid first pool
                     # remains intact if alternatives are unavailable.
-                    if delivery:
-                        break  # actual voice is covered; no extra comparison required
-                    balanced=sum(min(c,THEME_PREFERRED_MAX_CUT) for c in capacities)+1e-6>=target
+                    balanced=balanced_picture_pool(capacities,target)
+                    if delivery and (os.getenv("PURFFLE_NO_FOOTAGE_REUSE")!="1" or balanced):
+                        break  # sufficient paced coverage; avoid extra search
                     if balanced and len(items)>=min(12,preferred_count+1):
                         break
-                    variety_until=variety_until or min(deadline,time.monotonic()+THEME_COMPARE_SECONDS)
+                    variety_until=variety_until or min(deadline,time.monotonic()+ (120. if delivery else THEME_COMPARE_SECONDS))
                     if time.monotonic()>=variety_until:
                         break
             if coverage_first and not measured and not (best_of and known_target):
@@ -783,7 +788,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                 save_clip(stage_cache,topic,items[i],plans[i],rows[i],cap,visuals.report.get("opening_review",{}))
                             break
                 visuals._save()
-            if not best_of or retry or delivery:
+            if not best_of or ((retry or delivery) and os.getenv("PURFFLE_NO_FOOTAGE_REUSE")!="1"):
                 extend_existing()
             catalog=getattr(visuals,"_topic_catalog",None)
             retry_transient=catalog.begin_recovery() if catalog is not None else 0
