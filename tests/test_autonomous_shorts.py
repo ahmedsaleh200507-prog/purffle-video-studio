@@ -53,7 +53,7 @@ def test_research_uses_independent_index_after_existing_sources_fail(monkeypatch
         discover_answer_evidence=unavailable,discover_evidence=unavailable,
         plan_research_search=lambda *args: ("Ocean currents",("ocean heat",))))
     monkeypatch.setitem(sys.modules,"topic_footage",SimpleNamespace(deterministic_stock_shots=lambda *args: []))
-    monkeypatch.setitem(sys.modules,"question_grounding",SimpleNamespace(animal_subjects=lambda *args: set()))
+    monkeypatch.setitem(sys.modules,"question_grounding",SimpleNamespace(animal_subjects=lambda *args: set(),research_family=lambda *args: None))
     monkeypatch.setattr(mod,"crossref_sources",lambda *args: [{"id":"crossref-1","url":"https://doi.org/10.1234/fixture","excerpt":"Test abstract."}])
     bundle, plan = mod.research("Ocean currents","en",None)
     assert bundle.sources[0]["id"]=="crossref-1"
@@ -120,3 +120,34 @@ def test_autonomous_provider_prefers_complete_subject_match(monkeypatch):
     queues={"stock":[SimpleNamespace(text="cable",extra={})],
             "commons":[SimpleNamespace(text="equipment",extra={"source_title":"fiber optic cable"})]}
     assert theme_provider_sequence(["stock","commons"],queues,{"fiber","optic","cable"})==["commons","stock"]
+
+
+def test_duck_research_disambiguates_toys_and_requires_mechanism():
+    from question_grounding import reference_relevant, research_family
+    from research_fallback import mechanism_queries
+    topic="Why do ducks float on water?"
+    assert research_family(topic)=="duck_buoyancy"
+    assert not reference_relevant(topic,"Rubber duck","A rubber duck is a toy with a flat base that floats.")
+    assert not reference_relevant(topic,"Musk duck","Musk ducks have webbed feet and float low in water.")
+    assert reference_relevant(topic,"Duck buoyancy","Duck feathers trap air and help ducks float on the surface.")
+    assert "buoyancy" in mechanism_queries(topic)[0]
+    assert research_family("Why do rubber ducks float?") is None
+    assert not mechanism_queries("Why do rubber ducks float?")
+
+def test_duck_live_reference_parses_returned_paragraphs():
+    from research_fallback import university_sources
+    # Synthetic HTTP fixture; no fabricated passages enter production.
+    html=b"<p>Duck feathers trap air to help ducks float on water. Air sacs also contribute to buoyancy in the water, so the birds can rest on the surface.</p><p>Unrelated navigation.</p>"
+    class Response:
+        status_code=200
+        def __enter__(self): return self
+        def __exit__(self,*args): return False
+        def iter_content(self,*args): yield html
+    class Client:
+        def get(self,url,**kwargs):
+            assert url.startswith("https://sandiegozoowildlifealliance.org/")
+            return Response()
+    rows=university_sources(Client(),"Why do ducks float on water?")
+    assert len(rows)==1
+    assert "trap air" in rows[0]["excerpt"]
+    assert "Unrelated navigation" not in rows[0]["excerpt"]
