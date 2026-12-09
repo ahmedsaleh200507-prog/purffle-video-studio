@@ -20,3 +20,26 @@ def test_review_does_not_accept_string_boolean():
     with pytest.raises(ValueError):
         review_result({"passed":"yes","reason":"unsupported"})
     assert review_result({"passed":False,"reason":"unsupported"})["passed"] is False
+
+
+def test_topic_guard_rejects_unrelated_animal():
+    from long_coverage import check_outline_topic
+    rows=[dict(title=f"Elephant observation {i}",visual_subject="elephant",
+               visual_search_query="elephant herd") for i in range(8)]
+    assert len(check_outline_topic({"sections":rows},"The secret world of elephants"))==8
+    rows[3]["visual_subject"]="jellyfish"
+    rows[3]["visual_search_query"]="jellyfish swimming"
+    with pytest.raises(ValueError,match="unrelated visible subject"):
+        check_outline_topic({"sections":rows},"The secret world of elephants")
+
+def test_landscape_black_detection_blocks_checkpoint(monkeypatch):
+    from long_coverage import check_landscape_black
+    from types import SimpleNamespace
+    import subprocess
+    monkeypatch.setattr(subprocess,"run",lambda *a,**kw: SimpleNamespace(
+        returncode=0,stderr="black_start:1.0 black_end:2.1 black_duration:1.1"))
+    with pytest.raises(RuntimeError,match="long_landscape_black"):
+        check_landscape_black("example.mp4")
+    monkeypatch.setattr(subprocess,"run",lambda *a,**kw: SimpleNamespace(
+        returncode=0,stderr="frame=200"))
+    assert check_landscape_black("example.mp4")
