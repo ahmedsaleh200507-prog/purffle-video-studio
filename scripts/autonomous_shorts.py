@@ -99,15 +99,22 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
     if not actual[1]:
         actual=plan or (topic,())
     english,queries=actual
+    # Keep a known mechanism query anchored to the user's original question,
+    # even if a model proposes a different meaning of an animal name.
+    from research_fallback import mechanism_queries
+    focused_queries=mechanism_queries(topic)
+    if focused_queries:
+        queries=tuple(dict.fromkeys((*focused_queries,*queries)))[:5]
+        actual=(english,queries)
     # Entertainment-first reference mode: try readable background material
     # before specialist abstracts. If unavailable, keep the full existing
     # retrieval path. This does not bypass factual review.
     if os.getenv("PURFFLE_CASUAL_FACTS")=="1" and not exclude_urls:
         try:
-            general=discover_evidence(english or topic,"en",exclude_urls=exclude_urls,
+            general=discover_evidence(topic if language=="en" else english or topic,"en",exclude_urls=exclude_urls,
                 extra_queries=tuple(queries),live_only=True,prefer_general_context=True)
             if any(str(s.get("excerpt","")).strip() for s in general.sources):
-                print("[CASUAL FACTS] general reference retrieved",flush=True)
+                print("[CASUAL FACTS] general reference retrieved", [str(s.get("title",""))[:120] for s in general.sources],flush=True)
                 return Evidence(topic,tuple(general.sources),METHOD),actual
         except Exception as exc:
             print("[CASUAL FACTS] general reference fallback",type(exc).__name__,flush=True)
