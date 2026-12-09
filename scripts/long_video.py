@@ -168,7 +168,7 @@ def real_word_captions(speech, chapter_start):
     return captions
 
 
-def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
+def narrate(data,work,language="en",checkpoint=None,scene_groups=None,*,enforce_total=True,key_prefix="voice"):
     if language not in ("en","de"):
         raise RuntimeError("Only English or German long documentaries are supported")
     from local_voice import synthesize as piper_synthesize
@@ -180,7 +180,7 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
         text=c["narration"]
         from local_voice import provenance
         identity=[text,language,provenance(language)["model_sha256"]]
-        key=f"voice-{i+1:02d}"
+        key=f"{key_prefix}-{i+1:02d}"
         saved=checkpoint.get_file(key,identity,".wav") if checkpoint else None
         if saved:
             import wave
@@ -225,7 +225,7 @@ def narrate(data,work,language="en",checkpoint=None,scene_groups=None):
         print(f"[VOICE] language={language} chapter={i+1}/{len(data)} "
               f"seconds={duration:.1f}",flush=True)
     minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
-    if not minimum<=offset<=maximum:
+    if enforce_total and not minimum<=offset<=maximum:
         raise RuntimeError(
             f"Real {language} narration duration={offset:.1f}s "
             f"outside {minimum}-{maximum}s; no silent padding")
@@ -313,7 +313,7 @@ def long_visual_verifier(path, metadata, need, *, matcher=None,
 
 
 def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
-               bank=None, reused=None, chapter=None, single_shot=False):
+               bank=None, reused=None, chapter=None, single_shot=False, collect_partial=False):
     """Pick real licensed HD footage: new sources first, verified unused spans last.
 
     A prior 10-minute Fire and Ice run failed at chapter 13 despite 12 fully
@@ -341,6 +341,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
     attempts, max_attempts, max_per_query, max_per_provider = (0, 14, 8, 2) if single_shot else (0, 60, 24, 3)
     if adaptive:
         max_attempts,max_per_query,max_per_provider=90,30,5
+        if collect_partial:
+            max_attempts,max_per_query,max_per_provider=48,20,5
     expected_subject = long_expected_subject(index, topic, chapter)
     from era_policy import scene_era, footage_allowed
     era = scene_era(chapter)
@@ -407,7 +409,7 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         from long_sentence_plan import crop_proof
                         from media_validation import SceneMatcher
                         crop_check=crop_proof(path,visual_span,expected_subject,
-                            chapter["visual_search_query"],SceneMatcher(threshold=.22))
+                            expected_subject if collect_partial else chapter["visual_search_query"],SceneMatcher(threshold=.22))
                     lic = candidate.extra["license"]
                     credit = {
                         "source": candidate.source, "id": candidate.id,
@@ -454,6 +456,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
         if attempts >= max_attempts:
             break
     if adaptive:
+        if collect_partial:
+            return chosen
         allocation=allocate_picture_seconds([x[2]["verified_capacity"] for x in chosen],chapter_seconds)
         if allocation is not None:
             for item,seconds in zip(chosen,allocation): item[2]["shot_seconds"]=seconds
@@ -664,6 +668,8 @@ def main():
     work.mkdir(parents=True,exist_ok=True)
     from long_audience import enabled,CHAPTERS,MIN_SECONDS,MAX_SECONDS
     adaptive=enabled()
+    from long_coverage import enabled as coverage_enabled
+    v3=coverage_enabled()
     report={"mode":"long_video","status":"failed","mp4":None,"topic":a.topic,
             "language":a.language,"target_duration":None if adaptive else 600,"resolution":"1920x1080"}
     from production_checkpoint import Checkpoint,digest,write
@@ -682,13 +688,18 @@ def main():
             print("[LONG SOURCES READY]", confirm_long_stock_sources(registry), flush=True)
         except RuntimeError as exc:
             print("[LONG SOURCES FALLBACK]", str(exc), flush=True)
-        stage="script"
+        stage="coverage_first" if v3 else "script"
         identity=[a.topic,a.language]
-        text=checkpoint.get("complete-script",identity)
-        if text is None:
-            text=chapters(a.topic,a.language)
+        pools=None
+        if v3:
+            from long_coverage import prepare
+            text,audio,subs,voice_seconds,pools=prepare(a.topic,a.language,work,output,checkpoint,registry,find_stock,narrate,run)
         else:
-            print("[SCRIPT RESUME] complete script",flush=True)
+            text=checkpoint.get("complete-script",identity)
+            if text is None:
+                text=chapters(a.topic,a.language)
+            else:
+                print("[SCRIPT RESUME] complete script",flush=True)
         from long_quality_gate import verify_narration
         preliminary_qa=verify_narration(text,a.language)
         checkpoint.put("complete-script",identity,text)
@@ -696,7 +707,8 @@ def main():
         save(output/"script-quality.json",preliminary_qa)
         stage="fixed_piper_voice"
         scene_groups={} if not adaptive and os.getenv("PURFFLE_TIMED_LONG_SCENES","0")=="1" else None
-        audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups)
+        if not v3:
+            audio,subs,voice_seconds=narrate(text,work,a.language,checkpoint=checkpoint,scene_groups=scene_groups)
         with (output/"captions.srt").open("w",encoding="utf8") as f:
             for j,(start,end,line) in enumerate(subs,1):
                 f.write(f"{j}\n{srt_time(start)} --> {srt_time(end)}\n{line}\n\n")
@@ -814,6 +826,8 @@ def main():
                         clips.append(clip)
                     visual_plan_report[-1]["state"]="timed_review" if was_recovery else "timed_real_video"
                     save(output/"timed-visual-plan.json",visual_plan_report)
+                elif v3:
+                    clips=pools[i]
                 else:
                     clips=find_stock(i,seconds,used,work,registry=registry,topic=a.topic,
                                      bank=stock_bank,reused=reused_source_ids,chapter=text[i])
@@ -863,7 +877,7 @@ def main():
         report.update(resumed_chapters=resumed_chapters,failed_chapters=failed_chapters,
                       completed_chapters=len(scenes))
         save(output/"credits.json",credits)
-        if failed_chapters or len(scenes)!=(CHAPTERS if adaptive else 14):
+        if failed_chapters or len(scenes)!=(len(text) if v3 else CHAPTERS if adaptive else 14):
             raise RuntimeError("documentary has missing chapters; verified completed chapters saved: "+str(failed_chapters))
         if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1" and any(c.get("media_type","video")!="video" for c in credits):
             raise RuntimeError("long_real_video_required: nonvideo source in final credits")
@@ -872,6 +886,8 @@ def main():
         finish(scenes,output/"captions.srt",final,work)
         duration,width,height,audible=probe(final)
         minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+        if v3:
+            from long_coverage import MIN_SECONDS as minimum
         if not (minimum<=duration<=maximum and width==1920 and height==1080 and audible):
             raise RuntimeError("Final video failed measured duration/1080p/audio validation")
         stage="full_timeline_qa"
