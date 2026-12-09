@@ -2,6 +2,8 @@ name: '02 - Long Video Maker (1-10 videos, EN/DE, 16:9)'
 run-name: "Purffle Long Documentaries | Batch #${{ github.run_number }}"
 
 on:
+  push:
+    branches: [validation/theme-best-of-montage]
   workflow_dispatch:
     inputs:
       video_1:
@@ -53,6 +55,7 @@ permissions:
 # No workflow-wide concurrency group: GitHub may cancel older pending batches.
 jobs:
   long-video:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[long-documentary-test]')
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
     timeout-minutes: 330
@@ -95,6 +98,7 @@ jobs:
       PURFFLE_SIGLIP_REVIEW: '1'
       PURFFLE_VLM_SHADOW: '1'
       PURFFLE_TIMED_LONG_SCENES: '1'
+      PURFFLE_LONG_REAL_VIDEO_ONLY: ${{ github.event_name == 'push' && '1' || '0' }}
       PURFFLE_LONG_LLM_PRIMARY: ${{ vars.PURFFLE_LONG_LLM_PRIMARY || 'gemini' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
@@ -120,7 +124,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && matrix.slot == 1 && 'en|How volcanoes shape our planet' || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary
@@ -311,6 +315,9 @@ jobs:
           report=json.loads((root/'report.json').read_text())
           assert report['status'] in ('ok','review') and report['language']==os.environ['EXPECT_LANGUAGE']
           publication=json.loads((root/'documentary-quality.json').read_text())
+          if os.getenv('PURFFLE_LONG_REAL_VIDEO_ONLY')=='1':
+              credits=json.loads((root/'credits.json').read_text())
+              assert credits and all(c.get('media_type','video')=='video' for c in credits), 'nonvideo asset in real-video-only test'
           assert publication['spoken_words']>=1200
           if report['status']=='ok':
               assert publication['publication_quality']=='narrated_real_footage_validated'
@@ -355,6 +362,7 @@ jobs:
             long_video_output/result/output-qa.json
             long_video_output/result/completed-chapters.json
             long_video_output/result/timed-visual-plan.json
+            long_video_output/result/media-mix.json
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
