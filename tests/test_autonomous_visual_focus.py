@@ -65,3 +65,34 @@ def test_behavior_rank_requires_observed_frame_description():
     assert behavior_bonus(topic,{})==0
     assert behavior_bonus(topic,{"visual_language_review":{"models":{"qwen":{"state":"observed","caption":"A peacock spreads its tail feathers."}}}})>0
     assert behavior_bonus(topic,{"visual_language_review":{"models":{"qwen":{"state":"observed","caption":"A peacock is not spreading its tail."}}}})==0
+
+
+def test_gecko_identity_and_action_searches():
+    from autonomous_visual_focus import wrong_subject
+    t="How do geckos climb walls?"
+    assert family(t)=="gecko"
+    assert wrong_subject(t,"chameleon walking on branch")
+    assert wrong_subject(t,"green iguana")
+    assert not wrong_subject(t,"gecko climbing a wall")
+    assert not allowed_plan(t,"lizard","lizard on rock")
+    assert all(allowed_plan(t,p["object"],p["visual_search_query"]) for p in plans(t))
+    assert explicit_conflict(t,["a chameleon","an iguana"])
+
+def test_specific_action_bonus_and_bright_opening():
+    from autonomous_visual_focus import behavior_bonus
+    from opening_impact import daylight_opening_bonus
+    def observed(caption):
+        return {"visual_language_review":{"models":{"qwen":{"state":"observed","caption":caption}}}}
+    assert behavior_bonus("Why do flamingos stand on one leg?",observed("A flamingo on one leg."))>0
+    assert behavior_bonus("Why do dolphins jump out of water?",observed("A dolphin swimming underwater."))==0
+    assert behavior_bonus("Why do dolphins jump out of water?",observed("A dolphin leaping above water."))>0
+    bright={"brightness":110,"second_frame_brightness":105,"color_spread":30}
+    dark={"brightness":18,"second_frame_brightness":20,"color_spread":10}
+    assert daylight_opening_bonus("Why do hot air balloons rise?",bright)>daylight_opening_bonus("Why do hot air balloons rise?",dark)
+    assert daylight_opening_bonus("Why do owls fly at night?",bright)==0
+
+def test_balanced_pacing_target_preserves_fallback():
+    from theme_montage import balanced_picture_pool, usable_picture_pool
+    assert usable_picture_pool([20],20)
+    assert not balanced_picture_pool([20],20)
+    assert balanced_picture_pool([5,5,5,5,5],20)
