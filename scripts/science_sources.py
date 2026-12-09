@@ -447,6 +447,11 @@ def discover_evidence(topic: str, language="en", *, session=None, exclude_urls=(
     if family:
         from research_fallback import university_sources
         primary = university_sources(client, topic, exclude_urls=excluded)
+        if family=="duck_buoyancy" and primary:
+            # Directly relevant, readable evidence beats broad encyclopedia
+            # matches in both the casual and specialist paths.
+            print("[RESEARCH DIRECT REFERENCE]",primary[0]["title"],flush=True)
+            return Evidence(str(topic),tuple(primary[:3]),"model_screened_reference")
         if family != "autumn_leaf_color" or not primary:
             primary += europe_pmc_sources(client, topic, lang, exclude_urls=excluded)
         if primary and not prefer_general_context:
