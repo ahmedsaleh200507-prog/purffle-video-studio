@@ -557,6 +557,8 @@ def render_scene(i,audio,duration,stock,work):
         credit.setdefault("media_type","video")
         dest=shotdir/f"shot-{j:02d}.mp4"
         if credit.get("media_type")=="photo":
+            if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1":
+                raise RuntimeError("long_real_video_required: still photo fallback disabled")
             run(["ffmpeg","-hide_banner","-nostdin","-y","-loglevel","error",
                 "-loop","1","-framerate","30","-i",str(path),"-frames:v",str(round(wanted*30)),
                 "-an","-vf","scale=1920:1080,setsar=1,format=yuv420p","-threads","2",
@@ -687,6 +689,8 @@ def main():
             write(manifest,completed_manifest)
         for i,(wav,seconds) in enumerate(audio):
             chapter_identity=[text[i],digest(wav),a.language]
+            if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1":
+                chapter_identity.append("real_video_only_v1")
             key=f"chapter-{i+1:02d}"
             saved=checkpoint.get_file(key,chapter_identity,".mp4")
             if saved:
@@ -769,6 +773,8 @@ def main():
                                 continue
                             for item in split:
                                 used.discard((item[2]["source"],str(item[2]["id"])))
+                            if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1":
+                                raise RuntimeError("long_real_video_required: no complete verified moving shot") from shot_error
                             print("[TIMED SHOT PHOTO RECOVERY]",i+1,shot["index"],flush=True)
                             photos=stills({**shot,"topic":a.topic},i*10+shot["index"],work,still_ids,
                                          size=(1920,1080),limit=1,require_verified=True)
@@ -791,8 +797,8 @@ def main():
                 print("[LONG CHAPTER RECOVERY]", i+1, type(exc).__name__, flush=True)
                 stage=f"recover_chapter_{i+1}"
                 try:
-                    if timed_plan:
-                        raise RuntimeError("Timed scene missing; retry from checkpoint")
+                    if timed_plan or os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1":
+                        raise RuntimeError("Real moving scene missing; retry from checkpoint")
                     scene,chapter_credits=render_recovery(
                         i+1,wav,seconds,{**text[i],"topic":a.topic},work,still_ids,run)
                     was_recovery=True
@@ -831,6 +837,8 @@ def main():
         save(output/"credits.json",credits)
         if failed_chapters or len(scenes)!=14:
             raise RuntimeError("documentary has missing chapters; verified completed chapters saved: "+str(failed_chapters))
+        if os.getenv("PURFFLE_LONG_REAL_VIDEO_ONLY")=="1" and any(c.get("media_type","video")!="video" for c in credits):
+            raise RuntimeError("long_real_video_required: nonvideo source in final credits")
         stage="final_mp4"
         final=output/"long-video.mp4"
         finish(scenes,output/"captions.srt",final,work)
