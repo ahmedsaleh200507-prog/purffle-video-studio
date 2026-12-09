@@ -102,7 +102,7 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
     # Entertainment-first reference mode: try readable background material
     # before specialist abstracts. If unavailable, keep the full existing
     # retrieval path. This does not bypass factual review.
-    if os.getenv("PURFFLE_CASUAL_FACTS")=="1":
+    if os.getenv("PURFFLE_CASUAL_FACTS")=="1" and not exclude_urls:
         try:
             general=discover_evidence(english or topic,"en",exclude_urls=exclude_urls,
                 extra_queries=tuple(queries),live_only=True,prefer_general_context=True)
