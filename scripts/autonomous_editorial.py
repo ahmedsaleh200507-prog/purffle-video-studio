@@ -41,7 +41,7 @@ def casual_facts_brief():
         "Three beats: a surprising specific first sentence, a simple reason in one or two sentences, "
         "and a short satisfying ending. Aim for 25-45 everyday words. "
         "Use familiar concrete words, active verbs and natural rhythm. Skip paper names, research methods, "
-        "Latin names, jargon, definitions and unnecessary statistics. "
+        "Latin names, jargon, definitions and unnecessary statistics. Say "staying warm" instead of "thermoregulation", and "getting too cold" instead of "hypothermia". "
         "Use a playful comparison only if it preserves the meaning. "
         "Pick one interesting fact that the retrieved evidence supports. No made-up claims, fake certainty or clickbait. "
         "If scientists are unsure, say 'may' or 'one reason could be'. "
@@ -101,7 +101,7 @@ def readability_advisories(lines, language="en"):
     if not str(language).lower().startswith("en"):
         return {}
     text=" ".join(lines).casefold()
-    phrases=re.findall(r"\b(?:elongated filaments?|frictional noise|dry lubricant|aerodynamic noise|air turbulence|qualitative emergence|roughness.flow relationships?|signal integrity|sensory system|quantified|underpins?|oviposition|chemosensory|morpholog\w*|physiolog\w*)\b",text)
+    phrases=re.findall(r"\b(?:elongated filaments?|frictional noise|dry lubricant|aerodynamic noise|air turbulence|qualitative emergence|roughness.flow relationships?|signal integrity|sensory system|quantified|underpins?|oviposition|chemosensory|morpholog\w*|physiolog\w*|thermoregulation|hypothermia|vasoconstriction|sexual selection|plumage|ruptures?)\b",text)
     long_sentences=[s for s in re.split(r"[.!?]+",text) if len(s.split())>23]
     result={}
     if phrases:
