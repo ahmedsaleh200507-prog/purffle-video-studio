@@ -260,6 +260,10 @@ def explicit_subject_metadata_conflict(topic, metadata):
 
 def animal_metadata_conflict(topic, metadata):
     """Explicit wrong species tags cannot be rescued by a generic herd score."""
+    from autonomous_shorts import enabled as autonomous_enabled
+    from autonomous_visual_focus import wrong_subject
+    if autonomous_enabled() and wrong_subject(topic,metadata):
+        return True
     from question_grounding import animal_subjects
     from topic_footage import words,polar_bear_topic
     if polar_bear_topic(topic):
