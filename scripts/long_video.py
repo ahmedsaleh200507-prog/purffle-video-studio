@@ -433,6 +433,10 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                             narration_group=chapter["index"],spoken_text=chapter["narration"],
                             start_frame=chapter["start_frame"],end_frame=chapter["end_frame"])
                     if adaptive:
+                        if collect_partial:
+                            from long_coverage import check_landscape_black
+                            # Native landscape source is screened again after the exact 16:9 crop.
+                            check_landscape_black(path,visual_span)
                         credit.update(landscape_crop_proof=crop_check,media_type="video",verified_capacity=visual_span)
                     seen.add(key)
                     chosen.append((path, duration, credit))
@@ -739,6 +743,9 @@ def main():
                     dur,w,h,audible=probe(saved_path)
                     if abs(dur-seconds)>.75 or (w,h)!=(1920,1080) or not audible:
                         saved=None
+                    elif v3:
+                        from long_coverage import check_landscape_black
+                        check_landscape_black(saved_path)
                 except Exception:
                     saved=None
             if saved:
@@ -857,6 +864,9 @@ def main():
                 if abs(dur-seconds)>.75 or (w,h)!=(1920,1080) or not audible:
                     raise RuntimeError("chapter checkpoint failed duration/HD/audio")
                 run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(scene),"-f","null","-"],240)
+                if v3:
+                    from long_coverage import check_landscape_black
+                    check_landscape_black(scene)
                 saved_path=checkpoint.store_file(key,chapter_identity,scene,
                     {"credits":chapter_credits,"recovery":was_recovery})
                 scenes.append(saved_path)
