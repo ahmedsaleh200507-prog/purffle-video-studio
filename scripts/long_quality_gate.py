@@ -22,9 +22,11 @@ class DocumentaryQualityError(RuntimeError):
 def verify_narration(chapters, language: str = "en") -> dict:
     from long_audience import enabled,CHAPTERS,MIN_WORDS
     adaptive=enabled()
-    count=CHAPTERS if adaptive else 14
-    if not isinstance(chapters, list) or len(chapters) != count:
-        raise DocumentaryQualityError(f"long_requires_{count}_substantive_chapters")
+    from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_WORDS as COVERAGE_WORDS,MIN_CHAPTER_WORDS
+    v3=coverage_enabled()
+    count=len(chapters) if v3 and isinstance(chapters,list) else CHAPTERS if adaptive else 14
+    if not isinstance(chapters,list) or (not MIN_CHAPTERS<=count<=CHAPTERS if v3 else len(chapters)!=count):
+        raise DocumentaryQualityError("long_requires_substantive_chapters")
     utterances = []
     titles = []
     counts = []
@@ -34,7 +36,7 @@ def verify_narration(chapters, language: str = "en") -> dict:
         line = " ".join(str(c.get("narration", "")).split())
         title = " ".join(str(c.get("title", "")).split()).casefold()
         words = re.findall(r"\b[\wÄÖÜäöüß'-]+\b", line, re.UNICODE)
-        if len(words) < (70 if adaptive else 80):
+        if len(words) < (MIN_CHAPTER_WORDS if v3 else 70 if adaptive else 80):
             raise DocumentaryQualityError(
                 f"chapter_{i+1}_has_only_{len(words)}_spoken_words")
         utterances.append(" ".join(words).casefold())
@@ -57,7 +59,7 @@ def verify_narration(chapters, language: str = "en") -> dict:
                 raise DocumentaryQualityError(
                     f"long_repetitive_chapters_{j+1}_and_{i+1}")
     total = sum(counts)
-    minimum=MIN_WORDS if adaptive else 1200
+    minimum=COVERAGE_WORDS if v3 else MIN_WORDS if adaptive else 1200
     if total < minimum:
         raise DocumentaryQualityError(
             f"long_only_{total}_spoken_words_need_at_least_{minimum}")
@@ -75,7 +77,9 @@ def verify_finished(video, chapters, credits, *, language="en") -> dict:
                 and c.get("source") and c.get("id") is not None]
     unique = {(c["source"], str(c["id"])) for c in verified}
     from long_audience import enabled,CHAPTERS
-    if len(verified) < (CHAPTERS if enabled() else 14) or len(unique) < (CHAPTERS if enabled() else 10):
+    from long_coverage import enabled as coverage_enabled
+    required=len(chapters) if coverage_enabled() else CHAPTERS if enabled() else 10
+    if len(verified) < (required if coverage_enabled() or enabled() else 14) or len(unique) < required:
         raise DocumentaryQualityError(
             f"long_insufficient_real_video_variety_verified={len(verified)}"
             f"_unique={len(unique)}")
