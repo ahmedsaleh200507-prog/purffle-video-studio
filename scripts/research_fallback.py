@@ -6,6 +6,8 @@ from urllib.parse import quote
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
     rules=(
+        (r"\b(?:ducks?|ducklings?|enten?)\b.*\b(?:float\w*|sink\w*|buoyan\w*|schwimm\w*|auftrieb)\b",
+         ("duck buoyancy feathers trapped air","waterfowl buoyancy air sacs","duck floating water surface physiology")),
         (r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",
          ("exercise related transient abdominal pain","side stitch running cause","ETAP parietal peritoneum review")),
         (r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",
@@ -174,7 +176,10 @@ def europe_pmc_sources(client, topic, language="en", *, exclude_urls=(), extra_q
         return []
     # Broad subject + scientific mechanism, rather than requiring every word
     # from a conversational title to occur in a research abstract.
-    if family == "fungal_ant":
+    if family == "duck_buoyancy":
+        queries = ('TITLE_ABS:duck AND (TITLE_ABS:buoyancy OR TITLE_ABS:plumage OR TITLE_ABS:"body density")',
+                   'TITLE_ABS:waterfowl AND TITLE_ABS:buoyancy')
+    elif family == "fungal_ant":
         queries = ('EXT_ID:29114054 AND SRC:MED OR EXT_ID:31400384 AND SRC:MED OR EXT_ID:31315924 AND SRC:MED',
                    'TITLE_ABS:Ophiocordyceps AND (TITLE_ABS:ant OR TITLE_ABS:ants)')
     elif family == "mantis_light":
@@ -303,6 +308,10 @@ def university_sources(client, topic, *, exclude_urls=()):
     from question_grounding import research_family
     result = _university_sources_once(client, topic, exclude_urls=exclude_urls)
     primary = "https://science.nasa.gov/moon/eclipses/"
+    if not result and research_family(topic) == "duck_buoyancy":
+        zoo="https://sandiegozoowildlifealliance.org/story-hub/zoonooz/just-ducky"
+        if zoo not in exclude_urls:
+            return _university_sources_once(client,topic,exclude_urls=(*exclude_urls,zoo))
     if not result and research_family(topic) == "lunar_red" and primary not in exclude_urls:
         return _university_sources_once(client, topic, exclude_urls=(*exclude_urls, primary))
     if research_family(topic) == "autumn_leaf_color":
@@ -326,7 +335,16 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
     from html.parser import HTMLParser
     import requests
     family = research_family(topic)
-    if family == "elephant_bees":
+    if family == "duck_buoyancy":
+        candidates=(
+            ("https://sandiegozoowildlifealliance.org/story-hub/zoonooz/just-ducky","Duck buoyancy and feather adaptations — San Diego Zoo Wildlife Alliance"),
+            ("https://mdc.mo.gov/blogs/discover-nature-notes/water-ducks-back","Water Off a Duck's Back — Missouri Department of Conservation"),
+        )
+        selected=next(((u,t) for u,t in candidates if u not in exclude_urls),None)
+        if not selected:
+            return []
+        url,title=selected
+    elif family == "elephant_bees":
         url="https://www.biology.ox.ac.uk/publication/260664/ora-hyrax"
         title="African elephants run from the sound of disturbed bees — Oxford Biology"
     elif family == "mantis_light":
@@ -400,7 +418,10 @@ def _university_sources_once(client, topic, *, exclude_urls=()):
                 chunks.append(chunk)
         parser=Paragraphs()
         parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
-        if family == "elephant_bees":
+        if family == "duck_buoyancy":
+            from question_grounding import answer_signal
+            relevant=[row for row in parser.rows if answer_signal(topic,row)]
+        elif family == "elephant_bees":
             from question_grounding import answer_signal
             relevant=[row for row in parser.rows if re.search(r"elephant",row,re.I) and answer_signal(topic,row)]
         elif family == "mantis_light":
