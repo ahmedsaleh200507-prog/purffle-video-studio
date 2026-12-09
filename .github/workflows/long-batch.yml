@@ -100,6 +100,7 @@ jobs:
       PURFFLE_TIMED_LONG_SCENES: '1'
       PURFFLE_LONG_REAL_VIDEO_ONLY: '1'
       PURFFLE_LONG_AUDIENCE_V2: '1'
+      PURFFLE_LONG_COVERAGE_V3: '1'
       PURFFLE_LONG_LLM_PRIMARY: ${{ vars.PURFFLE_LONG_LLM_PRIMARY || 'gemini' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
@@ -135,20 +136,37 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
+      - name: Install FFmpeg if absent
+        if: steps.selected.outputs.render == 'true'
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg
+          fi
+          ffprobe -version | head -n 1
+
+      - name: Install pinned media, German Piper and science dependencies
+        if: steps.selected.outputs.render == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'torch==2.6.0+cpu' 'torchvision==0.21.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-dev.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
+
       - name: Test long documentary languages, adaptive plan and slot isolation
+        id: preflight
         if: steps.selected.outputs.render == 'true'
         env:
           PURFFLE_LONG_AUDIENCE_V2: '0'
+          PURFFLE_LONG_COVERAGE_V3: '0'
           PURFFLE_LONG_REAL_VIDEO_ONLY: '0'
         run: |
           python -m compileall -q scripts
           python scripts/long_video.py --self-test
           python -m pip install 'pytest>=8,<10'
-          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py
+          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py tests/test_long_coverage.py
 
       - name: Check fixed Piper Joe/Thorsten policy
         if: steps.selected.outputs.render == 'true'
-        continue-on-error: true
         env:
           VOICE_LANGUAGE: ${{ steps.selected.outputs.language }}
           LONG_TOPIC: ${{ steps.selected.outputs.topic }}
@@ -164,24 +182,6 @@ jobs:
           print("[GERMAN VOICE] pinned CC0 Thorsten model; no voice switching")
           PY
           fi
-
-      - name: Install FFmpeg if absent
-        if: steps.selected.outputs.render == 'true'
-        continue-on-error: true
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get -o Acquire::Retries=3 update -qq
-            sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg
-          fi
-          ffprobe -version | head -n 1
-
-      - name: Install pinned media, German Piper and science dependencies
-        if: steps.selected.outputs.render == 'true'
-        continue-on-error: true
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install 'torch==2.6.0+cpu' 'torchvision==0.21.0+cpu' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -r requirements-dev.txt 'jsonschema>=4.20,<5' 'sentencepiece>=0.2,<1'
 
       - name: Restore shared CPU voice and visual model cache
         if: steps.selected.outputs.render == 'true'
@@ -228,7 +228,7 @@ jobs:
         run: timeout 12600 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Retry unfinished chapters from checkpoint once
-        if: always() && steps.selected.outputs.render == 'true'
+        if: always() && steps.selected.outputs.render == 'true' && steps.preflight.outcome == 'success'
         continue-on-error: true
         env:
           LONG_TOPIC: ${{ steps.selected.outputs.topic }}
@@ -323,13 +323,15 @@ jobs:
               assert credits and all(c.get('media_type','video')=='video' for c in credits), 'nonvideo asset in real-video-only test'
           adaptive=os.getenv('PURFFLE_LONG_AUDIENCE_V2')=='1'
           from long_audience import MIN_SECONDS,MAX_SECONDS,MIN_WORDS,CHAPTERS
-          assert publication['spoken_words'] >= (MIN_WORDS if adaptive else 1200)
+          from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_SECONDS as COVERAGE_MIN,MIN_WORDS as COVERAGE_WORDS
+          v3=coverage_enabled()
+          assert publication['spoken_words'] >= (COVERAGE_WORDS if v3 else MIN_WORDS if adaptive else 1200)
           if adaptive:
-              assert publication['chapters']==CHAPTERS
+              assert MIN_CHAPTERS<=publication['chapters']<=CHAPTERS if v3 else publication['chapters']==CHAPTERS
               assert report['status']=='ok'
           if report['status']=='ok':
               assert publication['publication_quality']=='narrated_real_footage_validated'
-              assert publication['unique_verified_source_videos'] >= (CHAPTERS if adaptive else 10)
+              assert publication['unique_verified_source_videos'] >= (publication['chapters'] if v3 else CHAPTERS if adaptive else 10)
               assert publication['long_silence_gaps_over_5_seconds']==0
           else:
               assert publication['publication_quality']=='review_mixed_media'
@@ -345,7 +347,7 @@ jobs:
           duration=float(info['format']['duration'])
           v=next(x for x in info['streams'] if x['codec_type']=='video')
           a=next(x for x in info['streams'] if x['codec_type']=='audio')
-          minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+          minimum,maximum=(COVERAGE_MIN,MAX_SECONDS) if v3 else (MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
           assert minimum<=duration<=maximum and (v['width'],v['height'])==(1920,1080)
           assert v['codec_name']=='h264' and a['codec_name']=='aac'
           assert not any(x['codec_type']=='subtitle' for x in info['streams'])
@@ -372,6 +374,7 @@ jobs:
             long_video_output/result/completed-chapters.json
             long_video_output/result/timed-visual-plan.json
             long_video_output/result/media-mix.json
+            long_video_output/result/coverage-first.json
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
