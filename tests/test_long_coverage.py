@@ -89,3 +89,21 @@ def test_shared_verifier_still_demands_actual_frame_proof():
     with pytest.raises(ValidationError,match="Visual scene mismatch"):
         long_visual_verifier(Path("owl.mp4"),"owl",8,matcher=Rejected(),
                             expected_subject="owl",visual_query="owl",subject_pool=True)
+
+
+def test_ten_minute_duration_contract():
+    from long_coverage import MIN_SECONDS,MAX_SECONDS,TARGET_SECONDS,MIN_CHAPTERS,MAX_CHAPTERS,MIN_WORDS,TARGET_BANK_SECONDS,chapter_target
+    assert (MIN_SECONDS,TARGET_SECONDS,MAX_SECONDS)==(540,600,660)
+    assert MIN_CHAPTERS==10 and MAX_CHAPTERS==14
+    assert MIN_WORDS>=1200
+    assert TARGET_BANK_SECONDS>=800
+    assert chapter_target(0,14,65)==pytest.approx(600/14)
+    assert chapter_target(540,1,65)==pytest.approx(60)
+    assert chapter_target(0,14,40)<40
+
+def test_repeated_chapters_are_rejected_before_voice():
+    from long_coverage import narration_overlap
+    text="A wolf moves through the forest with its family and communicates through different sounds."
+    assert narration_overlap(text,text)
+    assert narration_overlap("Listen closely. "+text,text)
+    assert not narration_overlap("Waterfalls erode rock as falling water carries sediment into a deep pool.",text)
