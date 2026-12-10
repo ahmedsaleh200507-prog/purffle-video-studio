@@ -95,6 +95,7 @@ jobs:
       PURFFLE_LOCAL_PROFILE: 'ranked'
       PURFFLE_WRITER_TEAM: '1'
       PURFFLE_RETENTION_MODEL_ROLES: '1'
+      PURFFLE_LONG_STORY_V6: '1'
       PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_SIGLIP_REVIEW: '1'
@@ -166,7 +167,7 @@ jobs:
           python -m compileall -q scripts
           python scripts/long_video.py --self-test
           python -m pip install 'pytest>=8,<10'
-          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py tests/test_long_coverage.py
+          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py tests/test_long_coverage.py tests/test_long_story_v6.py
 
       - name: Check fixed Piper Joe/Thorsten policy
         if: steps.selected.outputs.render == 'true'
@@ -228,7 +229,7 @@ jobs:
         env:
           LONG_TOPIC: ${{ steps.selected.outputs.topic }}
           LONG_LANGUAGE: ${{ steps.selected.outputs.language }}
-        run: timeout 12600 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+        run: timeout 14400 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Retry unfinished chapters from checkpoint once
         if: always() && steps.selected.outputs.render == 'true' && steps.preflight.outcome == 'success'
@@ -251,7 +252,7 @@ jobs:
           PY
           then exit 0; fi
           echo "[RESUME] One bounded retry; reuse only validated checkpoints"
-          timeout 3300 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+          timeout 4200 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Save Qwen files only if downloaded
         if: always() && steps.selected.outputs.render == 'true' && steps.qwen-cache.outputs.cache-hit != 'true' && hashFiles('.cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf') != ''
@@ -379,6 +380,7 @@ jobs:
             long_video_output/result/media-mix.json
             long_video_output/result/coverage-first.json
             long_video_output/result/shared-picture-pool.json
+            long_video_output/result/v6-story-report.json
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
