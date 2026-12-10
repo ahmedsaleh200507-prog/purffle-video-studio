@@ -359,6 +359,9 @@ def prepare(topic,language,work,output,checkpoint,registry,find_stock,narrate,ru
         ready,report=prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_stock,run,client)
     else:
         ready,report=prepare_separate(topic,language,work,output,checkpoint,registry,find_stock,run,client)
+    if os.getenv("PURFFLE_LONG_STORY_V6")=="1":
+        from long_story_v6 import produce
+        return produce(topic,language,work,output,checkpoint,narrate,client,ready,report,shared=bool(profile))
     return finish_grounded(topic,language,work,output,checkpoint,narrate,client,ready,report)
 
 def prepare_separate(topic,language,work,output,checkpoint,registry,find_stock,run,client):
@@ -448,9 +451,12 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
             break
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
+    v6=os.getenv("PURFFLE_LONG_STORY_V6")=="1"
+    from long_story_v6 import research_plan,chapter_references
+    fixed_plan=research_plan(subject,MAX_CHAPTERS) if v6 else None
     identity=[topic,subject,"coverage-v5-references"]
-    refs=checkpoint.get("shared-references",identity)
-    if refs is None:
+    refs=checkpoint.get("shared-references",identity) or []
+    if not refs and not fixed_plan:
         refs=references(bank_section,topic)
         if not refs:
             raise RuntimeError("no subject-grounded sources for shared bank")
@@ -472,7 +478,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
             out.append({"title":title,"visual_subject":subject,"visual_search_query":subject})
         return out
     plan_id=[topic,count,refs]
-    outline=checkpoint.get("shared-outline",plan_id)
+    outline=research_plan(subject,count) if fixed_plan else checkpoint.get("shared-outline",plan_id)
     if outline is None:
         outline=request(client,
             f"Plan exactly {count} distinct documentary chapters on {topic!r}, each suitable for about 45 seconds. "
@@ -485,16 +491,22 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         checkpoint.put("shared-outline",plan_id,outline)
     ready=[]
     for i,(section,group) in enumerate(zip(outline,groups)):
-        chapter_refs=references(section,topic)
-        combined=[]
-        for source in (chapter_refs+refs):
-            if not any(s["url"]==source["url"] and s["excerpt"]==source["excerpt"] for s in combined):
-                combined.append(source)
-        chapter_refs=combined[:6]
+        if v6:
+            chapter_refs=chapter_references(section,topic,checkpoint,references,refs)
+        else:
+            chapter_refs=references(section,topic)
+            combined=[]
+            for source in (chapter_refs+refs):
+                if not any(s["url"]==source["url"] and s["excerpt"]==source["excerpt"] for s in combined):
+                    combined.append(source)
+            chapter_refs=combined[:6]
         entry={"planned_chapter":i+1,"title":section["title"],"state":"picture_ready",
                "verified_seconds":round(capacity(group),2),"clip_count":len(group),
                "sources":chapter_refs,"visual_role":"illustrative_subject_only"}
         report.append(entry)
-        ready.append((i,section,chapter_refs,group,entry))
+        if chapter_refs:
+            ready.append((i,section,chapter_refs,group,entry))
+        else:
+            entry.update(state="omitted",reason="no actual retrieved chapter references")
     write(output/"coverage-first.json",report)
     return ready,report
