@@ -22,10 +22,10 @@ class DocumentaryQualityError(RuntimeError):
 def verify_narration(chapters, language: str = "en") -> dict:
     from long_audience import enabled,CHAPTERS,MIN_WORDS
     adaptive=enabled()
-    from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_WORDS as COVERAGE_WORDS,MIN_CHAPTER_WORDS
+    from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_WORDS as COVERAGE_WORDS,MIN_CHAPTER_WORDS,MAX_CHAPTERS
     v3=coverage_enabled()
     count=len(chapters) if v3 and isinstance(chapters,list) else CHAPTERS if adaptive else 14
-    if not isinstance(chapters,list) or (not MIN_CHAPTERS<=count<=CHAPTERS if v3 else len(chapters)!=count):
+    if not isinstance(chapters,list) or (not MIN_CHAPTERS<=count<=MAX_CHAPTERS if v3 else len(chapters)!=count):
         raise DocumentaryQualityError("long_requires_substantive_chapters")
     utterances = []
     titles = []
