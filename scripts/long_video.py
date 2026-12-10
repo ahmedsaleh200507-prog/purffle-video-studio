@@ -50,6 +50,8 @@ def long_visual_queries(index, topic="", chapter=None):
         subject = str(chapter.get("visual_subject") or "").strip()
         # Search visible chapter subject with a few common real-video tags.
         # All returned footage still passes metadata and local CLIP checks.
+        if chapter.get("shared_subject_pool"):
+            return list(dict.fromkeys(chapter["pool_queries"]))
         searches = [requested, subject]
         if subject and len(subject.split()) <= 3:
             searches += [subject + " nature", subject + " wildlife"]
@@ -265,7 +267,7 @@ def confirm_long_stock_sources(registry):
 
 
 def long_visual_verifier(path, metadata, need, *, matcher=None,
-                         expected_subject="volcano", visual_query=None):
+                         expected_subject="volcano", visual_query=None, subject_pool=False):
     """Reject mismatched real frames even when provider keywords say 'volcano'.
 
     This screening is only for 10-minute documentaries. Shorts keep their
@@ -290,6 +292,16 @@ def long_visual_verifier(path, metadata, need, *, matcher=None,
         subject, query = "volcano", "volcano mountain eruption"
     spec = SceneSpec(main_character="", object=subject, action="ambient",
                      visual_search_query=query)
+    if subject_pool:
+        # The caller independently requires the exact source-named visible
+        # subject. Ambient/action tags are not evidence of real-frame content.
+        from hybrid_visual import use_hybrid
+        with use_hybrid():
+            result=matcher.match(path,spec,metadata=metadata,duration=need)
+        if result.get("verification")!="local_clip_screening":
+            raise ValidationError("Long documentary visual-verifier proof missing")
+        result["visual_role"]="illustrative_subject_only"
+        return result
     try:
         result = matcher.match(path, spec, metadata=metadata, duration=need)
         result["visual_role"] = "direct_chapter_match"
@@ -338,11 +350,12 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
     chosen, attempted = [], set()
     from long_audience import enabled,allocate_picture_seconds
     adaptive=enabled() and not single_shot
+    shared=bool(collect_partial and chapter and chapter.get("shared_subject_pool"))
     attempts, max_attempts, max_per_query, max_per_provider = (0, 14, 8, 2) if single_shot else (0, 60, 24, 3)
     if adaptive:
         max_attempts,max_per_query,max_per_provider=90,30,5
         if collect_partial:
-            max_attempts,max_per_query,max_per_provider=48,20,5
+            max_attempts,max_per_query,max_per_provider=(160,45,14) if shared else (48,20,5)
     expected_subject = long_expected_subject(index, topic, chapter)
     from era_policy import scene_era, footage_allowed
     era = scene_era(chapter)
@@ -354,7 +367,12 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
         for provider in LONG_STOCK_PROVIDERS:
             provider_attempts = 0
             try:
-                candidates = reg.search(provider, query)[:40]
+                candidates = reg.search(provider, query)
+                if shared:
+                    # Provider registry prioritizes portrait sources for Shorts;
+                    # long-form must prioritize the available HD landscape encodes.
+                    candidates=sorted(candidates,key=lambda x:(int(getattr(x,"width",0) or 0)>=1280 and int(getattr(x,"height",0) or 0)>=720 and int(getattr(x,"width",0) or 0)>=int(getattr(x,"height",0) or 0),min(int(getattr(x,"width",0) or 0),int(getattr(x,"height",0) or 0))),reverse=True)
+                candidates=candidates[:80 if shared else 40]
             except Exception as exc:
                 print("[LONG PROVIDER UNAVAILABLE]", provider, type(exc).__name__, flush=True)
                 continue
@@ -375,7 +393,13 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                     terms = (("glacier", "glacial", "ice sheet")
                              if expected_subject == "glacier"
                              else ("volcan", "lava", "magma", "eruption", "crater"))
-                if not any(term in labels for term in terms):
+                actual_subject=expected_subject
+                if shared:
+                    from long_coverage import stock_subject
+                    actual_subject=stock_subject(topic,labels)
+                    if not actual_subject:
+                        continue
+                elif not any(term in labels for term in terms):
                     continue
                 if query_attempts >= max_per_query or attempts >= max_attempts:
                     break
@@ -395,7 +419,10 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                             or (duration < 2.5 if adaptive else duration * 1.5 < chapter_seconds / 4)):
                         continue
                     visual_span = min(duration-.1,12.0) if adaptive else min(duration, chapter_seconds if single_shot else chapter_seconds / 3)
-                    if chapter and chapter.get("visual_search_query"):
+                    if shared:
+                        visual=long_visual_verifier(path,candidate.text,visual_span,
+                            expected_subject=actual_subject,visual_query=actual_subject,subject_pool=True)
+                    elif chapter and chapter.get("visual_search_query"):
                         visual = long_visual_verifier(
                             path,candidate.text,visual_span,
                             expected_subject=expected_subject,
@@ -408,8 +435,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                     if single_shot or adaptive:
                         from long_sentence_plan import crop_proof
                         from media_validation import SceneMatcher
-                        crop_check=crop_proof(path,visual_span,expected_subject,
-                            expected_subject if collect_partial else chapter["visual_search_query"],SceneMatcher(threshold=.22))
+                        crop_check=crop_proof(path,visual_span,actual_subject,
+                            actual_subject if collect_partial else chapter["visual_search_query"],SceneMatcher(threshold=.22))
                     lic = candidate.extra["license"]
                     credit = {
                         "source": candidate.source, "id": candidate.id,
@@ -421,7 +448,7 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         "recorded_date": candidate.extra.get("recorded_date",""),
                         "era_policy": era,
                         "geography_evidence":geo,
-                        "subject": expected_subject, "chapter": index+1,
+                        "subject": actual_subject, "chapter": index+1,
                         "visual_check": visual["verification"],
                         "visual_score": visual.get("visual_score"),
                         "visual_role": visual.get("visual_role", "direct_chapter_match"),
@@ -438,6 +465,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                             # Native landscape source is screened again after the exact 16:9 crop.
                             check_landscape_black(path,visual_span)
                         credit.update(landscape_crop_proof=crop_check,media_type="video",verified_capacity=visual_span)
+                        if shared:
+                            credit["visual_role"]="illustrative_subject_only"
                     seen.add(key)
                     chosen.append((path, duration, credit))
                     if single_shot:
