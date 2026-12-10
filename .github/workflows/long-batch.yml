@@ -324,11 +324,11 @@ jobs:
               assert credits and all(c.get('media_type','video')=='video' for c in credits), 'nonvideo asset in real-video-only test'
           adaptive=os.getenv('PURFFLE_LONG_AUDIENCE_V2')=='1'
           from long_audience import MIN_SECONDS,MAX_SECONDS,MIN_WORDS,CHAPTERS
-          from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_SECONDS as COVERAGE_MIN,MIN_WORDS as COVERAGE_WORDS
+          from long_coverage import enabled as coverage_enabled,MIN_CHAPTERS,MIN_SECONDS as COVERAGE_MIN,MAX_SECONDS as COVERAGE_MAX,MAX_CHAPTERS,MIN_WORDS as COVERAGE_WORDS
           v3=coverage_enabled()
           assert publication['spoken_words'] >= (COVERAGE_WORDS if v3 else MIN_WORDS if adaptive else 1200)
           if adaptive:
-              assert MIN_CHAPTERS<=publication['chapters']<=CHAPTERS if v3 else publication['chapters']==CHAPTERS
+              assert MIN_CHAPTERS<=publication['chapters']<=MAX_CHAPTERS if v3 else publication['chapters']==CHAPTERS
               assert report['status']=='ok'
           if report['status']=='ok':
               assert publication['publication_quality']=='narrated_real_footage_validated'
@@ -348,7 +348,7 @@ jobs:
           duration=float(info['format']['duration'])
           v=next(x for x in info['streams'] if x['codec_type']=='video')
           a=next(x for x in info['streams'] if x['codec_type']=='audio')
-          minimum,maximum=(COVERAGE_MIN,MAX_SECONDS) if v3 else (MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
+          minimum,maximum=(COVERAGE_MIN,COVERAGE_MAX) if v3 else (MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
           assert minimum<=duration<=maximum and (v['width'],v['height'])==(1920,1080)
           assert v['codec_name']=='h264' and a['codec_name']=='aac'
           assert not any(x['codec_type']=='subtitle' for x in info['streams'])
