@@ -299,6 +299,9 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
                     f"in {LANGUAGES[language]}. Target {limit} spoken words, complete short natural sentences. "
                     f"Previously told facts (do NOT repeat): {previous[-18000:] or 'none'}. "
                     f"Later sections: {remaining or 'none; finish with a satisfying final insight'}. "
+                    "Write for an ordinary curious YouTube viewer, not a classroom. Use a vivid, supported observation first, not greetings or a broad introduction. "
+                    "Every few sentences add a genuinely new useful detail, a contrast or a causal explanation, not artificial suspense. "
+                    "Use concrete everyday words and short spoken sentences. Answer curiosity promptly and end on a supported memorable insight. "
                     "Open with a concrete surprising supported detail, explain why it matters, and move naturally forward. "
                     "Use ONLY factual claims supported by the reference excerpts below. No invented numbers, quotations, "
                     "eyewitness accounts, generic suspense, repeated introductions or unsupported claims. "
@@ -323,6 +326,23 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
         fitted=fit_pool(pool,seconds)
         if fitted is not None and abs(seconds-target_seconds)<=5.0:
             checkpoint.put(f"grounded-chapter-{index}",identity,text)
+            if not previous and os.getenv("PURFFLE_RETENTION_MODEL_ROLES")=="1":
+                # Review the opening independently; advisory only. Never lose
+                # a fact-approved, duration-fitting chapter on an opinion score.
+                try:
+                    authors=set(writer.get("accepted",[])) if not (saved and attempt==0 and text==saved) else {"local:gemma412b","local:qwen35_35b","local:qwen38_27b"}
+                    schema={"type":"object","properties":{"hook":{"type":"integer","minimum":1,"maximum":10},"curiosity":{"type":"integer","minimum":1,"maximum":10},"spoken_language":{"type":"integer","minimum":1,"maximum":10},"feedback":{"type":"string"}},"required":["hook","curiosity","spoken_language","feedback"],"additionalProperties":False}
+                    def opening_result(raw):
+                        if not isinstance(raw,dict) or any(type(raw.get(k)) is not int or not 1<=raw[k]<=10 for k in ("hook","curiosity","spoken_language")) or not isinstance(raw.get("feedback"),str):
+                            raise ValueError("invalid opening editorial review")
+                        return raw
+                    with model_role("creative_reviewer",exclude=authors,allow_reuse=False) as editor:
+                        advisory=request(client,"Assess the opening of a ten-minute YouTube documentary for a curious ordinary viewer. Score immediate hook, curiosity and natural spoken language from 1 to 10. Do not reward hype or unsupported novelty. Give one specific improvement, never a factual verdict or a retention prediction. Narration: "+text,schema,"documentary_opening_review",opening_result)
+                    advisory["models"]=list(editor["accepted"])
+                    row["opening_editorial_review"]=advisory
+                    print("[LONG OPENING EDITORIAL]",json.dumps(advisory,ensure_ascii=False),flush=True)
+                except Exception as exc:
+                    row["opening_editorial_review"]={"state":"unavailable","reason":type(exc).__name__}
             return row,audios[0],captions,fitted
         limit=max(MIN_CHAPTER_WORDS,min(180,round(count_words(text)*target_seconds/max(seconds,.1))))
         feedback=f"Real voice lasted {seconds:.1f}s; target {target_seconds:.1f}s; verified footage {capacity(pool):.1f}s. Rewrite to about {limit} words, with distinct source-backed facts."
