@@ -704,7 +704,7 @@ def main():
     from long_coverage import enabled as coverage_enabled
     v3=coverage_enabled()
     report={"mode":"long_video","status":"failed","mp4":None,"topic":a.topic,
-            "language":a.language,"target_duration":None if adaptive else 600,"resolution":"1920x1080"}
+            "language":a.language,"target_duration":600,"resolution":"1920x1080"}
     from production_checkpoint import Checkpoint,digest,write
     revision=os.getenv("GITHUB_SHA") or run(["git","rev-parse","HEAD"],10).strip()
     checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
@@ -926,7 +926,7 @@ def main():
         duration,width,height,audible=probe(final)
         minimum,maximum=(MIN_SECONDS,MAX_SECONDS) if adaptive else (540,660)
         if v3:
-            from long_coverage import MIN_SECONDS as minimum
+            from long_coverage import MIN_SECONDS as minimum,MAX_SECONDS as maximum
         if not (minimum<=duration<=maximum and width==1920 and height==1080 and audible):
             raise RuntimeError("Final video failed measured duration/1080p/audio validation")
         stage="full_timeline_qa"
