@@ -383,7 +383,51 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
             mark(item,{"state":"voice_ready","voice_seconds":round(seconds,2)})
         except (RuntimeError,ValueError,OSError,KeyError) as exc:
             mark(item,{"state":"omitted","reason":str(exc)[:250]})
+    # A short but otherwise valid film gets targeted content expansion, not
+    # silence, slowed audio, a complete rewrite, or loss of approved versions.
+    # Only independently re-reviewed, longer narration can replace a baseline.
     selected=choose_measured(measured,MIN_SECONDS,MAX_SECONDS,600,MIN_CHAPTERS,MIN_WORDS)
+    if selected is None and len(measured)>=MIN_CHAPTERS:
+        from production_checkpoint import signature
+        by_id={x[0]:x for x in ready}
+        for baseline in sorted(measured,key=lambda r:r["speech"][1])[:5]:
+            if selected is not None or sum(x["speech"][1] for x in measured)>=600:
+                break
+            i=baseline["row"]["planned_index"]; item=by_id[i]
+            prior=baseline["row"]["narration"]
+            old_words=count_words(prior)
+            new_target=min(185,old_words+35)
+            if new_target<=old_words+10:
+                continue
+            identity=[packet_identity(topic,language,item),signature(prior),new_target,"expansion-v1"]
+            try:
+                revised=checkpoint.get(f"v6-expansion-{i}",identity)
+                if not isinstance(revised,dict):
+                    drafts=write_batch(client,topic,language,[item],{i:new_target},previous_text(i),outline,checkpoint,
+                        {i:("Expand by adding a DIFFERENT supported detail from the retrieved source, not repetition. Preserve correct facts.",prior)})
+                    revised=drafts[i]
+                    revised["narration"]=draft_text(revised["narration"],topic,language,previous_text(i))
+                    if count_words(revised["narration"])<=old_words+10:
+                        continue
+                    verdict=audit_batch(client,topic,[item],{i:revised})[i]
+                    if not verdict["passed"]:
+                        continue
+                    revised={**revised,"fact_review":verdict}
+                    checkpoint.put(f"v6-expansion-{i}",identity,revised)
+                if revised.get("fact_review",{}).get("passed") is not True or not revised.get("authors") or not revised["fact_review"].get("models") or set(revised["authors"]).intersection(revised["fact_review"]["models"]):
+                    continue
+                new_row={**baseline["row"],"narration":draft_text(revised["narration"],topic,language,previous_text(i)),
+                         "writer_models":revised["authors"],"fact_review":revised["fact_review"]}
+                speech,subs,seconds=narrate([new_row],work/f"v6-voice-expand-{i}",language,checkpoint=checkpoint,
+                    enforce_total=False,key_prefix=f"v6-voice-expand-{i}")
+                if seconds<=baseline["speech"][1]+3 or (not shared and fit_pool(item[3],seconds) is None):
+                    continue
+                baseline.update(row=new_row,speech=speech[0],subs=subs)
+                approved[i]=revised
+                mark(item,{"state":"voice_ready","voice_seconds":round(seconds,2),"expanded":True})
+                selected=choose_measured(measured,MIN_SECONDS,MAX_SECONDS,600,MIN_CHAPTERS,MIN_WORDS)
+            except (RuntimeError,ValueError,OSError,KeyError,TypeError) as exc:
+                print("[LONG V6 EXPANSION RETAIN BASELINE]",i+1,str(exc)[:160],flush=True)
     if selected is None:
         raise RuntimeError(f"V6 grounded voice insufficient: {len(measured)} chapters, {sum(x['speech'][1] for x in measured):.1f}s; no padding")
     if shared:
