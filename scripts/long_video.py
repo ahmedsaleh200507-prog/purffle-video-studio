@@ -367,12 +367,15 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
         for provider in LONG_STOCK_PROVIDERS:
             provider_attempts = 0
             try:
+                if shared:
+                    reg._long_search_page=int(chapter.get("search_page",1))
                 candidates = reg.search(provider, query)
                 if shared:
                     # Provider registry prioritizes portrait sources for Shorts;
                     # long-form must prioritize the available HD landscape encodes.
                     candidates=sorted(candidates,key=lambda x:(int(getattr(x,"width",0) or 0)>=1280 and int(getattr(x,"height",0) or 0)>=720 and int(getattr(x,"width",0) or 0)>=int(getattr(x,"height",0) or 0),min(int(getattr(x,"width",0) or 0),int(getattr(x,"height",0) or 0))),reverse=True)
-                candidates=candidates[:80 if shared else 40]
+                    candidates=[x for x in candidates if (x.source,str(x.id)) not in seen and (x.source,str(x.id)) not in attempted]
+                candidates=candidates[:120 if shared else 40]
             except Exception as exc:
                 print("[LONG PROVIDER UNAVAILABLE]", provider, type(exc).__name__, flush=True)
                 continue
