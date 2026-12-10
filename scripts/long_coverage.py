@@ -415,7 +415,9 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     seen=set(); hashes=set()
     pool=[]; report=[]
     for round_index in range(10):
-        section={**bank_section,"pool_queries":list(queries[round_index*2:])+list(queries[:round_index*2])}
+        rotation=(round_index*2)%len(queries)
+        section={**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
+                 "search_page":1+round_index//4}
         part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
                       target_seconds=100)
         pool.extend(part)
