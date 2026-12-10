@@ -807,7 +807,7 @@ class ProviderRegistry:
         # No extra provider calls; downloaded clips remain strictly bounded
         # by time, quality, relevance, real-footage and license checks.
         data = self.client.get("https://pixabay.com/api/videos/", params={
-            "key": os.environ["PIXABAY_API_KEY"], "q": query[:100], "per_page": 200 if os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1" else 60,
+            "key": os.environ["PIXABAY_API_KEY"], "q": query[:100], "per_page": 200 if (os.getenv("PURFFLE_SHORTS_VISUAL_RETRY")=="1" or os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1") else 60,
             "safesearch": "true", "video_type": "film"})
         result = []
         for rank, x in enumerate(data.get("hits", [])):
@@ -824,7 +824,7 @@ class ProviderRegistry:
 
     def _wikimedia(self, query):
         data = self.client.get(API, params={"action": "query", "generator": "search",
-            "gsrsearch": query + " filetype:video", "gsrnamespace": 6, "gsrlimit": 30,
+            "gsrsearch": query + " filetype:video", "gsrnamespace": 6, "gsrlimit": 50 if os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1" else 30,
             "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "format": "json", "maxlag": 5})
         if "error" in data:
             raise ProviderError("api_error", clean(data["error"].get("code")))
