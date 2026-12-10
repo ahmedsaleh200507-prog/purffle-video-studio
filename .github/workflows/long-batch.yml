@@ -101,6 +101,7 @@ jobs:
       PURFFLE_LONG_REAL_VIDEO_ONLY: '1'
       PURFFLE_LONG_AUDIENCE_V2: '1'
       PURFFLE_LONG_COVERAGE_V3: '1'
+      RESOLUTION: '1920x1080'
       PURFFLE_LONG_LLM_PRIMARY: ${{ vars.PURFFLE_LONG_LLM_PRIMARY || 'gemini' }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
@@ -375,6 +376,7 @@ jobs:
             long_video_output/result/timed-visual-plan.json
             long_video_output/result/media-mix.json
             long_video_output/result/coverage-first.json
+            long_video_output/result/shared-picture-pool.json
           if-no-files-found: warn
           retention-days: 7
           compression-level: 0
