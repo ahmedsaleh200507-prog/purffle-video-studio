@@ -291,7 +291,7 @@ class Router:
             team_kwargs={}
             if self.writer_team and role:
                 from local_llm import WRITER_TEAM,local_model_id
-                if "review" in role["role"]:
+                if "review" in role["role"] and not (os.environ.get("PURFFLE_RETENTION_MODEL_ROLES")=="1" and role["role"] in ("fact_reviewer","creative_reviewer")):
                     excluded=excluded|{local_model_id(t) for t in WRITER_TEAM}
                 if role.get("exact_tier"):
                     team_kwargs["exact_tier"]=role["exact_tier"]
