@@ -127,7 +127,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && fromJSON('{"video_1":"en|How octopuses outsmart their predators","video_2":"en|The secret social world of wolves","video_3":"en|How dolphins communicate and hunt together","video_4":"en|The extraordinary transformation of butterflies","video_5":"en|How waterfalls carve the landscape","video_6":"en|The hidden power of volcanoes","video_7":"en|How penguins survive the freezing cold","video_8":"en|How owls hunt in the darkness","video_9":"en|How crocodiles have survived for millions of years","video_10":"en|How glaciers reshape our planet"}')[matrix.input] || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && fromJSON('{"video_1":"en|How waterfalls carve the landscape","video_2":"en|The hidden power of volcanoes"}')[matrix.input] || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary
