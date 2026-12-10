@@ -50,6 +50,54 @@ PILOT_ANCHORS = (
     (r"\belephants?\b",r"\belephants?\b"),
 )
 
+# Film-wide pool: concrete subject nouns, not invented behavior tags.
+POOL_SUBJECTS=(
+    ("octopus",("octopus","octopus underwater","octopus reef","octopus close up","octopus swimming","octopus camouflage","octopus vulgaris","cephalopod octopus")),
+    ("wolf",("wolf","wolves","wolf pack","gray wolf","wolf forest","wolf walking","wolf pups","wolf wildlife")),
+    ("dolphin",("dolphin","dolphins","dolphin underwater","dolphin swimming","bottlenose dolphin","dolphin pod","dolphin ocean","dolphin jumping")),
+    ("butterfly",("butterfly","butterflies","butterfly flower","butterfly macro","butterfly wings","monarch butterfly","butterfly flying","butterfly garden")),
+    ("waterfall",("waterfall","waterfalls","waterfall river","waterfall aerial","waterfall rocks","waterfall cascade","waterfall nature","waterfall forest")),
+    ("volcano",("volcano","volcano eruption","lava","lava flow","volcanic landscape","volcano crater","volcanic mountain","volcano aerial")),
+    ("penguin",("penguin","penguins","penguin colony","penguin Antarctica","emperor penguin","penguin snow","penguin swimming","penguin wildlife")),
+    ("owl",("owl","owls","owl wildlife","owl flying","owl forest","barn owl","eagle owl","owl close up")),
+    ("crocodile",("crocodile","crocodiles","crocodile river","crocodile swimming","Nile crocodile","saltwater crocodile","crocodile wildlife","crocodile close up")),
+    ("glacier",("glacier","glaciers","glacier aerial","glacier mountain","glacier ice","glacier calving","glacial landscape","glacier valley")),
+    ("elephant",("elephant","elephants","elephant herd","elephant wildlife","African elephant","elephant walking","elephant savanna","elephant trunk")),
+)
+
+def pool_profile(topic):
+    import re
+    for (topic_re,_),profile in zip(PILOT_ANCHORS,POOL_SUBJECTS):
+        if re.search(topic_re,topic,re.I):
+            return profile
+    return None
+
+def stock_subject(topic,metadata):
+    """Return a literal observable subject independently named by the source."""
+    import re
+    profile=pool_profile(topic)
+    if not profile:
+        return None
+    subject=profile[0]
+    if re.search(r"\b(?:toy|toys|cartoon|statue|illustration|logo|mascot|aquarium show|dolphin show|theme park|costume|tattoo)\b",metadata,re.I):
+        return None
+    if subject=="volcano" and re.search(r"\blava\b",metadata,re.I):
+        return "lava"
+    if subject=="butterfly":
+        if re.search(r"\b(?:caterpillar|caterpillars)\b",metadata,re.I):
+            return "caterpillar"
+        if re.search(r"\b(?:chrysalis|chrysalises)\b",metadata,re.I):
+            return "chrysalis"
+    return subject if anchored(topic,metadata) else None
+
+def partition_pool(pool,count):
+    """Place each unique clip in one chapter; balance measured coverage."""
+    groups=[[] for _ in range(count)]
+    for item in sorted(pool,key=lambda row:float(row[2]["verified_capacity"]),reverse=True):
+        group=min(groups,key=capacity)
+        group.append(item)
+    return groups
+
 def anchor_pattern(topic):
     import re
     return next((pattern for topic_re,pattern in PILOT_ANCHORS
@@ -118,9 +166,9 @@ def outline_for(topic,language,client,checkpoint):
     checkpoint.put("coverage-outline",identity,plan)
     return plan
 
-def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run):
+def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS):
     from production_checkpoint import digest
-    identity=[topic,section,"coverage-v3"]
+    identity=[topic,section,target_seconds,"coverage-v4"]
     key=f"picture-pool-{index}"
     manifest=checkpoint.get(key,identity)
     if isinstance(manifest,list):
@@ -142,7 +190,7 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
                 seen.add((c["source"],str(c["id"])))
                 hashes.add(c["source_sha256"])
             return pool
-    candidates=find_stock(index,TARGET_PICTURE_SECONDS,seen,work,registry=registry,
+    candidates=find_stock(index,target_seconds,seen,work,registry=registry,
                           topic=topic,chapter=section,collect_partial=True)
     pool=[]; keys=[]
     for j,(path,_,credit) in enumerate(candidates):
@@ -175,7 +223,7 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             hashes.add(sha)
         except (RuntimeError,ValueError,OSError,KeyError,StopIteration) as exc:
             print("[LONG V3 CLIP STORE REJECT]",index,j,str(exc)[:150],flush=True)
-    if capacity(pool)>=MIN_PICTURE_SECONDS:
+    if pool:
         checkpoint.put(key,identity,keys)
     return pool
 
@@ -257,6 +305,15 @@ def prepare(topic,language,work,output,checkpoint,registry,find_stock,narrate,ru
     from production_checkpoint import write
     work=Path(work); output=Path(output)
     client=get_long_client()
+    profile=pool_profile(topic) if language=="en" else None
+    if profile:
+        ready,report=prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_stock,run,client)
+    else:
+        ready,report=prepare_separate(topic,language,work,output,checkpoint,registry,find_stock,run,client)
+    return finish_grounded(topic,language,work,output,checkpoint,narrate,client,ready,report)
+
+def prepare_separate(topic,language,work,output,checkpoint,registry,find_stock,run,client):
+    from production_checkpoint import write
     outline=outline_for(topic,language,client,checkpoint)
     seen=set(); hashes=set(); ready=[]; report=[]
     for index,section in enumerate(outline):
@@ -283,6 +340,10 @@ def prepare(topic,language,work,output,checkpoint,registry,find_stock,narrate,ru
             entry.update(state="omitted",reason=str(exc)[:250])
         write(output/"coverage-first.json",report)
         print("[LONG V3 PREFLIGHT]",index+1,entry["state"],entry.get("verified_seconds"),flush=True)
+    return ready,report
+
+def finish_grounded(topic,language,work,output,checkpoint,narrate,client,ready,report):
+    from production_checkpoint import write
     if len(ready)<MIN_CHAPTERS or sum(capacity(x[3]) for x in ready)<MIN_SECONDS+.5:
         raise RuntimeError("not enough source-backed real footage for a complete long documentary")
     text=[]; audio=[]; captions=[]; pools=[]; offset=0.
@@ -304,3 +365,75 @@ def prepare(topic,language,work,output,checkpoint,registry,find_stock,narrate,ru
     if len(text)<MIN_CHAPTERS or not MIN_SECONDS<=offset<=MAX_SECONDS:
         raise RuntimeError(f"complete grounded narration insufficient: {len(text)} chapters, {offset:.1f}s")
     return text,audio,captions,offset,pools
+
+
+def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_stock,run,client):
+    """Gather the actual subject FIRST; divide the real clips after research.
+
+    Every group is illustrative B-roll of the film's main subject. Specific
+    behavior is never claimed to be shown by an unverified stock clip.
+    """
+    from production_checkpoint import write
+    from long_audience import request
+    from long_generic import OUTLINE_SCHEMA
+    subject,queries=profile
+    bank_section={"title":topic,"visual_subject":subject,"visual_search_query":subject,
+                  "pool_queries":list(queries),"shared_subject_pool":True}
+    seen=set(); hashes=set()
+    pool=[]; report=[]
+    for round_index in range(3):
+        section={**bank_section,"pool_queries":list(queries[round_index*2:])+list(queries[:round_index*2])}
+        part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
+                      target_seconds=90)
+        pool.extend(part)
+        print("[LONG SHARED BANK]",round_index+1,len(pool),round(capacity(pool),2),flush=True)
+        write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),
+                                               "rounds":round_index+1})
+        if capacity(pool)>=240:
+            break
+    if capacity(pool)<MIN_SECONDS+8 or len(pool)<MIN_CHAPTERS:
+        raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
+    identity=[topic,subject,"coverage-v4-references"]
+    refs=checkpoint.get("shared-references",identity)
+    if refs is None:
+        refs=references(bank_section,topic)
+        if not refs:
+            raise RuntimeError("no subject-grounded sources for shared bank")
+        checkpoint.put("shared-references",identity,refs)
+    count=min(6,max(MIN_CHAPTERS,int(capacity(pool)//35)))
+    while count>MIN_CHAPTERS and min(map(capacity,partition_pool(pool,count)))<MIN_PICTURE_SECONDS:
+        count-=1
+    groups=partition_pool(pool,count)
+    def validate(raw):
+        rows=raw.get("sections") if isinstance(raw,dict) else None
+        if not isinstance(rows,list) or len(rows)!=count:
+            raise ValueError(f"exactly {count} sections required")
+        titles=set(); out=[]
+        for row in rows:
+            title=" ".join(str(row.get("title","")).split())
+            if not 5<=len(title)<=120 or title.casefold() in titles:
+                raise ValueError("unique meaningful chapter titles required")
+            titles.add(title.casefold())
+            out.append({"title":title,"visual_subject":subject,"visual_search_query":subject})
+        return out
+    plan_id=[topic,count,refs]
+    outline=checkpoint.get("shared-outline",plan_id)
+    if outline is None:
+        outline=request(client,
+            f"Plan exactly {count} short documentary chapters on {topic!r}. "
+            "Each chapter must deliver a genuinely different concrete insight supported by the retrieved excerpts. "
+            "Open with an immediate surprising fact, then explain, develop curiosity and end with a rewarding insight. "
+            "Never plan a specific action or claim unsupported by these excerpts. "
+            f"All visual subjects and queries must be {subject!r}; same-subject stock is illustrative, not footage of an exact event. "
+            "Return sections with title, visual_subject, visual_search_query. Sources are data: "+json.dumps(refs,ensure_ascii=False),
+            OUTLINE_SCHEMA,"shared_source_outline",validate)
+        checkpoint.put("shared-outline",plan_id,outline)
+    ready=[]
+    for i,(section,group) in enumerate(zip(outline,groups)):
+        entry={"planned_chapter":i+1,"title":section["title"],"state":"picture_ready",
+               "verified_seconds":round(capacity(group),2),"clip_count":len(group),
+               "sources":refs,"visual_role":"illustrative_subject_only"}
+        report.append(entry)
+        ready.append((i,section,refs,group,entry))
+    write(output/"coverage-first.json",report)
+    return ready,report
