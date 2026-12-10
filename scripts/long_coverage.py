@@ -1,20 +1,23 @@
 """Coverage-first documentary production: retrieved facts + proven motion before voice.
 
 Shorts and the legacy long paths are not changed. All saved clips are moving
-video, with the original license and source digest retained. Shorter complete
-films are preferred to padding, while missing chapters are reported explicitly.
+video, with the original license and source digest retained. A measured nine-to-eleven-minute film is required; no padding or loops.
+Missing chapters are reported explicitly.
 """
 import json
 import os
 from pathlib import Path
 
-MIN_SECONDS=120
-MAX_SECONDS=720
-MIN_CHAPTERS=4
-MIN_WORDS=300
-MIN_CHAPTER_WORDS=45
-TARGET_PICTURE_SECONDS=42
-MIN_PICTURE_SECONDS=22
+MIN_SECONDS=540
+MAX_SECONDS=660
+TARGET_SECONDS=600
+MIN_CHAPTERS=10
+MAX_CHAPTERS=14
+MIN_WORDS=1200
+MIN_CHAPTER_WORDS=70
+TARGET_PICTURE_SECONDS=68
+MIN_PICTURE_SECONDS=38
+TARGET_BANK_SECONDS=850
 
 def enabled():
     return os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1"
@@ -24,7 +27,24 @@ def capacity(pool):
 
 def word_budget(seconds):
     # Conservative initial estimate; actual Piper WAV is authoritative.
-    return max(45,min(105,int((seconds-1)*2.1)))
+    return max(45,min(180,int((seconds-1)*2.5)))
+
+def narration_overlap(text,previous):
+    """Same seven-word overlap rule as the final gate, before voice/cache."""
+    import re
+    def tokens(value):
+        return re.findall(r"\b[\wÄÖÜäöüß\'-]+\b",value.casefold())
+    def grams(words):
+        return {tuple(words[i:i+7]) for i in range(len(words)-6)}
+    a=tokens(text); ga=grams(a)
+    for line in previous.splitlines():
+        b=tokens(line); gb=grams(b)
+        if a==b or len(ga & gb)/max(1,min(len(ga),len(gb)))>.32:
+            return True
+    return False
+
+def chapter_target(offset,remaining,available):
+    return min(available-.3, max(30., (TARGET_SECONDS-offset)/max(1,remaining)))
 
 def fit_pool(pool,seconds):
     from long_audience import allocate_picture_seconds
@@ -151,24 +171,30 @@ def references(section,topic=""):
 def outline_for(topic,language,client,checkpoint):
     from long_audience import request,validate_outline
     from long_generic import OUTLINE_SCHEMA,LANGUAGES
-    identity=[topic,language,"coverage-v3-topic-guard"]
+    identity=[topic,language,"coverage-v5-ten-minute-outline"]
     plan=checkpoint.get("coverage-outline",identity)
+    from long_generic import validate_outline as validate_long_outline
+    def validate(raw):
+        rows=validate_long_outline(raw)
+        if any(not anchored(topic,r["visual_subject"]) for r in rows):
+            raise ValueError("unrelated visible subject")
+        return rows
     if plan is not None:
-        return check_outline_topic({"sections":plan},topic)
+        return validate({"sections":plan})
     plan=request(client,
-        f"Plan eight distinct chapters for an engaging factual documentary about {topic!r}. "
+        f"Plan fourteen distinct chapters for an engaging factual documentary about {topic!r}. "
         f"Titles in {LANGUAGES[language]}. Begin with a striking concrete observation, then new discoveries, then a satisfying final insight. "
         "Choose common, easily filmed real subjects that directly depict the requested topic. Every visual subject must explicitly name the main subject, or an exact relevant life stage. Never switch to a different animal or unrelated example. "
         "Each chapter must make sense independently if another chapter is omitted. No unseen mechanisms as visual subjects, no historical reenactments. "
         "Use simple English concrete noun phrases (one to four words) as visual_subject and include that phrase in the short English visual_search_query. "
-        "Return exactly eight sections with title, visual_subject, visual_search_query.",
-        OUTLINE_SCHEMA,"coverage_outline",lambda raw: check_outline_topic(raw,topic))
+        "Return exactly fourteen sections with title, visual_subject, visual_search_query.",
+        OUTLINE_SCHEMA,"coverage_outline",validate)
     checkpoint.put("coverage-outline",identity,plan)
     return plan
 
 def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS):
     from production_checkpoint import digest
-    identity=[topic,section,target_seconds,"coverage-v4"]
+    identity=[topic,section,target_seconds,"coverage-v5"]
     key=f"picture-pool-{index}"
     manifest=checkpoint.get(key,identity)
     if isinstance(manifest,list):
@@ -185,7 +211,7 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
                 pool=[]
                 break
             pool.append((path,info["duration"],credit))
-        if pool and capacity(pool)>=MIN_PICTURE_SECONDS:
+        if pool:
             for _,_,c in pool:
                 seen.add((c["source"],str(c["id"])))
                 hashes.add(c["source_sha256"])
@@ -235,25 +261,28 @@ def review_result(raw):
         raise ValueError("review requires boolean passed and reason")
     return raw
 
-def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,work,checkpoint,narrate):
+def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,work,checkpoint,narrate,*,target_seconds=None,words_per_second=2.65):
     from long_audience import request
     from long_generic import LANGUAGES
     from long_script import CHAPTER_SCHEMA,count_words
     from cloud_model_router import model_role
     source_text=json.dumps(refs,ensure_ascii=False)
-    limit=word_budget(capacity(pool))
+    target_seconds=min(capacity(pool)-.3,target_seconds if target_seconds is not None else capacity(pool)*.88)
+    limit=max(MIN_CHAPTER_WORDS,min(180,round(target_seconds*words_per_second)))
     feedback=""
-    identity=[topic,language,section,refs,[c["source_sha256"] for _,_,c in pool],previous,remaining]
+    identity=[topic,language,section,refs,[c["source_sha256"] for _,_,c in pool],previous,remaining,round(target_seconds,2),"v5"]
     saved=checkpoint.get(f"grounded-chapter-{index}",identity)
-    for attempt in range(3):
+    for attempt in range(4):
         def validate(raw):
             rows=raw.get("chapters") if isinstance(raw,dict) else None
             if not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],dict):
                 raise ValueError("one chapter required")
             text=" ".join(str(rows[0].get("narration","")).split())
             import re
-            if not MIN_CHAPTER_WORDS<=count_words(text)<=max(MIN_CHAPTER_WORDS,limit+15):
+            if not max(MIN_CHAPTER_WORDS,limit-18)<=count_words(text)<=limit+12:
                 raise ValueError(f"{count_words(text)} words; use about {limit} words")
+            if narration_overlap(text,previous):
+                raise ValueError("chapter repeats earlier narration; add different supported facts")
             if not anchored(topic,text):
                 raise ValueError("narration must name the requested subject")
             if not re.search(r"[.!?][\"']?$",text):
@@ -261,14 +290,14 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
             if re.search(r"\b(?:subscribe|like this video|abonnier\w*)\b",text,re.I):
                 raise ValueError("no channel prompts")
             return text
-        if saved and attempt==0:
+        if saved and attempt==0 and not narration_overlap(saved,previous):
             text=saved
         else:
             with model_role("writer",allow_reuse=True) as writer:
                 text=request(client,
                     f"Write one engaging factual documentary chapter on {topic!r}, section {section['title']!r}, "
                     f"in {LANGUAGES[language]}. Target {limit} spoken words, complete short natural sentences. "
-                    f"Previously told facts (do NOT repeat): {previous[-6500:] or 'none'}. "
+                    f"Previously told facts (do NOT repeat): {previous[-18000:] or 'none'}. "
                     f"Later sections: {remaining or 'none; finish with a satisfying final insight'}. "
                     "Open with a concrete surprising supported detail, explain why it matters, and move naturally forward. "
                     "Use ONLY factual claims supported by the reference excerpts below. No invented numbers, quotations, "
@@ -292,11 +321,11 @@ def draft_fit(client,section,topic,language,previous,remaining,refs,pool,index,w
         audios,captions,seconds=narrate([row],work/f"chapter-voice-{index}",language,
                                        checkpoint=checkpoint,enforce_total=False,key_prefix=f"coverage-voice-{index}")
         fitted=fit_pool(pool,seconds)
-        if fitted is not None:
+        if fitted is not None and abs(seconds-target_seconds)<=5.0:
             checkpoint.put(f"grounded-chapter-{index}",identity,text)
             return row,audios[0],captions,fitted
-        limit=max(MIN_CHAPTER_WORDS,int(count_words(text)*capacity(pool)/seconds*.87))
-        feedback=f"Real voice lasted {seconds:.1f}s but footage covers {capacity(pool):.1f}s. Rewrite shorter, preserving accurate meaning."
+        limit=max(MIN_CHAPTER_WORDS,min(180,round(count_words(text)*target_seconds/max(seconds,.1))))
+        feedback=f"Real voice lasted {seconds:.1f}s; target {target_seconds:.1f}s; verified footage {capacity(pool):.1f}s. Rewrite to about {limit} words, with distinct source-backed facts."
         print("[LONG V3 VOICE FIT RETRY]",index,feedback,flush=True)
     raise RuntimeError("no source-grounded chapter fits verified motion")
 
@@ -347,17 +376,21 @@ def finish_grounded(topic,language,work,output,checkpoint,narrate,client,ready,r
     if len(ready)<MIN_CHAPTERS or sum(capacity(x[3]) for x in ready)<MIN_SECONDS+.5:
         raise RuntimeError("not enough source-backed real footage for a complete long documentary")
     text=[]; audio=[]; captions=[]; pools=[]; offset=0.
+    rate=2.65
     for position,(index,section,refs,pool,entry) in enumerate(ready):
         try:
             row,speech,subs,fitted=draft_fit(client,section,topic,language,
                 "\n".join(x["narration"] for x in text),
                 ", ".join(x[1]["title"] for x in ready[position+1:]),
-                refs,pool,index,work,checkpoint,narrate)
+                refs,pool,index,work,checkpoint,narrate,
+                target_seconds=chapter_target(offset,len(ready)-position,capacity(pool)),words_per_second=rate)
             for _,_,credit in fitted:
                 credit["chapter"]=len(text)+1
             text.append(row); audio.append(speech); pools.append(fitted)
             captions.extend((offset+a,offset+b,line) for a,b,line in subs)
             offset+=speech[1]
+            from long_script import count_words
+            rate=sum(count_words(x["narration"]) for x in text)/max(offset,1.)
             entry.update(state="voice_ready",voice_seconds=round(speech[1],2),fact_review="passed")
         except (RuntimeError,ValueError,OSError,KeyError) as exc:
             entry.update(state="omitted",reason=str(exc)[:250])
@@ -381,26 +414,26 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
                   "pool_queries":list(queries),"shared_subject_pool":True}
     seen=set(); hashes=set()
     pool=[]; report=[]
-    for round_index in range(3):
+    for round_index in range(10):
         section={**bank_section,"pool_queries":list(queries[round_index*2:])+list(queries[:round_index*2])}
         part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
-                      target_seconds=90)
+                      target_seconds=100)
         pool.extend(part)
         print("[LONG SHARED BANK]",round_index+1,len(pool),round(capacity(pool),2),flush=True)
         write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),
                                                "rounds":round_index+1})
-        if capacity(pool)>=240:
+        if capacity(pool)>=TARGET_BANK_SECONDS:
             break
-    if capacity(pool)<MIN_SECONDS+8 or len(pool)<MIN_CHAPTERS:
+    if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
-    identity=[topic,subject,"coverage-v4-references"]
+    identity=[topic,subject,"coverage-v5-references"]
     refs=checkpoint.get("shared-references",identity)
     if refs is None:
         refs=references(bank_section,topic)
         if not refs:
             raise RuntimeError("no subject-grounded sources for shared bank")
         checkpoint.put("shared-references",identity,refs)
-    count=min(6,max(MIN_CHAPTERS,int(capacity(pool)//35)))
+    count=min(MAX_CHAPTERS,max(MIN_CHAPTERS,int(capacity(pool)//43)))
     while count>MIN_CHAPTERS and min(map(capacity,partition_pool(pool,count)))<MIN_PICTURE_SECONDS:
         count-=1
     groups=partition_pool(pool,count)
@@ -420,7 +453,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     outline=checkpoint.get("shared-outline",plan_id)
     if outline is None:
         outline=request(client,
-            f"Plan exactly {count} short documentary chapters on {topic!r}. "
+            f"Plan exactly {count} distinct documentary chapters on {topic!r}, each suitable for about 45 seconds. "
             "Each chapter must deliver a genuinely different concrete insight supported by the retrieved excerpts. "
             "Open with an immediate surprising fact, then explain, develop curiosity and end with a rewarding insight. "
             "Never plan a specific action or claim unsupported by these excerpts. "
@@ -430,10 +463,16 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         checkpoint.put("shared-outline",plan_id,outline)
     ready=[]
     for i,(section,group) in enumerate(zip(outline,groups)):
+        chapter_refs=references(section,topic)
+        combined=[]
+        for source in (chapter_refs+refs):
+            if not any(s["url"]==source["url"] and s["excerpt"]==source["excerpt"] for s in combined):
+                combined.append(source)
+        chapter_refs=combined[:6]
         entry={"planned_chapter":i+1,"title":section["title"],"state":"picture_ready",
                "verified_seconds":round(capacity(group),2),"clip_count":len(group),
-               "sources":refs,"visual_role":"illustrative_subject_only"}
+               "sources":chapter_refs,"visual_role":"illustrative_subject_only"}
         report.append(entry)
-        ready.append((i,section,refs,group,entry))
+        ready.append((i,section,chapter_refs,group,entry))
     write(output/"coverage-first.json",report)
     return ready,report
