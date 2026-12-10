@@ -43,3 +43,49 @@ def test_landscape_black_detection_blocks_checkpoint(monkeypatch):
     monkeypatch.setattr(subprocess,"run",lambda *a,**kw: SimpleNamespace(
         returncode=0,stderr="frame=200"))
     assert check_landscape_black("example.mp4")
+
+
+def test_shared_pool_uses_subject_not_invented_action_tags():
+    from long_coverage import pool_profile,stock_subject
+    assert pool_profile("How octopuses outsmart predators")[0]=="octopus"
+    assert stock_subject("How octopuses outsmart predators","octopus, ocean, underwater")=="octopus"
+    assert stock_subject("How octopuses outsmart predators","jellyfish, ocean") is None
+    assert stock_subject("How octopuses outsmart predators","octopus toy") is None
+    assert stock_subject("The hidden power of volcanoes","lava flow")=="lava"
+    assert stock_subject("Butterflies and transformation","caterpillar on leaf")=="caterpillar"
+
+def test_partition_shares_capacity_without_repeating_sources():
+    from long_coverage import partition_pool,capacity
+    pool=[(Path(f"{i}.mp4"),12.,{"verified_capacity":8.+i%4}) for i in range(24)]
+    groups=partition_pool(pool,6)
+    assert sum(map(len,groups))==24
+    assert len({str(p) for g in groups for p,_,_ in g})==24
+    assert sum(map(capacity,groups))==pytest.approx(capacity(pool))
+    assert min(map(capacity,groups))>=30
+
+def test_long_pool_search_uses_concrete_queries():
+    from long_video import long_visual_queries
+    chapter={"visual_subject":"owl","visual_search_query":"owl","shared_subject_pool":True,
+             "pool_queries":["owl","owl wildlife","owl flying","owl"]}
+    assert long_visual_queries(0,"How owls hunt in the darkness",chapter)==["owl","owl wildlife","owl flying"]
+
+def test_shared_verifier_still_demands_actual_frame_proof():
+    from long_video import long_visual_verifier
+    from hybrid_visual import active
+    from media_validation import ValidationError
+    class Matcher:
+        def match(self,path,spec,metadata,duration):
+            assert active()
+            assert spec.object=="owl"
+            assert spec.visual_search_query=="owl"
+            return {"verification":"local_clip_screening","visual_score":.3}
+    result=long_visual_verifier(Path("owl.mp4"),"owl",8,matcher=Matcher(),
+                                 expected_subject="owl",visual_query="owl",subject_pool=True)
+    assert result["visual_role"]=="illustrative_subject_only"
+    assert not active()
+    class Rejected:
+        def match(self,*a,**kw):
+            raise ValidationError("Visual scene mismatch")
+    with pytest.raises(ValidationError,match="Visual scene mismatch"):
+        long_visual_verifier(Path("owl.mp4"),"owl",8,matcher=Rejected(),
+                            expected_subject="owl",visual_query="owl",subject_pool=True)
