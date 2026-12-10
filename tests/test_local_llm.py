@@ -260,3 +260,18 @@ def test_cold_cpu_model_gets_separate_bounded_setup_only_on_demand(monkeypatch,t
         assert local_llm.complete_adaptive([],prefer="fast",budget_seconds=75,max_tiers=1)=='{"ok":true}'
     worker.start.assert_called_once()
     worker.complete.assert_called_once()
+
+
+def test_retention_role_priority_beats_warm_model_and_respects_exclusions(monkeypatch):
+    from local_llm import ranked_order,team_review_order
+    monkeypatch.setenv("PURFFLE_WRITER_TEAM","1")
+    monkeypatch.setenv("PURFFLE_RETENTION_MODEL_ROLES","1")
+    assert ranked_order([],300,role="writer",warm="qwen35_35b")[0]=="gemma412b"
+    assert ranked_order([],300,role="writer",excluded={"local:gemma412b"})[0]=="qwen35_35b"
+    fact=ranked_order([],300,role="fact_reviewer",warm="qwen35_35b",excluded={"local:gemma412b"})
+    assert team_review_order(fact,"fact_reviewer")[0]=="qwen38_27b"
+    assert "gemma412b" not in fact
+    independent=ranked_order([],300,role="fact_reviewer",excluded={"local:qwen38_27b"})
+    assert "qwen38_27b" not in team_review_order(independent,"fact_reviewer")
+    creative=ranked_order([],300,role="creative_reviewer",warm="qwen38_27b")
+    assert team_review_order(creative,"creative_reviewer")[0]=="gemma426b"
