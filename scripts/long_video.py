@@ -348,6 +348,13 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
     )
     val = QualityValidator(min_short_side=720)
     chosen, attempted = [], set()
+    from long_visual_quality import enabled as clean_enabled,metadata_rejection,inspect as inspect_clean,near_duplicate
+    clean=clean_enabled() and collect_partial
+    if clean:
+        if not hasattr(reg,"_long_clean_signatures"):
+            reg._long_clean_signatures=[]
+        if not hasattr(reg,"_long_clean_rejects"):
+            reg._long_clean_rejects=set()
     from long_audience import enabled,allocate_picture_seconds
     adaptive=enabled() and not single_shot
     shared=bool(collect_partial and chapter and chapter.get("shared_subject_pool"))
@@ -383,7 +390,11 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                 if provider_attempts >= max_per_provider:
                     break
                 key = (candidate.source, str(candidate.id))
-                if key in seen or key in attempted:
+                if key in seen or key in attempted or (clean and key in reg._long_clean_rejects):
+                    continue
+                if clean and metadata_rejection(candidate.text):
+                    reg._long_clean_rejects.add(key)
+                    print("[LONG CLEAN METADATA REJECT]",provider,candidate.id,flush=True)
                     continue
                 if not footage_allowed(provider, era, candidate.text, candidate.extra.get("recorded_date","")):
                     print("[LONG ERA REJECT]",provider,candidate.id,flush=True)
@@ -422,6 +433,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                             or (duration < 2.5 if adaptive else duration * 1.5 < chapter_seconds / 4)):
                         continue
                     visual_span = min(duration-.1,12.0) if adaptive else min(duration, chapter_seconds if single_shot else chapter_seconds / 3)
+                    if clean:
+                        visual_span=min(visual_span,9.5)
                     if shared:
                         visual=long_visual_verifier(path,candidate.text,visual_span,
                             expected_subject=actual_subject,visual_query=actual_subject,subject_pool=True)
@@ -440,6 +453,16 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         from media_validation import SceneMatcher
                         crop_check=crop_proof(path,visual_span,actual_subject,
                             actual_subject if collect_partial else chapter["visual_search_query"],SceneMatcher(threshold=.22))
+                    clean_proof=None
+                    if clean:
+                        try:
+                            clean_proof=inspect_clean(path,visual_span,actual_subject)
+                            if near_duplicate(clean_proof["signature"],reg._long_clean_signatures):
+                                raise ValueError("long_broll_near_duplicate")
+                        except ValueError as exc:
+                            reg._long_clean_rejects.add(key)
+                            print("[LONG CLEAN REJECT]",provider,candidate.id,str(exc),flush=True)
+                            continue
                     lic = candidate.extra["license"]
                     credit = {
                         "source": candidate.source, "id": candidate.id,
@@ -470,6 +493,9 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                         credit.update(landscape_crop_proof=crop_check,media_type="video",verified_capacity=visual_span)
                         if shared:
                             credit["visual_role"]="illustrative_subject_only"
+                    if clean_proof:
+                        credit["clean_broll"]=clean_proof
+                        reg._long_clean_signatures.append(clean_proof["signature"])
                     seen.add(key)
                     chosen.append((path, duration, credit))
                     if single_shot:
