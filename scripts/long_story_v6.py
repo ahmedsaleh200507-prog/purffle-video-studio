@@ -269,6 +269,12 @@ def allocate_shared(pool,durations):
     from long_coverage import fit_pool,capacity
     remaining=sorted(pool,key=lambda r:float(r[2]["verified_capacity"]),reverse=True)
     groups=[[] for _ in durations]
+    from long_visual_quality import enabled as clean_enabled,order_group
+    clean=clean_enabled()
+    if clean and remaining and durations:
+        opening=max(remaining,key=lambda r:float(r[2].get("clean_broll",{}).get("opening_score",0)))
+        groups[0].append(opening)
+        remaining.remove(opening)
     # Give the longest narration first access to the longest clips. Fill each
     # group until it has actual motion plus a small frame rounding margin.
     for i in sorted(range(len(durations)),key=lambda i:-durations[i]):
@@ -281,7 +287,15 @@ def allocate_shared(pool,durations):
         if capacity(groups[i])<durations[i]+.05:
             return None
     fitted=[fit_pool(g,d) for g,d in zip(groups,durations)]
-    return fitted if all(g is not None for g in fitted) else None
+    if not all(g is not None for g in fitted):
+        return None
+    if clean:
+        previous=None
+        for i,group in enumerate(fitted):
+            fitted[i]=order_group(group,previous,opening=i==0)
+            if fitted[i]:
+                previous=fitted[i][-1]
+    return fitted
 
 def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,shared):
     from long_coverage import MIN_SECONDS,MAX_SECONDS,MIN_CHAPTERS,MAX_CHAPTERS,MIN_WORDS,capacity,fit_pool
@@ -355,6 +369,10 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
                     failed[item[0]]=str(exc)[:250]
     # Only repair missing/rejected chapters; not the accepted ones.
     for repair_round in range(2):
+        if len(approved)>=13:
+            # Keep enough approved material for the duration phase rather than
+            # endlessly retrying a single problematic chapter.
+            break
         for item in ready:
             i=item[0]
             if i in approved:
