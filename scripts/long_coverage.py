@@ -194,7 +194,9 @@ def outline_for(topic,language,client,checkpoint):
 
 def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS):
     from production_checkpoint import digest
-    identity=[topic,section,target_seconds,"coverage-v5"]
+    from long_visual_quality import enabled as clean_enabled
+    clean=clean_enabled()
+    identity=[topic,section,target_seconds,"coverage-v7-clean" if clean else "coverage-v5"]
     key=f"picture-pool-{index}"
     manifest=checkpoint.get(key,identity)
     if isinstance(manifest,list):
@@ -207,6 +209,9 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             path,info=saved
             credit=info["credit"]
             source_id=(credit["source"],str(credit["id"]))
+            if clean and credit.get("clean_broll",{}).get("state")!="passed":
+                pool=[]
+                break
             if source_id in seen or credit["source_sha256"] in hashes:
                 pool=[]
                 break
@@ -215,6 +220,10 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             for _,_,c in pool:
                 seen.add((c["source"],str(c["id"])))
                 hashes.add(c["source_sha256"])
+                if clean:
+                    if not hasattr(registry,"_long_clean_signatures"):
+                        registry._long_clean_signatures=[]
+                    registry._long_clean_signatures.append(c["clean_broll"]["signature"])
             return pool
     candidates=find_stock(index,target_seconds,seen,work,registry=registry,
                           topic=topic,chapter=section,collect_partial=True)
@@ -437,7 +446,9 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
                   "pool_queries":list(queries),"shared_subject_pool":True}
     seen=set(); hashes=set()
     pool=[]; report=[]
-    for round_index in range(10):
+    from long_visual_quality import enabled as clean_enabled
+    clean=clean_enabled()
+    for round_index in range(16 if clean else 10):
         rotation=(round_index*2)%len(queries)
         section={**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
                  "search_page":1+round_index//4}
@@ -447,7 +458,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         print("[LONG SHARED BANK]",round_index+1,len(pool),round(capacity(pool),2),flush=True)
         write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),
                                                "rounds":round_index+1})
-        if capacity(pool)>=TARGET_BANK_SECONDS:
+        if capacity(pool)>=(900 if clean else TARGET_BANK_SECONDS):
             break
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
