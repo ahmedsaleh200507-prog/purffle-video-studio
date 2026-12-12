@@ -66,6 +66,8 @@ def prepare_credentials(raw):
 
 def failure_category(message):
     msg=message.lower()
+    if "modulenotfounderror" in msg or "importerror" in msg:
+        return "CLI_DEPENDENCY_ERROR"
     if re.search(r"\b(?:401|unauthenticated|unauthorized)\b",msg) or "invalid token" in msg or "authentication required" in msg or "invalid credentials" in msg:
         return "AUTH_REJECTED"
     if re.search(r"\b(?:403|forbidden|permission_denied)\b",msg):

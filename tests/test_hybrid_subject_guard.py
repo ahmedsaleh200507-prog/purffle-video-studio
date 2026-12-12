@@ -160,3 +160,12 @@ def test_animal_guard_requires_positive_frame_evidence():
     assert caption_state(profile, "Ophiocordyceps fungus on a tree.") == "uncertain"
     ambiguous = [.24,.23,.24,.23,.20]
     assert contrast_review(profile,[1,2,3],lambda f,c:[ambiguous]*3)["state"] == "uncertain"
+
+
+def test_multiframe_negation_scope_regression():
+    assert caption_state(CAT,"The main visible subject is a white cat, and the other subjects are a piano and a potted plant. There is no clear evidence of synthetic or graphic imagery.")=="corroborated"
+    assert caption_state(CAT,"The main visible subject is a tiger, and there is no other subject that appears to be synthetic or graphic imagery.")=="contradicted"
+    assert caption_state(CAT,"Not a tiger, a domestic cat. There is no clear evidence of synthetic or graphic imagery.")=="uncertain"
+    assert caption_state(CAT,"A cat and a tiger. There is no clear evidence of synthetic or graphic imagery.")=="uncertain"
+    assert caption_state(SLEEP,"The main visible subject is a newborn baby.")=="uncertain"
+    assert caption_state(SLEEP,"A newborn baby sleeping with closed eyes. There is no clear evidence of synthetic or graphic imagery.")=="corroborated"

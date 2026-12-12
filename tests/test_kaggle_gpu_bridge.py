@@ -27,6 +27,7 @@ class TestKaggleBridge(unittest.TestCase):
                 bridge.prepare_credentials(raw)
 
     def test_failure_category(self):
+        self.assertEqual(bridge.failure_category("ModuleNotFoundError: No module named six"),"CLI_DEPENDENCY_ERROR")
         self.assertEqual(bridge.failure_category("401 Unauthorized"),"AUTH_REJECTED")
         self.assertEqual(bridge.failure_category("403 Forbidden"),"ACCESS_DENIED")
         self.assertEqual(bridge.failure_category("Connection timed out"),"NETWORK_OR_SERVICE")

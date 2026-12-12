@@ -1,4 +1,4 @@
 {
-  "purpose": "Retry with secure token format normalization and redacted authentication diagnostics",
+  "purpose": "Retry with explicit six dependency and CLI startup check",
   "requested_on": "2026-12-12"
 }

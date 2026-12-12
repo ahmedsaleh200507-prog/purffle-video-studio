@@ -99,14 +99,15 @@ def caption_frames(processor, model, frames):
     content=[{"type":"image"} for _ in frames]
     content.append({"type":"text","text":
         "Three sampled video frames. Identify the main visible subject precisely, including species if recognizable. "
-        "Mention another subject, obvious synthetic or graphic imagery, or uncertainty if present. "
-        "One short factual sentence, no speculation."})
+        "For people, describe visible posture, eye state and resting or activity only if observable. "
+        "Mention another subject or synthetic/graphic imagery only when it is visible; do not list absent features. "
+        "Use one or two short factual sentences, no speculation."})
     prompt=processor.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True)
     inputs=processor(text=[prompt],images=frames,return_tensors="pt")
     with torch.inference_mode():
         from media_validation import remaining_media_time
         inputs=place_inputs(inputs,model)
-        ids=model.generate(**inputs,max_new_tokens=48,max_time=remaining_media_time(50),do_sample=False)
+        ids=model.generate(**inputs,max_new_tokens=72,max_time=remaining_media_time(50),do_sample=False)
     return processor.batch_decode(ids[:,inputs.input_ids.shape[1]:],skip_special_tokens=True)[0].strip()
 
 
