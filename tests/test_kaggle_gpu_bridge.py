@@ -17,6 +17,18 @@ class TestKaggleBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.make_metadata("../owner","123-1")
 
+    def test_authenticated_owner(self):
+        from unittest.mock import patch
+        with patch.object(bridge,"cli",return_value="Configuration values:\n- username: sample-user\n- key: private\n") as call:
+            self.assertEqual(bridge.authenticated_owner(),"sample-user")
+            call.assert_called_once_with("config","view")
+        with patch.object(bridge,"cli",return_value="- username: ../wrong\n"):
+            with self.assertRaises(RuntimeError):
+                bridge.authenticated_owner()
+        with patch.object(bridge,"cli",return_value="- username: a-user\n- username: b-user\n"):
+            with self.assertRaises(RuntimeError):
+                bridge.authenticated_owner()
+
     def test_status(self):
         self.assertEqual(bridge.status_kind('owner/test has status "complete"'),"complete")
         self.assertEqual(bridge.status_kind("status: KernelWorkerStatus.RUNNING"),"running")

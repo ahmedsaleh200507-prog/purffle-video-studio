@@ -4,7 +4,7 @@ The bridge runs one private, uniquely named benchmark, only on the experimental 
 
 1. In Kaggle https://www.kaggle.com/settings/api generate a personal API token, with only notebook permissions if that option exists.
 2. In https://github.com/ahmedsaleh200507-prog/purffle-video-studio/settings/secrets/actions create repository secret KAGGLE_API_TOKEN. Paste directly there, never in chat or git.
-3. In repository Settings > Secrets and variables > Actions > Variables add KAGGLE_USERNAME with the account username (not email).
+3. No username variable is required. The official Kaggle CLI resolves the account associated with KAGGLE_API_TOKEN. Configuration output is captured and never logged.
 4. After authorization, update experiments/kaggle_gpu/request.json on the experimental branch to trigger one benchmark (or dispatch the workflow when present on default branch). The workflow only runs on the experimental branch. No automatic quota-consuming scheduled jobs.
 5. Check the Actions artifact kaggle-gpu-benchmark and the private Kaggle notebook. A failure remains a failure; do not merge on a smoke test alone.
 

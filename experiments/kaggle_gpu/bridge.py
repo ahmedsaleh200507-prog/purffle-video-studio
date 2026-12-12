@@ -44,6 +44,18 @@ def cli(*args):
         raise RuntimeError("Kaggle "+args[1]+" failed; check credentials, quota and service status")
     return p.stdout
 
+def authenticated_owner():
+    """Resolve the owner from Kaggle's own token authentication, not guesses.
+
+    Configuration output may contain private values. Capture it in memory,
+    extract only the username, and never print stdout or stderr.
+    """
+    config=cli("config","view")
+    matches=re.findall(r"(?im)^\s*(?:-\s*)?username\s*:\s*['\"]?([a-z0-9][a-z0-9_-]{1,39})['\"]?\s*$",config)
+    if len(matches)!=1:
+        raise RuntimeError("Kaggle token did not resolve a single account username")
+    return matches[0]
+
 def status_kind(text):
     # The CLI prints a kernel status, not a JSON response.
     m=re.search(r"(?:status\s*[:=]\s*|has status\s+)[\"']?(?:KernelWorkerStatus\.)?([a-z_]+)",text,re.I)
@@ -61,7 +73,10 @@ def main():
         raise ValueError("Expected immutable commit SHA")
     if not os.getenv("KAGGLE_API_TOKEN"):
         raise RuntimeError("Missing KAGGLE_API_TOKEN secret")
-    metadata=make_metadata(os.environ.get("KAGGLE_USERNAME",""),args.request_id)
+    # Do not let an empty or incorrect legacy username override token auth.
+    os.environ.pop("KAGGLE_USERNAME",None)
+    metadata=make_metadata(authenticated_owner(),args.request_id)
+    print("Kaggle token resolved an authenticated account",flush=True)
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/"dispatch.json").write_text(json.dumps({"kernel":metadata["id"],"revision":args.revision}))
     template=Path(__file__).with_name("kernel_runner.py").read_text()

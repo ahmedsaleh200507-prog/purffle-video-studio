@@ -25,7 +25,6 @@ jobs:
       - name: Submit one private GPU benchmark
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          KAGGLE_USERNAME: ${{ vars.KAGGLE_USERNAME }}
           REQUEST_ID: ${{ github.run_id }}-${{ github.run_attempt }}
           REVISION: ${{ github.sha }}
         run: python experiments/kaggle_gpu/bridge.py --revision "$REVISION" --request-id "$REQUEST_ID" --output kaggle-result
