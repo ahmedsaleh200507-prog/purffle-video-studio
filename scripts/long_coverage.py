@@ -448,6 +448,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     pool=[]; report=[]
     from long_visual_quality import enabled as clean_enabled
     clean=clean_enabled()
+    empty_rounds=0
     for round_index in range(16 if clean else 10):
         rotation=(round_index*2)%len(queries)
         section={**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
@@ -455,10 +456,16 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
                       target_seconds=100)
         pool.extend(part)
+        empty_rounds=0 if part else empty_rounds+1
         print("[LONG SHARED BANK]",round_index+1,len(pool),round(capacity(pool),2),flush=True)
         write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),
                                                "rounds":round_index+1})
-        if capacity(pool)>=(900 if clean else TARGET_BANK_SECONDS):
+        # Reserve CPU time for the script. 720s is ample for the 540–660s
+        # measured narration window; avoid repeated empty provider searches.
+        if capacity(pool)>=(720 if clean else TARGET_BANK_SECONDS):
+            break
+        if clean and capacity(pool)>=660 and empty_rounds>=2:
+            print("[LONG SHARED BANK SUFFICIENT]",round(capacity(pool),2),flush=True)
             break
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
