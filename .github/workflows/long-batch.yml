@@ -58,7 +58,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[long-documentary-test]')
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -131,7 +131,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape"}')[matrix.input] || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape","video_3":"en|The secret social world of wolves","video_4":"en|How dolphins communicate and hunt together","video_5":"en|The extraordinary transformation of butterflies","video_6":"en|How penguins survive the freezing cold","video_7":"en|How owls hunt in the darkness","video_8":"en|Why crocodiles have survived for millions of years","video_9":"en|How glaciers reshape our planet","video_10":"en|The secret lives of elephants"}')[matrix.input] || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary
@@ -236,7 +236,7 @@ jobs:
         env:
           LONG_TOPIC: ${{ steps.selected.outputs.topic }}
           LONG_LANGUAGE: ${{ steps.selected.outputs.language }}
-        run: timeout 14400 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+        run: timeout 15900 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Retry unfinished chapters from checkpoint once
         if: always() && steps.selected.outputs.render == 'true' && steps.preflight.outcome == 'success'
@@ -259,7 +259,7 @@ jobs:
           PY
           then exit 0; fi
           echo "[RESUME] One bounded retry; reuse only validated checkpoints"
-          timeout 4200 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+          timeout 3600 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Save Qwen files only if downloaded
         if: always() && steps.selected.outputs.render == 'true' && steps.qwen-cache.outputs.cache-hit != 'true' && hashFiles('.cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf') != ''
