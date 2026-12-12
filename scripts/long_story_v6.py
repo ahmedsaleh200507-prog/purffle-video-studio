@@ -303,6 +303,14 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
     from long_script import count_words
     if len(ready)<MIN_CHAPTERS or sum(capacity(x[3]) for x in ready)<MIN_SECONDS+.5:
         raise RuntimeError("insufficient source-backed footage for ten minutes")
+    # The shared footage bank is complete; free the image models before
+    # running large local text models on the same limited CPU runner.
+    import gc
+    from media_validation import SceneMatcher
+    from siglip_review import release_engine
+    SceneMatcher._model=SceneMatcher._processor=None
+    release_engine()
+    gc.collect()
     outline=[x[1]["title"] for x in ready]
     approved={}; candidates={}; failed={}
     # For 14 chapters, 116–120 words each typically produces about 10 minutes.
