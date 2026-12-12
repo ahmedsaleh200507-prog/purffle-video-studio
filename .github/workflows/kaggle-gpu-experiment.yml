@@ -1,0 +1,38 @@
+name: 'V5 experimental Kaggle GPU benchmark'
+on:
+  workflow_dispatch:
+  push:
+    branches: [purffle-v5-reliability-gpu]
+    paths: ['experiments/kaggle_gpu/request.json']
+permissions:
+  contents: read
+concurrency:
+  group: purffle-kaggle-experiment
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/purffle-v5-reliability-gpu'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install kaggle==2.2.5
+      - name: Submit one private GPU benchmark
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME: ${{ vars.KAGGLE_USERNAME }}
+          REQUEST_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          REVISION: ${{ github.sha }}
+        run: python experiments/kaggle_gpu/bridge.py --revision "$REVISION" --request-id "$REQUEST_ID" --output kaggle-result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kaggle-gpu-benchmark
+          path: kaggle-result/
+          retention-days: 7
+          if-no-files-found: warn
