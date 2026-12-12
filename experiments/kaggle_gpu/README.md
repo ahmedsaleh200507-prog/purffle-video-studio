@@ -40,3 +40,8 @@ CUDA build, real inference and model downloads are untested by this patch. A Kag
 3. Diagnose per-stage retry budgets for long runs, preserve approved narration/voice/media across runners; compare with failed historical runs (their commits may differ from main).
 4. Improve actual final-frame visual review and multi-frame subject/action ranking; do not lower resolution/licensing thresholds. If evidence-backed alternate visual plan cannot cover topic, fail explicitly.
 5. Test EN/DE 10 Shorts and two full documentaries; track per-video success, wall time, source errors, actual clip coverage, and blinded human quality review. Keep audience analytics separate. No claim of 10/10 until measured.
+
+## Additional changes
+- Generic documentary groups receive actual earlier chapter excerpts and specific retry feedback; repeated 7-grams are rejected before expensive audio/video work, using the existing final QA threshold. Checkpoint group identity includes prior narration hash.
+- Optional CUDA CLIP and visual-language inference: set PURFFLE_VISION_DEVICE=cuda only after installing a CUDA-enabled PyTorch build. CPU stays default; no acceptance threshold changed. Qwen uses FP16 on CUDA for T4 compatibility. Run the existing visual_language_audit.py for both devices before integrating into production.
+- Existing PR audit now includes V5 regression tests. Historical long runs reference files not present on current main (e.g. long_coverage.py); fixes here target current main, not all historical implementations.

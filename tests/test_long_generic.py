@@ -75,8 +75,11 @@ class FakeLongGroq:
             # Count token words, not punctuation. Caption and audio must use
             # exactly this returned narration, no later synthesized padding.
             narration=" ".join(text[:n])
+            # Use distinct generated fixtures per chapter; the former mock
+            # returned identical narration for all 14 chapters.
             obj={"chapters":[
-                {"title":f"Chapter {i}", "narration":narration}
+                {"title":f"Chapter {i}", "narration":" ".join(
+                    f"chapter{len(self.calls)}_{i}_{j}" for j in range(n))}
                 for i in (1,2)
             ]}
         return SimpleNamespace(choices=[SimpleNamespace(

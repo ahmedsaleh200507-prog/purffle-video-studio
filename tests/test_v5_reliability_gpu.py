@@ -29,3 +29,24 @@ def test_unknown_device_fails(monkeypatch):
     monkeypatch.setenv("PURFFLE_LOCAL_DEVICE","auto")
     with pytest.raises(ValueError):
         local_device()
+
+
+def test_long_repetition_is_rejected_before_render():
+    from long_generic import validate_chapter_progress
+    first={"narration":" ".join("word"+str(i) for i in range(110))}
+    duplicate={"narration":first["narration"]+" new ending"}
+    with pytest.raises(ValueError,match="chapter_2_repeats_chapter_1"):
+        validate_chapter_progress([first],[duplicate])
+    unique={"narration":" ".join("different"+str(i) for i in range(110))}
+    assert validate_chapter_progress([first],[unique])==[unique]
+
+def test_repair_includes_validator_feedback():
+    from long_generic import _retried_json
+    from unittest.mock import patch
+    with patch("long_generic._completion",side_effect=[{"value":0},{"value":1}]) as call:
+        def validator(data):
+            if data["value"]==0:
+                raise ValueError("wrong chapter length")
+            return data
+        assert _retried_json(None,"draft",{},"test",validator,sleep=lambda _:None)=={"value":1}
+        assert "wrong chapter length" in call.call_args.args[1]

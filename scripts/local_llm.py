@@ -128,10 +128,11 @@ class LocalQwen:
                 raise RuntimeError("Local model runtime requires Linux x64")
             self.root.mkdir(parents=True,exist_ok=True)
             device=local_device()
+            gpu_binary=cuda_binary() if device=="cuda" else None
             archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2,deadline) if device=="cpu" else None
             model=download(self.model_url,self.root/(self.model+".gguf"),self.model_sha,self.max_bytes,deadline)
             if device=="cuda":
-                binary=cuda_binary()
+                binary=gpu_binary
             else:
                 # Always extract from the verified release; never run an unverified
                 # executable restored from a cache.
@@ -151,7 +152,7 @@ class LocalQwen:
                 sock.bind(("127.0.0.1",0))
                 self.port=sock.getsockname()[1]
             env={**os.environ,"LD_LIBRARY_PATH":str(binary.parent)+":"+os.getenv("LD_LIBRARY_PATH","")}
-            self.log=(self.root/("server-"+self.tier+".log")).open("w",encoding="utf8")
+            self.log=(self.root/("server-"+self.tier+("-cuda" if device=="cuda" else "")+".log")).open("w",encoding="utf8")
             cpus=len(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else (os.cpu_count() or 1)
             try:
                 quota,period=Path("/sys/fs/cgroup/cpu.max").read_text().split()
