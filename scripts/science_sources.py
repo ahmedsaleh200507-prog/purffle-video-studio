@@ -1641,10 +1641,11 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             if not screen:
                 # The native production search was insufficient. Only now
                 # spend a small model call on alternate query vocabulary.
-                # Try deterministic retrieval vocabulary before spending a
-                # scarce model request. The nonempty query tuple bounds recursion.
-                from research_fallback import research_queries
-                deterministic=research_queries(topic,language)
+                # Only reviewed mechanism vocabulary gets a deterministic
+                # recovery pass. Generic questions retain the existing model
+                # planner rather than repeat a truncated version of the query.
+                from research_fallback import mechanism_queries
+                deterministic=mechanism_queries(topic)
                 if deterministic:
                     try:
                         return discover_answer_evidence(topic,language,llm,exclude_urls=exclude_urls,
