@@ -50,3 +50,17 @@ def test_repair_includes_validator_feedback():
             return data
         assert _retried_json(None,"draft",{},"test",validator,sleep=lambda _:None)=={"value":1}
         assert "wrong chapter length" in call.call_args.args[1]
+
+@pytest.mark.parametrize("topic", [
+    "Why can't penguins fly?", "Why does Saturn have rings?",
+    "Why do phone batteries drain faster in the cold?",
+    "How waterfalls carve the landscape",
+])
+def test_reviewed_reference_routes_are_topic_scoped(topic):
+    from research_fallback import reviewed_reference_urls
+    from urllib.parse import urlsplit
+    urls=reviewed_reference_urls(topic)
+    assert 2<=len(urls)<=3
+    assert len({urlsplit(url).netloc for url in urls})>=2
+    assert not reviewed_reference_urls("Why do penguins never freeze?")
+    assert not reviewed_reference_urls("How do volcanoes erupt?")

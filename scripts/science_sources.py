@@ -1451,7 +1451,9 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
     from urllib.parse import urlsplit
     import requests
     kind=_official_kind(topic)
-    urls=[url for url in _OFFICIAL.get(kind,()) if url not in exclude_urls][:3]
+    from research_fallback import reviewed_reference_urls
+    urls=[url for url in dict.fromkeys((*reviewed_reference_urls(topic),*_OFFICIAL.get(kind,())))
+          if url not in exclude_urls][:3]
     if not urls:
         return []
     class Paragraphs(HTMLParser):
@@ -1500,8 +1502,13 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
                 excerpt=relevant_extract("\n".join(parser.rows),english,queries,limit=3500)
                 if len(excerpt)<180:
                     continue
+                host=urlsplit(url).netloc
+                tier=("manufacturer_reference" if host=="support.apple.com" else
+                      "research_abstract" if host=="pubmed.ncbi.nlm.nih.gov" else
+                      "university_research" if host=="www.allaboutbirds.org" else
+                      "official_science")
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
-                    "title":parser.title or urlsplit(url).netloc,"tier":"official_science",
+                    "title":parser.title or host,"tier":tier,
                     "excerpt":excerpt,"license":"Source publication terms; use as reference only"})
             except (requests.RequestException,OSError,ValueError,TypeError,RuntimeError):
                 continue
@@ -1590,9 +1597,12 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
         return Evidence(str(topic),tuple(src for src in sources if str(src.get("excerpt","")).strip()),bundle.method)
     # In the current answer-first pipeline, use live passages even for older
     # curated topics. The old dossier path remains available to legacy users.
-    curated=bool(kind)
+    from research_fallback import reviewed_reference_urls, mechanism_queries
+    curated=bool(kind or reviewed_reference_urls(topic))
     if curated:
-        official=live_official_sources(topic,target,queries,exclude_urls=exclude_urls)
+        # Use the exact mechanism vocabulary to preserve answer passages
+        # while extracting the live source. Keep all normal validators.
+        official=live_official_sources(topic,target,queries or mechanism_queries(topic),exclude_urls=exclude_urls)
         if official:
             try:
                 bundle=Evidence(str(topic),tuple(official),"model_screened_reference")
