@@ -6,6 +6,14 @@ from urllib.parse import quote
 def mechanism_queries(topic):
     """Reusable subject/mechanism search vocabulary, not prepared answers."""
     rules=(
+        (r"\b(?:penguins?|pinguine?)\b.*\b(?:fly|flight|flieg\w*)\b",
+         ("penguin flightlessness","penguin wing evolution diving","penguin flight swimming biomechanics")),
+        (r"\b(?:saturn|saturns)\b.*\b(?:rings?|ringe)\b",
+         ("rings of Saturn","Saturn ring formation ice particles","Saturn rings origin Cassini")),
+        (r"\b(?:batter(?:y|ies)|akku\w*)\b.*\b(?:cold|freez\w*|kälte|kalt)\b",
+         ("lithium ion battery low temperature","lithium ion battery cold internal resistance","lithium ion battery low temperature discharge")),
+        (r"\b(?:waterfalls?|wasserf\w*)\b.*\b(?:carv\w*|erosion|landscape|landschaft|form\w*)\b",
+         ("waterfall erosion plunge pool","waterfall retreat river incision","waterfall landscape geomorphology")),
         (r"\b(?:side stitch(?:es)?|seitenstechen|exercise.related transient abdominal pain)\b",
          ("exercise related transient abdominal pain","side stitch running cause","ETAP parietal peritoneum review")),
         (r"\b(?:lions?|löwen?)\b.*\b(?:roar\w*|brüll\w*)\b",

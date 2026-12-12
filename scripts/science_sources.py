@@ -1631,8 +1631,19 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
             if not screen:
                 # The native production search was insufficient. Only now
                 # spend a small model call on alternate query vocabulary.
+                # Try deterministic retrieval vocabulary before spending a
+                # scarce model request. The nonempty query tuple bounds recursion.
+                from research_fallback import research_queries
+                deterministic=research_queries(topic,language)
+                if deterministic:
+                    try:
+                        return discover_answer_evidence(topic,language,llm,exclude_urls=exclude_urls,
+                            search_plan=(topic,deterministic),screen=False)
+                    except RuntimeError as recovery:
+                        if not str(recovery).startswith("science_sources_unavailable:"):
+                            raise
                 alternate_plan=plan_research_search(llm,topic,language)
-                if alternate_plan[1]:
+                if alternate_plan[1] and tuple(alternate_plan[1])!=tuple(deterministic):
                     return discover_answer_evidence(topic,language,llm,exclude_urls=exclude_urls,
                                                     search_plan=alternate_plan,screen=False)
             raise
@@ -1657,5 +1668,7 @@ def discover_answer_evidence(topic,language,llm,*,exclude_urls=(),search_plan=No
                     prior.sort(key=lambda source: not (
                         source.get("tier") == "research_abstract" and mentions_daily_timing(source["excerpt"])))
                 fallback = Evidence(str(topic), tuple(fallback.sources[:6]) + tuple(prior[:3]), fallback.method)
-        return (screen_answer_sources(llm,topic,fallback) if screen else
-                production_evidence(fallback)),plan
+        selected=screen_answer_sources(llm,topic,fallback) if screen else production_evidence(fallback)
+        if not selected.sources:
+            raise RuntimeError("science_sources_unavailable: recovery returned no usable retrieved excerpts")
+        return selected,plan
