@@ -155,6 +155,18 @@ PROFILES = {
 }
 
 
+# A coarse class is neither species proof nor an explicit wrong species.
+# Keep actual lookalikes (e.g. raven vs crow) as negative evidence.
+_BIRD_SPECIES = frozenset("penguin owl eagle crow raven flamingo hummingbird woodpecker duck swan goose parrot pelican stork sparrow peacock".split())
+_FISH_SPECIES = frozenset("shark eel salmon tuna goldfish clownfish seahorse".split())
+
+def broad_animal_labels(animal):
+    if animal in _BIRD_SPECIES:
+        return {"bird"}
+    if animal in _FISH_SPECIES:
+        return {"fish"}
+    return set()
+
 def profile_for(topic, *, opening=False,theme_only=False):
     from curiosity_reference_dossiers import exact_kind
     from topic_footage import is_black_sand_topic, is_glowing_ocean_topic, is_lava_ocean_topic, words
@@ -232,7 +244,7 @@ def profile_for(topic, *, opening=False,theme_only=False):
         return PROFILES[animal]
     from question_grounding import _ANIMALS
     other = sorted(_ANIMALS - animals)
-    alternatives = [w for w in other if w != animal]
+    alternatives = [w for w in other if w != animal and w not in broad_animal_labels(animal)]
     irregular={"wolf":"wolves","mouse":"mice","goose":"geese","fly":"flies"}
     def noun_pattern(name):
         return "(?:"+re.escape(name)+r"(?:s|es)?"+("|"+irregular[name] if name in irregular else "")+")"

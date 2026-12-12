@@ -145,7 +145,11 @@ def observe(frames, subject, query, *, positive_caption=None, shortlisted=False,
                 continue
             from media_validation import remaining_media_time,ValidationError
             try:
-                remaining_media_time(1)
+                # Avoid starting expensive CPU inference when the
+                # remaining shortlist window is already too short.
+                minimum=(12. if key=="florence" else 35.) if shortlisted else 1.
+                if remaining_media_time(minimum)<minimum:
+                    raise ValidationError("visual_stage_budget_exhausted")
             except ValidationError:
                 result["models"][key]={"state":"budget_exhausted"}
                 continue

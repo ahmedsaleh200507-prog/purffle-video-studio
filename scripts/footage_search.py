@@ -122,7 +122,7 @@ def topic_source_order(topic, sources):
     return [s for s in preferred if s in allowed]+[s for s in allowed if s not in preferred]
 
 
-def theme_provider_sequence(sources,queues,subject_words):
+def theme_provider_sequence(sources,queues,subject_words,*,provider_attempts=None):
     """Prefer a relevant established index over a merely fresh provider hit."""
     from topic_footage import words
     # A generic hit on one word ("cable") must not outrank a provider
@@ -133,8 +133,13 @@ def theme_provider_sequence(sources,queues,subject_words):
         actual |= words((getattr(item,"extra",{}) or {}).get("source_title",""))
         return len(subject_words & actual)
     if autonomous_enabled():
+        # Keep the strongest complete subject match ahead of partial matches.
+        # Among equally relevant providers, rotate toward those that have
+        # received fewer real validation attempts across earlier search turns.
+        attempts=provider_attempts or {}
         return sorted(sources,key=lambda src:(
             -max((overlap(item) for item in queues[src]),default=0),
+            attempts.get(src,0),
             sources.index(src)))
     return sorted(sources,key=lambda src:(
         not any(subject_words & words(getattr(item,"text","")) for item in queues[src]),
@@ -223,7 +228,12 @@ class TopicCandidateCatalog:
             # over vague tags, without treating metadata as visual proof.
             source_sequence=list(sources)
             if os.getenv("PURFFLE_THEME_BEST_OF")=="1":
-                source_sequence=theme_provider_sequence(source_sequence,queues,subject_words)
+                provider_attempts={src:0 for src in source_sequence}
+                for (obj,src,key) in self.entries:
+                    if src in provider_attempts and subject_terms(obj)==subject_words:
+                        provider_attempts[src]+=self.validation_attempts.get(key,0)
+                source_sequence=theme_provider_sequence(source_sequence,queues,subject_words,
+                    provider_attempts=provider_attempts)
             elif fresh_keys:
                 source_sequence.sort(key=lambda src: (
                     not any(i.key in fresh_keys and subject_words & words(getattr(i,"text",""))

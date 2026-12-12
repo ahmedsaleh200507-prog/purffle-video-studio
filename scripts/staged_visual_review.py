@@ -86,9 +86,11 @@ def named_subject_conflict(topic, review):
         return ""
     negatives=0
     human={"person","people","human","crowd","man","woman","men","women"}
+    from hybrid_subject_guard import broad_animal_labels
+    broad=broad_animal_labels(animal)
     for caption in captions:
         terms=words(caption)
-        if (animal_subjects(caption)-animals) or terms & human:
+        if (animal_subjects(caption)-animals-broad) or terms & human:
             negatives+=1
     return "two_caption_models_explicit_conflict" if negatives>=2 else ""
 

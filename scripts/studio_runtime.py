@@ -524,7 +524,7 @@ class StrictVisuals:
             if result["state"] == "rejected":
                 from media_validation import transient_media_failure
                 if not transient_media_failure(result["reason"]):
-                    self._rejected_candidates.add(rejection_scope(item))
+                    self._rejected_candidates.add(scope)
                 if catalog is not None:
                     if result["reason"] in {"graphic_or_predation_caption","seal_explicit_lookalike","non_subject_editorial_caption"}:
                         catalog.excluded.add(item.key)
@@ -777,8 +777,8 @@ class StrictVisuals:
                     scene["rejections"].append({"source": source, "reason": "orientation_phase_budget_exhausted",
                                                 "phase":orientation_phase})
                     break
+                scope=rejection_scope(item)
                 if catalog is not None:
-                    scope=rejection_scope(item)
                     if scope in catalog.attempted_scopes:
                         continue
                     catalog.attempted_scopes.add(scope)
@@ -1176,14 +1176,15 @@ class StrictVisuals:
                             from theme_delivery import enabled as theme_delivery
                             if diversity["state"]=="similar" and getattr(self,"_prefer_visual_diversity",False) and not theme_delivery():
                                 raise ValueError("near_duplicate_visual_composition")
+                            # Run the existing hard technical gate before
+                            # spending scarce generative caption inference.
+                            from output_qa import validate_source_black_interval
+                            match["source_interval_qa"]=validate_source_black_interval(
+                                path,float(need),float(match.get("crop_focus_x",.5)))
                             if not verify_ranked_finalist(payload,frames=actual_frames):
                                 # Run the existing failure cleanup rather than
                                 # leaving rejected multi-GB sources on disk.
                                 raise ValueError(match["shortlist_review"]["reason"])
-                        if staged and isinstance(self.matcher,SceneMatcher):
-                            from output_qa import validate_source_black_interval
-                            match["source_interval_qa"]=validate_source_black_interval(
-                                path,float(need),float(match.get("crop_focus_x",.5)))
                         if staged:
                             # Every fully approved candidate contributes real
                             # coverage. Do not spend scarce VLM/CPU seconds
@@ -1206,9 +1207,9 @@ class StrictVisuals:
                     from media_validation import transient_media_failure
                     transient=transient_media_failure(reason)
                     if not transient:
-                        self._rejected_candidates.add(rejection_scope(item))
+                        self._rejected_candidates.add(scope)
                     elif catalog is not None:
-                        catalog.transient_scopes.add(rejection_scope(item))
+                        catalog.transient_scopes.add(scope)
                     # Retain at most two complete cached downloads for an
                     # alternate verified interval after a transient failure.
                     # They remain unapproved and must pass all checks again.

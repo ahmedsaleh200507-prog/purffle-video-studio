@@ -14,7 +14,7 @@ import os
 import re
 import time
 
-COVERAGE_SHOT_BUDGET = 150
+COVERAGE_SHOT_BUDGET = 180
 THEME_COMPARE_SECONDS = 210.
 THEME_COMPARE_MIN_QUERIES = 2
 THEME_PREFERRED_MAX_CUT = 6.5
@@ -541,6 +541,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # Track the current worker's strategy decisions in the actual report.
         strategy=visuals.report.setdefault("search_strategy",[])
         attempted_here=set()
+        stagnant_turns=0
         # Keep existing verified clips and speech. At the actual TTS boundary,
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
@@ -643,7 +644,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # already available or there is no remaining distinct strategy.
             shot_budget=(COVERAGE_SHOT_BUDGET if coverage_first else 75 if defer_until_voice else 45)
             if coverage_first and not items and len(fresh_queries-{query})>=2 and not getattr(visuals,"_finish_candidate_budget",False):
-                shot_budget=min(shot_budget,95)
+                # 95 seconds repeatedly expired during actual CPU review.
+                # Preserve the enclosing pool deadline while allowing a full
+                # candidate verification plus source/interval QA.
+                shot_budget=min(shot_budget,150)
             if best_of and variety_until is not None:
                 shot_budget=min(shot_budget,comparison_slice(min(deadline,variety_until)-time.monotonic(),len(attempted_here)))
                 if shot_budget<12.:
@@ -654,6 +658,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                          coverage_at+(90 if coverage_first else 45) if coverage_at is not None else float("inf"),
                                          variety_until if variety_until is not None else float("inf"))
             start = len(visuals.report["scenes"])
+            catalog=getattr(visuals,"_topic_catalog",None)
+            before=(catalog.searches,len(catalog.attempted_scopes)) if catalog is not None else None
             try:
                 from media_validation import use_media_deadline
                 # All child decoders, transfers and generative visual checks
@@ -671,10 +677,20 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     pending=rotate_failed_query(pending,query)
                     strategy.append({"action":"rotate_grounded_search","failed_query":query,
                                      "visible_subject":plan["object"],"verified_seconds":round(sum(capacities),3)})
+                if before is not None:
+                    after=(catalog.searches,len(catalog.attempted_scopes))
+                    stagnant_turns=stagnant_turns+1 if after==before else 0
+                    # Only stop after all grounded queries had a chance in
+                    # this window; fresh provider searches or actual new
+                    # validation scopes reset the no-progress counter.
+                    if stagnant_turns>=2 and not ({p["visual_search_query"] for p in candidates}-attempted_here):
+                        strategy.append({"action":"stop_no_new_candidates","verified_seconds":round(sum(capacities),3)})
+                        break
                 continue
             selected = [r for r in visuals.report["scenes"][start:] if r.get("status") == "selected"]
             if len(selected) != 1:
                 raise RuntimeError("theme_montage_inconsistent_selection")
+            stagnant_turns=0
             row = selected[0]
             cap = verified_capacity(item.duration,row.get("required_seconds",need),
                                     row.get("quality",{}).get("fps"))
