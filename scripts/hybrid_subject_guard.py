@@ -288,7 +288,12 @@ def subject_too_small(match):
 
 def caption_state(profile, text):
     text = str(text).casefold()
-    # Mixed or negated descriptions are ambiguous, not grounds to reject.
+    # A narrowly scoped denial of synthetic/graphic imagery does not
+    # negate an independently described animal or person. Never discard
+    # negation of the subject itself, its action, or alternative species.
+    text = re.sub(r"(?:[.;]\s*|\s*,?\s+and\s+)there is no (?:clear )?evidence of synthetic or graphic imagery[.!]?\s*$", "", text)
+    text = re.sub(r"(?:[.;]\s*|\s*,?\s+and\s+)there is no other subject that appears to be synthetic or graphic imagery[.!]?\s*$", "", text)
+    # Mixed or negated subject descriptions are ambiguous.
     if re.search(r"\b(?:not|no|without|unlike|looks like|possibly|perhaps|might)\b", text):
         return "uncertain"
     yes = bool(re.search(profile["caption_positive"], text))

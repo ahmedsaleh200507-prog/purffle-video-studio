@@ -6,6 +6,7 @@ No paid inference, remote executable model code, or production changes.
 import argparse
 import io
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -39,26 +40,40 @@ def load_image(url):
         image.thumbnail((640, 640))
         return image
 
+def vision_device():
+    device=os.getenv("PURFFLE_VISION_DEVICE","cpu").strip().lower()
+    if device not in {"cpu","cuda"}:
+        raise ValueError("PURFFLE_VISION_DEVICE must be cpu or cuda")
+    if device=="cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA vision requested but unavailable")
+    return device
+
 def load_engine(key):
+    device=vision_device()
     name, revision = MODELS[key]
     options = {"revision": revision, "trust_remote_code": False}
     processor = AutoProcessor.from_pretrained(name, **options)
     if key == "florence":
         from transformers import Florence2ForConditionalGeneration
         model = Florence2ForConditionalGeneration.from_pretrained(
-            name, **options, use_safetensors=True, dtype=torch.float32)
+            name, **options, use_safetensors=True, dtype=torch.float16 if device=="cuda" else torch.float32)
     else:
         from transformers import Qwen3VLForConditionalGeneration
         model = Qwen3VLForConditionalGeneration.from_pretrained(
-            name, **options, use_safetensors=True, dtype=torch.bfloat16,
+            name, **options, use_safetensors=True, dtype=torch.float16 if device=="cuda" else torch.bfloat16,
             attn_implementation="sdpa")
-    return processor, model.eval()
+    return processor, model.to(device).eval() if device=="cuda" else model.eval()
+
+def place_inputs(inputs,model):
+    # BatchFeature.to preserves integer token/index tensors.
+    return inputs.to(device="cuda",dtype=model.dtype) if vision_device()=="cuda" else inputs
 
 def caption(key, processor, model, image):
     with torch.inference_mode():
         if key == "florence":
             task = "<DETAILED_CAPTION>"
             inputs = processor(text=task, images=image, return_tensors="pt")
+            inputs=place_inputs(inputs,model)
             ids = model.generate(**inputs, max_new_tokens=80, num_beams=1, do_sample=False)
             raw = processor.batch_decode(ids, skip_special_tokens=False)[0]
             parsed = processor.post_process_generation(raw, task=task, image_size=image.size)
@@ -70,6 +85,7 @@ def caption(key, processor, model, image):
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(text=[prompt], images=[image], return_tensors="pt")
         from media_validation import remaining_media_time
+        inputs=place_inputs(inputs,model)
         ids = model.generate(**inputs, max_new_tokens=32, max_time=remaining_media_time(40), do_sample=False)
         new_ids = ids[:, inputs.input_ids.shape[1]:]
         return processor.batch_decode(new_ids, skip_special_tokens=True)[0].strip()
@@ -83,13 +99,15 @@ def caption_frames(processor, model, frames):
     content=[{"type":"image"} for _ in frames]
     content.append({"type":"text","text":
         "Three sampled video frames. Identify the main visible subject precisely, including species if recognizable. "
-        "Mention another subject, obvious synthetic or graphic imagery, or uncertainty if present. "
-        "One short factual sentence, no speculation."})
+        "For people, describe visible posture, eye state and resting or activity only if observable. "
+        "Mention another subject or synthetic/graphic imagery only when it is visible; do not list absent features. "
+        "Use one or two short factual sentences, no speculation."})
     prompt=processor.apply_chat_template([{"role":"user","content":content}],tokenize=False,add_generation_prompt=True)
     inputs=processor(text=[prompt],images=frames,return_tensors="pt")
     with torch.inference_mode():
         from media_validation import remaining_media_time
-        ids=model.generate(**inputs,max_new_tokens=48,max_time=remaining_media_time(50),do_sample=False)
+        inputs=place_inputs(inputs,model)
+        ids=model.generate(**inputs,max_new_tokens=72,max_time=remaining_media_time(50),do_sample=False)
     return processor.batch_decode(ids[:,inputs.input_ids.shape[1]:],skip_special_tokens=True)[0].strip()
 
 
@@ -113,7 +131,7 @@ def main():
     name, revision = MODELS[key]
     out = Path("visual-language-audit")
     out.mkdir(exist_ok=True)
-    report = {"model": name, "revision": revision, "device": "cpu", "pass": False,
+    report = {"model": name, "revision": revision, "device": vision_device(), "pass": False,
               "scope": "two known still images; lexical smoke only; no video or action accuracy",
               "cases": [], "stage": "load"}
     try:

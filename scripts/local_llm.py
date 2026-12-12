@@ -1,4 +1,4 @@
-"""Lazy CPU-only Qwen fallback. No API keys, remote inference or model code execution."""
+"""Local Qwen fallback; CPU by default, explicit CUDA experiment only."""
 import atexit
 import hashlib
 import json
@@ -70,6 +70,29 @@ def download(url,path,expected,max_bytes,deadline=None):
     finally:
         tmp.unlink(missing_ok=True)
 
+def local_device():
+    device=os.getenv("PURFFLE_LOCAL_DEVICE","cpu").strip().lower()
+    if device not in {"cpu","cuda"}:
+        raise ValueError("PURFFLE_LOCAL_DEVICE must be cpu or cuda")
+    return device
+
+def cuda_binary():
+    """Only an explicitly provisioned local executable; no remote endpoint."""
+    import shutil
+    candidate=os.getenv("PURFFLE_CUDA_LLAMA_SERVER","")
+    binary=Path(candidate).resolve() if candidate else None
+    if not binary or not binary.is_file() or not os.access(binary,os.X_OK):
+        raise RuntimeError("CUDA requires a locally built llama-server")
+    if not shutil.which("nvidia-smi"):
+        raise RuntimeError("CUDA GPU not available")
+    subprocess.run(["nvidia-smi","-L"],check=True,timeout=15,capture_output=True)
+    env={**os.environ,"LD_LIBRARY_PATH":str(binary.parent)+":"+os.getenv("LD_LIBRARY_PATH","")}
+    result=subprocess.run([str(binary),"--list-devices"],check=True,timeout=30,
+                          capture_output=True,text=True,env=env)
+    if "cuda" not in (result.stdout+result.stderr).lower():
+        raise RuntimeError("llama-server has no CUDA device")
+    return binary
+
 class LocalQwen:
     def __init__(self,tier="fast"):
         self.tier=tier
@@ -104,27 +127,32 @@ class LocalQwen:
             if os.uname().sysname!="Linux" or os.uname().machine not in ("x86_64","amd64"):
                 raise RuntimeError("Local model runtime requires Linux x64")
             self.root.mkdir(parents=True,exist_ok=True)
-            archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2,deadline)
+            device=local_device()
+            gpu_binary=cuda_binary() if device=="cuda" else None
+            archive=download(ENGINE_URL,self.root/"llama-b12644.tar.gz",ENGINE_SHA,350*1024**2,deadline) if device=="cpu" else None
             model=download(self.model_url,self.root/(self.model+".gguf"),self.model_sha,self.max_bytes,deadline)
-            # Always extract from the verified release; never run an unverified
-            # executable restored from a cache.
-            runtime=self.root/"runtime"
-            import shutil
-            shutil.rmtree(runtime,ignore_errors=True)
-            runtime.mkdir(exist_ok=True)
-            with tarfile.open(archive,"r:gz") as tar:
-                for member in tar:
-                    _remaining(deadline)
-                    tar.extract(member,runtime,filter="data")
-            _remaining(deadline)
-            binary=next((p for p in runtime.rglob("llama-server") if p.is_file()),None)
-            if binary is None:
-                raise RuntimeError("llama-server missing from official archive")
+            if device=="cuda":
+                binary=gpu_binary
+            else:
+                # Always extract from the verified release; never run an unverified
+                # executable restored from a cache.
+                runtime=self.root/"runtime"
+                import shutil
+                shutil.rmtree(runtime,ignore_errors=True)
+                runtime.mkdir(exist_ok=True)
+                with tarfile.open(archive,"r:gz") as tar:
+                    for member in tar:
+                        _remaining(deadline)
+                        tar.extract(member,runtime,filter="data")
+                _remaining(deadline)
+                binary=next((p for p in runtime.rglob("llama-server") if p.is_file()),None)
+                if binary is None:
+                    raise RuntimeError("llama-server missing from official archive")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1",0))
                 self.port=sock.getsockname()[1]
-            env={**os.environ,"LD_LIBRARY_PATH":str(binary.parent)}
-            self.log=(self.root/("server-"+self.tier+".log")).open("w",encoding="utf8")
+            env={**os.environ,"LD_LIBRARY_PATH":str(binary.parent)+":"+os.getenv("LD_LIBRARY_PATH","")}
+            self.log=(self.root/("server-"+self.tier+("-cuda" if device=="cuda" else "")+".log")).open("w",encoding="utf8")
             cpus=len(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else (os.cpu_count() or 1)
             try:
                 quota,period=Path("/sys/fs/cgroup/cpu.max").read_text().split()
@@ -136,7 +164,7 @@ class LocalQwen:
             threads=max(1,min(4,cpus-reserve))
             print("[LOCAL CPU BUDGET]",self.tier,"available=",cpus,"threads=",threads,"vision_reserve=",reserve,flush=True)
             self.process=subprocess.Popen([str(binary),"-m",str(model),"--host","127.0.0.1",
-                "--port",str(self.port),"--alias",self.model,"-ngl","0","-c","8192","-t",str(threads),
+                "--port",str(self.port),"--alias",self.model,"-ngl","999" if device=="cuda" else "0","-c","8192","-t",str(threads),
                 "-np","1","--no-webui"],stdout=self.log,stderr=subprocess.STDOUT,env=env)
             end=min(time.monotonic()+180,deadline if deadline is not None else float("inf"))
             with requests.Session() as session:
@@ -146,7 +174,7 @@ class LocalQwen:
                         raise RuntimeError("Local Qwen runtime exited during initialization")
                     try:
                         if session.get(f"http://127.0.0.1:{self.port}/health",timeout=min(3,_remaining(deadline))).status_code==200:
-                            print("[LOCAL LLM]",self.model,"ready on CPU; model SHA256 verified",flush=True)
+                            print("[LOCAL LLM]",self.model,"ready on",device,"; model SHA256 verified",flush=True)
                             return
                     except requests.RequestException:
                         pass
@@ -235,7 +263,7 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 if (deadline is not None and os.getenv("PURFFLE_LAZY_LOCAL_DOWNLOAD")=="1"
                         and not worker.process
                         and not all((worker.root/name).is_file() for name in
-                                    (worker.model+".gguf","llama-b12644.tar.gz"))):
+                                    ((worker.model+".gguf",) if local_device()=="cuda" else (worker.model+".gguf","llama-b12644.tar.gz")))):
                     # Only a genuinely needed cold fallback pays setup cost.
                     # Verified download and inference each remain bounded.
                     cold_started=time.monotonic()

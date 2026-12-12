@@ -728,6 +728,13 @@ class SceneMatcher:
                 options = {"local_files_only": os.environ.get("PURFFLE_CLIP_LOCAL_ONLY") == "1"}
                 cls._processor = CLIPProcessor.from_pretrained(model_id, **options)
                 cls._model = CLIPModel.from_pretrained(model_id, **options).eval()
+                device=os.getenv("PURFFLE_VISION_DEVICE","cpu").strip().lower()
+                if device not in {"cpu","cuda"}:
+                    raise ValueError("PURFFLE_VISION_DEVICE must be cpu or cuda")
+                if device=="cuda":
+                    if not torch.cuda.is_available():
+                        raise RuntimeError("CUDA visual verifier unavailable")
+                    cls._model=cls._model.to("cuda")
             except Exception as exc:
                 cls._model = cls._processor = None
                 raise ValidationError("Local visual verifier unavailable; scene cannot be accepted") from exc
@@ -747,6 +754,8 @@ class SceneMatcher:
         with self._lock, torch.inference_mode():
             inputs = self._processor(text=captions, images=images, return_tensors="pt", padding=True,
                                      truncation=True, max_length=77)
+            if os.getenv("PURFFLE_VISION_DEVICE","cpu").strip().lower()=="cuda":
+                inputs=inputs.to("cuda")
             output = self._model(**inputs)
             scale = self._model.logit_scale.exp()
             return (output.logits_per_image / scale).cpu().tolist()

@@ -7,6 +7,7 @@ batch must pass local structural, length, and uniqueness checks.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import time
@@ -124,8 +125,11 @@ def _retried_json(client, prompt, schema, name, validator, *,
     reason = "no_verified_response"
     for attempt in range(1, 4):
         try:
+            repair_prompt=prompt if attempt==1 else (
+                prompt+"\nPrevious response was rejected: "+reason+
+                ". Correct that specific validation error. Do not copy the failed response.")
             return validator(_completion(
-                client, prompt, schema, name,
+                client, repair_prompt, schema, name,
                 max_tokens=max_tokens, fallback=(attempt == 3)))
         except (ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError) as exc:
             reason = type(exc).__name__ + ":" + str(exc)[:80]
@@ -188,6 +192,19 @@ def _validate_group(data, names, language):
     return clean
 
 
+def validate_chapter_progress(prior, current):
+    """Use the final gate's 7-gram threshold before spending more model calls."""
+    grams=[]
+    for i, row in enumerate([*prior,*current]):
+        words=re.findall(r"\b[\wÄÖÜäöüß'-]+\b",str(row["narration"]).casefold())
+        current_grams={tuple(words[j:j+7]) for j in range(len(words)-6)}
+        for j, previous in enumerate(grams):
+            if len(current_grams & previous)/max(1,min(len(current_grams),len(previous)))>.32:
+                raise ValueError(f"chapter_{i+1}_repeats_chapter_{j+1}; add different material")
+        grams.append(current_grams)
+    return current
+
+
 def build_multilingual_documentary(topic: str, language: str, client=None,
                                    *, sleep=time.sleep):
     topic = check_long_topic(topic, language)
@@ -226,17 +243,31 @@ def build_multilingual_documentary(topic: str, language: str, client=None,
             f"Return ONLY JSON with exactly chapters as an array of exactly "
             f"two objects, each with title and narration strings."
         )
-        group_identity=[topic,language,current]
+        if written:
+            # Compact prior context prevents seven independent mini-intros.
+            # Only actual preceding narration is used; no unverified summary.
+            prior_context="\n".join(
+                f"{i+1}. {row['title']}: "+" ".join(row["narration"].split()[:28])
+                for i,row in enumerate(written))
+            prompt+=("\nEarlier chapters already cover the following. Build on them, "
+                     "add new material, do not repeat their explanations or openings:\n"+prior_context)
+        prior_digest=hashlib.sha256(json.dumps(written,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+        group_identity=[topic,language,current,prior_digest]
         key=f"generic-group-{offset}"
         saved=get_script_part(key,group_identity)
+        valid=None
         if saved is not None:
-            valid=_validate_group({"chapters":saved},[p["title"] for p in current],language)
-            print(f"[SCRIPT RESUME] chapters {offset+1}-{offset+2}",flush=True)
-        else:
+            try:
+                valid=validate_chapter_progress(written,_validate_group(
+                    {"chapters":saved},[p["title"] for p in current],language))
+                print(f"[SCRIPT RESUME] chapters {offset+1}-{offset+2}",flush=True)
+            except ValueError:
+                print("[SCRIPT RESUME] cached group invalid; regenerate only this group",flush=True)
+        if valid is None:
             valid = _retried_json(
                 client, prompt, CHAPTER_SCHEMA, "long_documentary_chapters",
-                lambda raw: _validate_group(
-                    raw, [p["title"] for p in current], language),
+                lambda raw: validate_chapter_progress(written,_validate_group(
+                    raw, [p["title"] for p in current], language)),
                 sleep=sleep, max_tokens=3000)
             put_script_part(key,group_identity,valid)
         for i, row in enumerate(valid):
