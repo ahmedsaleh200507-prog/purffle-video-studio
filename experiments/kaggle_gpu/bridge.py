@@ -37,19 +37,53 @@ def validate_report(report, request_id, revision):
         raise ValueError("Actual GPU layer offload not established")
     return report
 
+def prepare_credentials(raw):
+    """Accept raw personal token or the exact export command shown by Kaggle.
+
+    Legacy JSON is accepted only when both expected credential fields exist.
+    Never echo the original secret or any derived credential.
+    """
+    raw=raw.strip()
+    if not raw:
+        raise RuntimeError("AUTH_MISSING: configure the GitHub secret")
+    if raw.startswith("{"):
+        try:
+            cfg=json.loads(raw)
+        except ValueError:
+            raise RuntimeError("AUTH_FORMAT: invalid legacy JSON") from None
+        if not isinstance(cfg,dict):
+            raise RuntimeError("AUTH_FORMAT: invalid legacy credentials")
+        owner,key=cfg.get("username"),cfg.get("key")
+        if not isinstance(owner,str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,39}",owner) or not isinstance(key,str) or not re.fullmatch(r"[0-9a-fA-F]{32}",key):
+            raise RuntimeError("AUTH_FORMAT: legacy JSON requires username and key")
+        return {"KAGGLE_USERNAME":owner,"KAGGLE_KEY":key}
+    raw=re.sub(r"^export\s+KAGGLE_API_TOKEN\s*=\s*","",raw).strip()
+    if len(raw)>=2 and raw[0]==raw[-1] and raw[0] in "'\"":
+        raw=raw[1:-1]
+    if not re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw):
+        raise RuntimeError("AUTH_FORMAT: use the personal KGAT token or complete legacy JSON")
+    return {"KAGGLE_API_TOKEN":raw}
+
+def failure_category(message):
+    msg=message.lower()
+    if re.search(r"\b(?:401|unauthenticated|unauthorized)\b",msg) or "invalid token" in msg or "authentication required" in msg or "invalid credentials" in msg:
+        return "AUTH_REJECTED"
+    if re.search(r"\b(?:403|forbidden|permission_denied)\b",msg):
+        return "ACCESS_DENIED"
+    if "quota" in msg or re.search(r"\b429\b",msg):
+        return "QUOTA_OR_RATE_LIMIT"
+    if any(v in msg for v in ("connectionerror","connection refused","timed out","timeout","ssl","certificate","name resolution","unavailable","connection reset")):
+        return "NETWORK_OR_SERVICE"
+    return "UNKNOWN_CLI_FAILURE"
+
 def cli(*args):
     p=subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=120)
     if p.returncode:
-        # CLI output may contain account details or unexpected provider content.
-        raise RuntimeError("Kaggle "+args[1]+" failed; check credentials, quota and service status")
+        # Only a fixed classification can be printed; no raw provider output.
+        raise RuntimeError("Kaggle "+args[1]+" failed: "+failure_category(p.stdout+"\n"+p.stderr))
     return p.stdout
 
 def authenticated_owner():
-    """Resolve the owner from Kaggle's own token authentication, not guesses.
-
-    Configuration output may contain private values. Capture it in memory,
-    extract only the username, and never print stdout or stderr.
-    """
     config=cli("config","view")
     matches=re.findall(r"(?im)^\s*(?:-\s*)?username\s*:\s*['\"]?([a-z0-9][a-z0-9_-]{1,39})['\"]?\s*$",config)
     if len(matches)!=1:
@@ -71,10 +105,10 @@ def main():
     args=parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}",args.revision):
         raise ValueError("Expected immutable commit SHA")
-    if not os.getenv("KAGGLE_API_TOKEN"):
-        raise RuntimeError("Missing KAGGLE_API_TOKEN secret")
-    # Do not let an empty or incorrect legacy username override token auth.
+    credentials=prepare_credentials(os.environ.pop("KAGGLE_API_TOKEN",""))
     os.environ.pop("KAGGLE_USERNAME",None)
+    os.environ.pop("KAGGLE_KEY",None)
+    os.environ.update(credentials)
     metadata=make_metadata(authenticated_owner(),args.request_id)
     print("Kaggle token resolved an authenticated account",flush=True)
     args.output.mkdir(parents=True,exist_ok=True)

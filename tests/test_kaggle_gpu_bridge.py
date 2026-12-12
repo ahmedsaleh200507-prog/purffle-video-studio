@@ -17,6 +17,21 @@ class TestKaggleBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.make_metadata("../owner","123-1")
 
+    def test_credentials(self):
+        for raw in ("KGAT_example", " export KAGGLE_API_TOKEN='KGAT_example' "):
+            self.assertEqual(bridge.prepare_credentials(raw),{"KAGGLE_API_TOKEN":"KGAT_example"})
+        self.assertEqual(bridge.prepare_credentials('{"username":"sample-user","key":"'+"a"*32+'"}'),
+                         {"KAGGLE_USERNAME":"sample-user","KAGGLE_KEY":"a"*32})
+        for raw in ("", "wrong", "KGAT_example; echo unsafe", "{broken"):
+            with self.assertRaises(RuntimeError):
+                bridge.prepare_credentials(raw)
+
+    def test_failure_category(self):
+        self.assertEqual(bridge.failure_category("401 Unauthorized"),"AUTH_REJECTED")
+        self.assertEqual(bridge.failure_category("403 Forbidden"),"ACCESS_DENIED")
+        self.assertEqual(bridge.failure_category("Connection timed out"),"NETWORK_OR_SERVICE")
+        self.assertEqual(bridge.failure_category("private data"),"UNKNOWN_CLI_FAILURE")
+
     def test_authenticated_owner(self):
         from unittest.mock import patch
         with patch.object(bridge,"cli",return_value="Configuration values:\n- username: sample-user\n- key: private\n") as call:
