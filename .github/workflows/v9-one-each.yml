@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - run: python -m compileall -q scripts
       - run: pip install pytest pillow numpy requests jsonschema
-      - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py
+      - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py tests/test_long_story_v6.py tests/test_long_audience.py
   render:
     needs: checks
     uses: ./.github/workflows/videos.yml

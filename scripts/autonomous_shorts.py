@@ -379,6 +379,28 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
                         "models":reviewer["accepted"],"independent":not bool(set(writer_role["accepted"])&set(reviewer["accepted"]))}
             except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
                 verdict={"state":"unavailable","reason":type(exc).__name__}
+            if os.getenv("PURFFLE_V9_PILOT")=="1" and fact_review_passed(verdict):
+                from v9_quality import known_mechanism_issue
+                issue=known_mechanism_issue(topic,lines)
+                if issue:
+                    verdict={**verdict,"state":"rejected","reason":issue}
+                else:
+                    # A second independent model must explicitly agree. The
+                    # first negative is never overridden by a later model.
+                    first_models=set(verdict["models"])
+                    excluded=set(writer_role["accepted"])|first_models
+                    try:
+                        with model_role("fact_reviewer",exclude=excluded,allow_reuse=False) as second:
+                            check=studio.llm.complete_json(
+                                review_prompt+" Be skeptical of plausible but unsupported causal explanations; distinguish the primary mechanism from contributing conditions.",
+                                json.dumps({"question":topic,"blocks":ground(blocks)},ensure_ascii=False),review_schema)
+                        independent=bool(second["accepted"]) and not (excluded & set(second["accepted"]))
+                        verdict={**verdict,"state":"passed" if independent and check.get("supported") is True and check.get("answers_question") is True else "rejected",
+                                 "models":list(dict.fromkeys([*verdict["models"],*second["accepted"]])),
+                                 "second_review":check,"independent":independent,
+                                 "reason":str(check.get("reason",""))[:300]}
+                    except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
+                        verdict={**verdict,"state":"unavailable","reason":"second_independent_review: "+type(exc).__name__}
             attempts.append({"attempt":attempt+1,"narration":lines,"verdict":verdict,
                              "writer_models":list(writer_role["accepted"]),"candidate_angle":edits if is_edit else 0,
                              "lexical_topic_match":lexical_topic_match,"word_target":target})

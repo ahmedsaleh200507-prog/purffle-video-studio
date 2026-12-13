@@ -291,6 +291,8 @@ class Router:
             team_kwargs={}
             if os.getenv("PURFFLE_V9_PILOT")=="1":
                 budget=600
+                from v9_quality import compact_output_budget
+                max_tokens=compact_output_budget(schema,max_tokens)
             if self.writer_team and role:
                 from local_llm import WRITER_TEAM,local_model_id
                 if "review" in role["role"] and not (os.environ.get("PURFFLE_RETENTION_MODEL_ROLES")=="1" and role["role"] in ("fact_reviewer","creative_reviewer")):

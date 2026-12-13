@@ -246,38 +246,53 @@ def main(*, script_only=False):
             str(target.with_name('retention-report.json'))),storyboard_audit)
         logging.info('Approved narration: %d speech blocks; %d verified clips, measured=%ds',
                      len(screenplay.scenes),len(palette.items),planned_seconds)
-        enter('production')
-        from theme_montage import use_independent_montage
-        media_map=palette.media_map
-        with use_independent_montage(palette,media_map),use_prepared_voice(studio,prepared_voice):
-            made = studio.produce(screenplay,pick,writer,upload=False,
-                                  media_map=media_map,credits=palette.credits)
-        if not made.ok or not made.video:
-            raise RuntimeError(made.error or made.status or 'Upstream production failed')
-        video = Path(made.video)
-        folder = video.parent
-        metadata = json.loads((folder / 'metadata.json').read_text(encoding='utf-8'))
-        voice_report = Path(os.environ['VOICE_REPORT'])
-        enter('output_validation')
-        info, footage = validate_result(video, metadata, folder / 'captions.srt', Path(os.environ['FOOTAGE_REPORT']), voice_report)
-        if footage.get("strategy")!="theme_montage":
-            raise RuntimeError("Unexpected non-production footage strategy")
-        enter('final_opening_qa')
-        if footage.get('opening_review',{}).get('state')!='selected':
-            raise RuntimeError('opening_quality_unverified: real opening selection proof missing')
-        from shorts_final_qa import audit_rendered_opening
-        final_opening=audit_rendered_opening(video)
-        save_storyboard_report(os.environ.get('RETENTION_REPORT',
-            str(target.with_name('retention-report.json'))),
-            {**storyboard_audit,'final_opening_qa':final_opening,
-             'verified_source_opening':footage['opening_review']},
-            duration_seconds=info['duration'])
-        enter("final_visual_qa")
-        from staged_visual_review import audit_rendered
-        final_visual=audit_rendered(video,footage.get("visual_topic",topic),footage)
-        write_json(target.with_name("final-visual-review.json"),final_visual)
-        if final_visual["state"]=="rejected":
-            raise RuntimeError("final_visual_subject_conflict: rendered clip has corroborated visual contradiction")
+        v9_retry=os.getenv("PURFFLE_V9_PILOT")=="1" and not getattr(palette,"countdown_groups",None)
+        try:
+            for attempt in range(2 if v9_retry else 1):
+                enter('production')
+                from theme_montage import use_independent_montage
+                media_map=palette.media_map
+                with use_independent_montage(palette,media_map),use_prepared_voice(studio,prepared_voice,keep=v9_retry):
+                    made = studio.produce(screenplay,pick,writer,upload=False,
+                                          media_map=media_map,credits=palette.credits)
+                if not made.ok or not made.video:
+                    raise RuntimeError(made.error or made.status or 'Upstream production failed')
+                video = Path(made.video)
+                folder = video.parent
+                metadata = json.loads((folder / 'metadata.json').read_text(encoding='utf-8'))
+                voice_report = Path(os.environ['VOICE_REPORT'])
+                enter('output_validation')
+                info, footage = validate_result(video, metadata, folder / 'captions.srt', Path(os.environ['FOOTAGE_REPORT']), voice_report)
+                if footage.get("strategy")!="theme_montage":
+                    raise RuntimeError("Unexpected non-production footage strategy")
+                enter('final_opening_qa')
+                if footage.get('opening_review',{}).get('state')!='selected':
+                    raise RuntimeError('opening_quality_unverified: real opening selection proof missing')
+                from shorts_final_qa import audit_rendered_opening
+                final_opening=audit_rendered_opening(video)
+                save_storyboard_report(os.environ.get('RETENTION_REPORT',
+                    str(target.with_name('retention-report.json'))),
+                    {**storyboard_audit,'final_opening_qa':final_opening,
+                     'verified_source_opening':footage['opening_review']},
+                    duration_seconds=info['duration'])
+                enter("final_visual_qa")
+                from staged_visual_review import audit_rendered
+                final_visual=audit_rendered(video,footage.get("visual_topic",topic),footage)
+                write_json(target.with_name("final-visual-review.json"),final_visual)
+                if final_visual["state"]!="rejected":
+                    break
+                indices=[x.get("index") for x in final_visual.get("shots",[]) if x.get("state")=="rejected"]
+                if (v9_retry and attempt==0 and indices and callable(palette.replace_rejected)):
+                    write_json(target.with_name("first-final-visual-review.json"),final_visual)
+                    print("[V9 VISUAL REPAIR] rejected shot indices",indices,"; preserving narration",flush=True)
+                    video.unlink(missing_ok=True)
+                    if palette.replace_rejected(indices,prepared_voice.total):
+                        continue
+                raise RuntimeError("final_visual_subject_conflict: rendered clip failed independent visual review")
+        finally:
+            if v9_retry:
+                import shutil
+                shutil.rmtree(prepared_voice.directory,ignore_errors=True)
         enter('full_timeline_qa')
         from output_qa import validate_timeline
         from purffle_shorts.pipeline import END_PAD

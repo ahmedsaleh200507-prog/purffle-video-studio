@@ -515,6 +515,9 @@ def ranked_context_size(tier):
     return 8192 if tier in TOP100_ROUTINE or tier in WRITER_TEAM else context_size(tier)
 
 def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse=False,cached=()):
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from v9_quality import compact_model_order
+        return compact_model_order(role, excluded)
     critical=bool(role in ("writer","research_planner","editor") or "review" in role or int(max_tokens)>512)
     if not critical:
         return quota_free_order(messages,max_tokens,role=role,warm=warm,cached=cached,
@@ -540,9 +543,6 @@ def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse
         # Role priority beats warm-model convenience; actual author exclusions
         # are still applied below. Keep all existing qualified fallbacks.
         order=list(dict.fromkeys((*preferred,*order)))
-    if os.getenv("PURFFLE_V9_PILOT")=="1":
-        from v9_quality import compact_model_order
-        return compact_model_order(role, excluded)
     excluded=set(excluded)
     independent=[t for t in order if local_model_id(t) not in excluded and "local-qwen" not in excluded]
     return independent+([t for t in order if t not in independent] if allow_reuse else [])

@@ -32,3 +32,12 @@ def test_varied_edit_never_exceeds_distinct_capacity():
     assert min(spans)>=2.4 and max(spans)<=9.5
     assert len(set(round(x,2) for x in spans))>=3
     assert varied_allocation([3,3],7) is None
+
+def test_known_bad_optics_and_retry_indices():
+    from v9_quality import known_mechanism_issue,retained_indices,compact_output_budget
+    topic="Why are icebergs blue?"
+    assert known_mechanism_issue(topic,["Pressure squeezes out air, letting light bend and turn blue."])
+    assert not known_mechanism_issue(topic,["Ice absorbs more red light, leaving blue light visible."])
+    assert known_mechanism_issue(topic,["Ice has fewer bubbles, so it looks blue."])
+    assert retained_indices(5,[2,4,0,9,None])==[0,2,4]
+    assert compact_output_budget({"properties":{"supported":{},"answers_question":{},"reason":{}}},4000)==300

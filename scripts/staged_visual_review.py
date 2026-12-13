@@ -199,6 +199,20 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
     if len(animal_subjects(topic))==1 and visibility.get("state")=="tiny" and not theme_delivery():
         return {"state":"rejected","reason":"theme_subject_too_small_on_actual_crop","visibility":visibility}
     profile=profile_for(topic,opening=False,theme_only=True)
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from autonomous_visual_focus import family
+        if family(topic) in {"blue_iceberg","pink_sand"}:
+            from hybrid_subject_guard import contrast_review
+            from media_validation import SceneMatcher
+            try:
+                # Match the mandatory final output feature check on the
+                # source crop, before scarce pool capacity is assigned.
+                proof=contrast_review(profile,frames,(matcher or SceneMatcher())._similarities)
+            except Exception:
+                return {"state":"rejected","reason":"v9_specific_feature_check_unavailable"}
+            match["v9_feature_proof"]=proof
+            if proof["state"]!="corroborated":
+                return {"state":"rejected","reason":"v9_specific_feature_not_confirmed","evidence":proof}
     from event_theme_review import observe_theme
     theme_spec={"positive":" ".join(profile["positive"]),"negatives":profile["negative"]} if profile else None
     theme=observe_theme(frames,topic,spec.object,theme_spec,shortlisted=True)

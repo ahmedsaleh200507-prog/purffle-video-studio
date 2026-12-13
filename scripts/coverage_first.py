@@ -512,7 +512,7 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         raise
 
 @contextmanager
-def use_prepared_voice(studio,prepared):
+def use_prepared_voice(studio,prepared,*,keep=False):
     if prepared is None:
         yield
         return
@@ -540,4 +540,5 @@ def use_prepared_voice(studio,prepared):
     finally:
         studio._speak=original
         pipeline.END_PAD=original_pad
-        shutil.rmtree(prepared.directory,ignore_errors=True)
+        if not keep:
+            shutil.rmtree(prepared.directory,ignore_errors=True)

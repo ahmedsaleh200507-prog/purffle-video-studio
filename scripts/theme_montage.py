@@ -202,6 +202,7 @@ class ThemePalette:
     extend: object = None
     finalize: object = None
     start: object = None
+    replace_rejected: object = None
 
     @property
     def media_map(self):
@@ -483,6 +484,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     pending = iter(theme_search_requests(candidates,normal_need) if best_of else interval_requests(candidates, normal_need))
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
+    repairing=False
     if coverage_first and stage_cache is not None:
         from production_checkpoint import restored_clips,restore_visual_rejections
         restore_visual_rejections(stage_cache,topic,visuals)
@@ -546,7 +548,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         # only extend the picture pool if the measured duration needs it.
         coverage_at=None
         variety_until=None
-        while time.monotonic() < deadline and not stop():
+        while time.monotonic() < deadline and (repairing or not stop()):
             actual=measured_target() if coverage_first and not measured else None
             known_target=measured or (actual is not None and 0<actual<60)
             # Five is a variety preference, not a coverage ceiling when
@@ -980,6 +982,35 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
         with use_theme(),use_hybrid():
             collect(desired,final=True,allow_partial=True)
 
+    def replace_rejected(indices,total):
+        # The completed preflight's stop event is set. Only this bounded
+        # render repair may resume its existing catalog and valid clips.
+        nonlocal repairing
+        from v9_quality import retained_indices
+        keep=retained_indices(len(items),indices)
+        if len(keep)==len(items):
+            return False
+        rejected={rows[i].get("sha256") for i in range(len(rows)) if i not in keep}
+        if stage_cache is not None:
+            from production_checkpoint import invalidate_clips
+            invalidate_clips(stage_cache,topic,rejected)
+        for group in (items,plans,capacities,rows):
+            group[:]=[group[i] for i in keep]
+        for i,row in enumerate(rows,1):
+            row["index"]=i
+        # Keep used source IDs/hashes reserved; never reselect failed bytes.
+        visuals.report.update(scenes=list(rows),opening_review={})
+        repairing=True
+        try:
+            if not usable_picture_pool(capacities,total):
+                extend(total)
+            if not usable_picture_pool(capacities,total):
+                return False
+            finalize(total)
+            return True
+        finally:
+            repairing=False
+    palette.replace_rejected = replace_rejected
     palette.extend = extend
     palette.finalize = finalize
     if coverage_first:

@@ -66,3 +66,36 @@ def varied_allocation(caps,total):
         if used<1e-9:
             break
     return allocation if abs(sum(allocation)-total)<1e-5 else None
+
+def compact_output_budget(schema,max_tokens):
+    fields=set((schema or {}).get("properties",{}))
+    limits={frozenset(("title","blocks")):640,
+            frozenset(("supported","answers_question","reason")):300,
+            frozenset(("blocks",)):400,
+            frozenset(("scores","feedback")):450}
+    return min(max_tokens,limits.get(frozenset(fields),max_tokens))
+
+def known_mechanism_issue(topic,lines):
+    """Regression guard, not a script or a substitute for source review.
+    https://www.usgs.gov/faqs/why-glacier-ice-blue
+    https://nsidc.org/learn/parts-cryosphere/glaciers/glacier-quick-facts
+    """
+    from autonomous_visual_focus import family
+    if family(topic)!="blue_iceberg":
+        return ""
+    text=" ".join(lines).casefold()
+    # The previously approved answer claimed bending creates blue light.
+    # Require the actual preferential absorption mechanism in ordinary words.
+    if re.search(r"\b(?:bend\w*|refract\w*|brech\w*)\b",text):
+        return "Explain selective absorption, not bending/refraction as the cause of the blue color."
+    red=bool(re.search(r"\b(?:red|rot\w*)\b",text))
+    absorption=bool(re.search(r"\b(?:absorb\w*|soak\w*|swallow\w*|filter\w*|takes? in|absorbier\w*|schluck\w*|aufnehm\w*)\b",text))
+    if not (red and absorption):
+        return "Explain the supported main cause in simple words: ice preferentially absorbs red light; fewer bubbles can contribute."
+    return ""
+
+def retained_indices(count,rejected):
+    # Reports are one-based; never delete all clips just because an unknown
+    # or malformed index was received.
+    drop={i-1 for i in rejected if type(i) is int and 1<=i<=count}
+    return [i for i in range(count) if i not in drop]
