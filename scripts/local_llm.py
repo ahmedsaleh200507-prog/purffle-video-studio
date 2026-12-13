@@ -540,6 +540,9 @@ def ranked_order(messages,max_tokens,*,role="",warm=None,excluded=(),allow_reuse
         # Role priority beats warm-model convenience; actual author exclusions
         # are still applied below. Keep all existing qualified fallbacks.
         order=list(dict.fromkeys((*preferred,*order)))
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from v9_quality import compact_model_order
+        return compact_model_order(role, excluded)
     excluded=set(excluded)
     independent=[t for t in order if local_model_id(t) not in excluded and "local-qwen" not in excluded]
     return independent+([t for t in order if t not in independent] if allow_reuse else [])
@@ -629,6 +632,8 @@ def quota_free_order(messages, max_tokens, *, role="", warm=None, cached=(),
     return independent+(reused if allow_reuse else [])
 
 def team_review_order(order,role):
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        return order
     if os.getenv("PURFFLE_RETENTION_MODEL_ROLES")=="1":
         preferred={"fact_reviewer":("qwen38_27b","qwen35","qwen35_35b","gemma4e4b"),
                    "creative_reviewer":("gemma426b","gptoss20b","gemma4e4b","qwen35")}.get(role,())
@@ -650,6 +655,8 @@ def team_review_order(order,role):
     return heavy[:1]+compact[:1]+heavy[1:2]+compact[1:]
 
 def team_attempt_seconds(remaining,role,has_fallback):
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        return min(240 if has_fallback else 360,remaining)
     if role=="writer":
         return min(900,remaining)
     if "review" in role and has_fallback:

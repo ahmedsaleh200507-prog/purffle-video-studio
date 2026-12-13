@@ -371,7 +371,11 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                       else scene_requirement(chapter,topic))
     for query in scoped_queries(long_visual_queries(index, topic, chapter),required_regions):
         query_attempts = 0
-        for provider in LONG_STOCK_PROVIDERS:
+        providers=LONG_STOCK_PROVIDERS
+        if shared and os.getenv("PURFFLE_V9_PILOT")=="1":
+            rotation=(index-100)%len(providers)
+            providers=providers[rotation:]+providers[:rotation]
+        for provider in providers:
             provider_attempts = 0
             try:
                 if shared:

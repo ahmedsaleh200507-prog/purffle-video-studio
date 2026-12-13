@@ -123,6 +123,9 @@ def allocate_picture_seconds(capacities,total):
     caps=[float(x) for x in capacities]
     if not caps or min(caps)<=0 or sum(caps)<total+.05:
         return None
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from v9_quality import varied_allocation
+        return varied_allocation(caps,total)
     remaining=float(total)
     allocation=[0.0]*len(caps)
     active=set(range(len(caps)))

@@ -3,6 +3,10 @@ import re
 
 def family(topic):
     t=str(topic).casefold()
+    if re.search(r"\b(?:icebergs?|eisberge?)\b",t) and re.search(r"\b(?:blue|blau\w*)\b",t):
+        return "blue_iceberg"
+    if re.search(r"\b(?:pink|rosa|rosafarben\w*)\b",t) and re.search(r"\b(?:sand|strände?|beach\w*)\b",t):
+        return "pink_sand"
     if re.search(r"\b(?:saturn|saturns)\b",t) and re.search(r"\b(?:rings?|ringe?)\b",t):
         return "saturn"
     if re.search(r"\b(?:fingers?|fingertips?|fingerkuppen)\b",t) and re.search(r"\b(?:water|wasser|wrinkl\w*|schrump\w*)\b",t):
@@ -30,6 +34,8 @@ def family(topic):
     return ""
 
 QUERIES={
+    "blue_iceberg":("blue iceberg",("blue iceberg close up","deep blue glacial iceberg floating","blue icebergs ocean","blue glacier ice close up","iceberg calving blue ice")),
+    "pink_sand":("pink sand beach",("pink sand beach close up","pink sand grains beach","pink sand shoreline","pink beach aerial","pink sand waves")),
     "gecko":("gecko",("gecko climbing vertical wall","gecko feet close up","gecko walking glass","gecko climbing tree","gecko close up","gecko")),
     "flamingo":("flamingo",("flamingo standing on one leg","flamingo one leg close up","flamingos standing in water","flamingo flock","flamingo close up")),
     "hot_air_balloon":("hot air balloon",("colorful hot air balloons flying daylight","hot air balloon rising blue sky","hot air balloon burner inflation","hot air balloons landscape","hot air balloon")),
@@ -46,6 +52,8 @@ QUERIES={
     "owl_flight":("owl",("owl flying slow motion","barn owl flight","owl flying","owl landing","owl wings close up","owl close up","owl")),
 }
 PROFILES={
+    "blue_iceberg":{"positive":("Real floating glacial iceberg with visible blue ice.","Real blue glacial ice in a recognizable iceberg above or below the water."),"negative":("A jellyfish, fish or unrelated marine animal in blue water.","A satellite weather map, radar graphic, sea surface or unrelated blue object without an iceberg."),"caption_positive":r"\b(?:icebergs?|glacial ice|blue ice|glaciers?)\b","caption_negative":r"\b(?:jellyfish|satellite|weather map|radar|fish|aquarium)\b"},
+    "pink_sand":{"positive":("Real beach with distinctly pink or rose colored sand.","Close view of pink sand grains at a shoreline."),"negative":("A beige or white sand beach without pink sand.","Rocks or ocean waves without visible pink sand."),"caption_positive":r"\b(?:pink|rose.colou?red)\s+(?:sand|beach)\b","caption_negative":r"\b(?:white sand|beige sand|rocks only|open ocean)\b"},
     "gecko":{
         "positive":("A recognizable real gecko with broad adhesive toe pads climbing a wall, branch or glass.","A real gecko with its characteristic head and feet in close view."),
         "negative":("A chameleon with grasping feet, an iguana, monitor lizard, skink or bearded dragon.","A snake, frog or crocodile."),
@@ -123,6 +131,9 @@ def allowed_plan(topic,obj,query):
     o=str(obj).casefold()
     q=str(query).casefold()
     patterns={"gecko":r"\b(?:geckos?|gekkos?)\b","flamingo":r"\bflamingos?\b","hot_air_balloon":r"\bhot.air balloons?\b","dolphin_jump":r"\bdolphins?\b","housecat":r"\b(?:cats?|kittens?)\b","bee_dance":r"\b(?:honey\s?bees?)\b","peacock_display":r"\b(?:peacocks?|peafowl)\b","penguin_huddle":r"\b(?:penguins?)\b","saturn":r"\bsaturn\b","wet_fingers":r"\b(?:hands?|fingers?|fingertips?)\b","popcorn":r"\b(?:popcorn|corn kernels|popping corn)\b","owl_flight":r"\bowls?\b"}
+    if f in {"blue_iceberg","pink_sand"}:
+        pattern=r"\b(?:iceberg|glaci(?:er|al)|blue ice)\w*\b" if f=="blue_iceberg" else r"\bpink\s+(?:sand|beach)\b"
+        return bool(re.search(pattern,o) and re.search(pattern,q)) and not wrong_subject(topic,o+" "+q)
     return bool(re.search(patterns[f],o) and re.search(patterns[f],q)) and not wrong_subject(topic,o+" "+q)
 
 def profile(topic):
@@ -143,7 +154,7 @@ def wrong_subject(topic,text):
     """Explicit wrong species or environment only; missing labels aren't proof."""
     f=family(topic)
     p=PROFILES.get(f)
-    if f not in {"housecat","bee_dance","penguin_huddle","gecko","flamingo","hot_air_balloon","dolphin_jump"} or not p:
+    if f not in {"housecat","bee_dance","penguin_huddle","gecko","flamingo","hot_air_balloon","dolphin_jump","blue_iceberg","pink_sand"} or not p:
         return False
     value=str(text).casefold()
     if re.search(r"\b(?:not|no|without|possibly|might)\b",value):

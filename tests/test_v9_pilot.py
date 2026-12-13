@@ -1,0 +1,34 @@
+from v9_quality import compact_model_order,motion_filter,motion_problem,varied_allocation
+from autonomous_shorts import fact_review_passed
+from autonomous_visual_focus import family,allowed_plan,wrong_subject
+
+def test_independent_compact_models(monkeypatch):
+    monkeypatch.setenv("PURFFLE_V9_PILOT","1")
+    assert compact_model_order("writer")[0]=="quality"
+    assert "gemma4e4b" not in compact_model_order("fact_reviewer",["local:gemma4e4b"])
+    assert not fact_review_passed({"state":"passed","independent":False,"models":["local:quality"]})
+    assert fact_review_passed({"state":"passed","independent":True,"models":["local:gemma4e4b"]})
+    assert not fact_review_passed({"state":"unavailable","independent":True,"models":["local:gemma4e4b"]})
+
+def test_iceberg_and_pink_sand_specific():
+    topic="Why are icebergs blue?"
+    assert family(topic)=="blue_iceberg"
+    assert wrong_subject(topic,"A jellyfish in the water")
+    assert not allowed_plan(topic,"jellyfish","jellyfish swimming")
+    assert allowed_plan(topic,"blue iceberg","blue iceberg close up")
+    assert wrong_subject("Why is pink sand pink?","A white sand beach")
+
+def test_motion():
+    assert "d=0.18" in motion_filter()
+    assert "freezedetect" in motion_filter(True)
+    assert motion_problem("black_start:7.80 black_end:8.07")=="black_interval"
+    assert motion_problem("lavfi.freezedetect.freeze_start: 6.0")=="frozen_interval"
+    assert not motion_problem("normal decode")
+
+def test_varied_edit_never_exceeds_distinct_capacity():
+    caps=[9.5]*8
+    spans=varied_allocation(caps,48)
+    assert abs(sum(spans)-48)<1e-5
+    assert min(spans)>=2.4 and max(spans)<=9.5
+    assert len(set(round(x,2) for x in spans))>=3
+    assert varied_allocation([3,3],7) is None

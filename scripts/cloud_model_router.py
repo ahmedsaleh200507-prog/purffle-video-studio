@@ -289,6 +289,8 @@ class Router:
                 elif role["role"]=="fact_reviewer":
                     budget=1200
             team_kwargs={}
+            if os.getenv("PURFFLE_V9_PILOT")=="1":
+                budget=600
             if self.writer_team and role:
                 from local_llm import WRITER_TEAM,local_model_id
                 if "review" in role["role"] and not (os.environ.get("PURFFLE_RETENTION_MODEL_ROLES")=="1" and role["role"] in ("fact_reviewer","creative_reviewer")):

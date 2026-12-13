@@ -55,7 +55,7 @@ permissions:
 # No workflow-wide concurrency group: GitHub may cancel older pending batches.
 jobs:
   long-video:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[long-documentary-test]')
+    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]'))
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -63,31 +63,12 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include:
-          - slot: 1
-            input: video_1
-          - slot: 2
-            input: video_2
-          - slot: 3
-            input: video_3
-          - slot: 4
-            input: video_4
-          - slot: 5
-            input: video_5
-          - slot: 6
-            input: video_6
-          - slot: 7
-            input: video_7
-          - slot: 8
-            input: video_8
-          - slot: 9
-            input: video_9
-          - slot: 10
-            input: video_10
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[v9-one-each]') && '[{"slot":1,"input":"video_1"}]' || '[{"slot":1,"input":"video_1"},{"slot":2,"input":"video_2"},{"slot":3,"input":"video_3"},{"slot":4,"input":"video_4"},{"slot":5,"input":"video_5"},{"slot":6,"input":"video_6"},{"slot":7,"input":"video_7"},{"slot":8,"input":"video_8"},{"slot":9,"input":"video_9"},{"slot":10,"input":"video_10"}]') }}
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
+      PURFFLE_V9_PILOT: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && '1' || '0' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       NVIDIA_API_KEY: ''
@@ -131,7 +112,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape","video_3":"en|The secret social world of wolves","video_4":"en|How dolphins communicate and hunt together","video_5":"en|The extraordinary transformation of butterflies","video_6":"en|How penguins survive the freezing cold","video_7":"en|How owls hunt in the darkness","video_8":"en|Why crocodiles have survived for millions of years","video_9":"en|How glaciers reshape our planet","video_10":"en|The secret lives of elephants"}')[matrix.input] || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && 'en|The secret social world of wolves' || github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape","video_3":"en|The secret social world of wolves","video_4":"en|How dolphins communicate and hunt together","video_5":"en|The extraordinary transformation of butterflies","video_6":"en|How penguins survive the freezing cold","video_7":"en|How owls hunt in the darkness","video_8":"en|Why crocodiles have survived for millions of years","video_9":"en|How glaciers reshape our planet","video_10":"en|The secret lives of elephants"}')[matrix.input] || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary

@@ -38,11 +38,13 @@ def writer_brief():
 def casual_facts_brief():
     return (
         "Write a fun spoken YouTube Short for a curious friend, not an academic audience. "
+        "Open on a specific visual surprise or contrast in the first five to nine words. Give a clue immediately, no generic setup. "
         "Three beats: a surprising specific first sentence, a simple reason in one or two sentences, "
         "and a short satisfying ending. Aim for 25-45 everyday words. "
         "Use familiar concrete words, active verbs and natural rhythm. Skip paper names, research methods, "
         "Latin names, jargon, definitions and unnecessary statistics. Say 'staying warm' instead of 'thermoregulation', and 'getting too cold' instead of 'hypothermia'. "
         "Use a playful comparison only if it preserves the meaning. Every sentence must add new information; never explain the same fact twice. Avoid absolutes such as always, never, completely or the only unless the source explicitly supports them. "
+        "Make each beat change what the viewer understands, and end with a satisfying concrete payoff, not a recap. "
         "Pick one interesting fact that the retrieved evidence supports. No made-up claims, fake certainty or clickbait. "
         "If scientists are unsure, say 'may' or 'one reason could be'. "
         "Example style only: 'A tiny seed has a big surprise inside. Heat builds pressure until its shell bursts. "

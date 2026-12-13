@@ -73,7 +73,7 @@ PILOT_ANCHORS = (
 # Film-wide pool: concrete subject nouns, not invented behavior tags.
 POOL_SUBJECTS=(
     ("octopus",("octopus","octopus underwater","octopus reef","octopus close up","octopus swimming","octopus camouflage","octopus vulgaris","cephalopod octopus")),
-    ("wolf",("wolf","wolves","wolf pack","gray wolf","wolf forest","wolf walking","wolf pups","wolf wildlife")),
+    ("wolf",("wolf","wolves","wolf pack","gray wolf","wolf forest","wolf walking","wolf pups","wolf wildlife","grey wolf","Canis lupus","wolves snow","wolf howling","wolf running","wolf close up","wolf Yellowstone","wolf playing")),
     ("dolphin",("dolphin","dolphins","dolphin underwater","dolphin swimming","bottlenose dolphin","dolphin pod","dolphin ocean","dolphin jumping")),
     ("butterfly",("butterfly","butterflies","butterfly flower","butterfly macro","butterfly wings","monarch butterfly","butterfly flying","butterfly garden")),
     ("waterfall",("waterfall","waterfalls","waterfall river","waterfall aerial","waterfall rocks","waterfall cascade","waterfall nature","waterfall forest")),
@@ -144,9 +144,11 @@ def check_landscape_black(path,seconds=None):
     args=["ffmpeg","-nostdin","-hide_banner","-v","info","-filter_threads","1","-xerror","-i",str(path)]
     if seconds is not None:
         args+=["-t",f"{seconds:.3f}"]
-    args+=["-an","-vf","scale=160:-2,blackdetect=d=0.45:pix_th=0.05:pic_th=0.90","-f","null","-"]
+    from v9_quality import motion_filter,motion_problem
+    v9=os.getenv("PURFFLE_V9_PILOT")=="1"
+    args+=["-an","-vf","scale=160:-2,"+(motion_filter(True) if v9 else "blackdetect=d=0.45:pix_th=0.05:pic_th=0.90"),"-f","null","-"]
     result=subprocess.run(args,capture_output=True,text=True,timeout=180)
-    if result.returncode or re.search(r"black_start:",result.stderr):
+    if result.returncode or re.search(r"black_start:",result.stderr) or (v9 and motion_problem(result.stderr)):
         raise RuntimeError("long_landscape_black_or_decode_failure")
     return True
 
@@ -449,10 +451,11 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     from long_visual_quality import enabled as clean_enabled
     clean=clean_enabled()
     empty_rounds=0
+    v9=os.getenv("PURFFLE_V9_PILOT")=="1"
     for round_index in range(16 if clean else 10):
         rotation=(round_index*2)%len(queries)
         section={**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
-                 "search_page":1+round_index//4}
+                 "search_page":1+round_index//(2 if v9 else 4)}
         part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
                       target_seconds=100)
         pool.extend(part)
@@ -463,6 +466,9 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         # Reserve CPU time for the script. 720s is ample for the 540–660s
         # measured narration window; avoid repeated empty provider searches.
         if capacity(pool)>=(720 if clean else TARGET_BANK_SECONDS):
+            break
+        if v9 and empty_rounds>=4 and round_index>=7:
+            print("[V9 LONG BANK STALLED]",round_index+1,round(capacity(pool),2),flush=True)
             break
         if clean and capacity(pool)>=660 and empty_rounds>=2:
             print("[LONG SHARED BANK SUFFICIENT]",round(capacity(pool),2),flush=True)

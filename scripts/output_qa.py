@@ -1,6 +1,7 @@
 """Full-timeline technical QC, shared by Shorts and documentaries."""
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,7 +17,9 @@ def validate_source_black_interval(path, seconds, focus=.5):
     duration=float(seconds)
     if not math.isfinite(duration) or duration<=0:
         raise ValidationError("invalid source interval")
-    vf=focus_filter(90,160,focus)+",blackdetect=d=0.45:pix_th=0.05:pic_th=0.90"
+    from v9_quality import motion_filter, motion_problem, inspect_portrait_text
+    v9=os.getenv("PURFFLE_V9_PILOT")=="1"
+    vf=focus_filter(90,160,focus)+","+ (motion_filter(True) if v9 else "blackdetect=d=0.45:pix_th=0.05:pic_th=0.90")
     try:
         p=subprocess.run(["ffmpeg","-hide_banner","-nostdin","-v","info",
             "-threads","2","-filter_threads","1","-xerror","-i",str(path),
@@ -29,6 +32,11 @@ def validate_source_black_interval(path, seconds, focus=.5):
     blacks=re.findall(r"black_start:([\d.]+) black_end:([\d.]+)",p.stderr)
     if blacks:
         raise ValidationError("source_black_or_empty_interval: "+str(blacks[:4]))
+    if v9:
+        issue=motion_problem(p.stderr)
+        if issue:
+            raise ValidationError("source_"+issue)
+        inspect_portrait_text(path,duration,focus)
     return {"state":"passed","seconds":duration,"black_intervals":[]}
 
 
@@ -82,14 +90,19 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
         raise RuntimeError('output_qa_narration_duration_mismatch')
     # Detect across the WHOLE output with downscaled video and mono audio;
     # no HD frame buffers or PCM recording need to be retained in Python.
+    from v9_quality import motion_filter,motion_problem
+    v9=os.getenv("PURFFLE_V9_PILOT")=="1"
+    vf="scale=160:-2,"+(motion_filter(tuple(expected_size)==(1920,1080)) if v9 else "blackdetect=d=0.45:pix_th=0.05:pic_th=0.90")
     p = subprocess.run(['ffmpeg','-hide_banner','-nostdin','-v','info','-threads','2',
-        '-filter_threads','1','-xerror','-i',str(path),'-vf','scale=160:-2,blackdetect=d=0.45:pix_th=0.05:pic_th=0.90',
+        '-filter_threads','1','-xerror','-i',str(path),'-vf',vf,
         '-af','silencedetect=noise=-45dB:d=2.5','-f','null','-'],
         capture_output=True,text=True,timeout=max(60,min(480,duration*1.5)),check=True)
     blacks = re.findall(r'black_start:([\d.]+) black_end:([\d.]+)',p.stderr)
     silences = re.findall(r'silence_end: ([\d.]+) \| silence_duration: ([\d.]+)',p.stderr)
     if blacks:
         raise RuntimeError('output_qa_black_or_empty_scene: '+str(blacks[:4]))
+    if v9 and motion_problem(p.stderr):
+        raise RuntimeError('output_qa_'+motion_problem(p.stderr))
     if silences or re.search(r'silence_start:',p.stderr):
         raise RuntimeError('output_qa_long_silence_detected')
     intervals = caption_intervals(captions,duration)

@@ -210,7 +210,8 @@ def write_batch(client,topic,language,items,targets,previous,outline,checkpoint,
     prompt=("Write original documentary narration for an ordinary curious viewer in "+language+
         ". Topic: "+topic+". The full story order is "+json.dumps(outline,ensure_ascii=False)+
         ". Use ONLY the facts in each chapter's retrieved references. Specific evidence beats generic filler. "
-        "Make the first chapter immediately interesting, later chapters introduce new information, and the last resolve the question. "
+        "Start in the middle of a striking true event or observation, no generic introduction. Each chapter opens a new concrete question or contrast and pays it off, without repeating the previous chapter. End on a specific discovery, not a recap. "
+        "Use visual, active verbs and short spoken sentences, like a gripping documentary for a curious viewer, not a lecture. "
         "Use natural, short spoken sentences. Do not copy source sentences, invent claims, imply a stock shot proves a particular event, or repeat previous chapters. "
         "Target the listed word count approximately; each chapter can be 70–195 words. "
         "If prior_draft is supplied, change ONLY the unsupported or repeated material described in correction and preserve valid facts. "
@@ -286,6 +287,11 @@ def allocate_shared(pool,durations):
             groups[i].append(remaining.pop(index))
         if capacity(groups[i])<durations[i]+.05:
             return None
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        # Reserve spare independent shots for a faster, less uniform edit.
+        for i in range(len(groups)):
+            if remaining and durations[i]/len(groups[i])>6.5:
+                groups[i].append(remaining.pop(0))
     fitted=[fit_pool(g,d) for g,d in zip(groups,durations)]
     if not all(g is not None for g in fitted):
         return None
@@ -367,8 +373,9 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
     # Batch two chapters per model call; reduce model reloads and preserve
     # completed chapters even if a different chapter later fails.
     missing=[x for x in ready if x[0] not in approved]
-    for start in range(0,len(missing),2):
-        batch=missing[start:start+2]
+    batch_size=1 if os.getenv("PURFFLE_V9_PILOT")=="1" else 2
+    for start in range(0,len(missing),batch_size):
+        batch=missing[start:start+batch_size]
         try:
             accept_or_record(batch,write_batch(client,topic,language,batch,targets,previous_text(-1),outline,checkpoint))
         except (RuntimeError,ValueError,KeyError,TypeError) as exc:

@@ -345,6 +345,12 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 negative=sum(max(s[1:])-s[0]>=.015 for s in scores)
                 positive=sum(s[0]-max(s[1:])>=.004 for s in scores)
                 primary={"state":"contradicted" if negative>=2 else "corroborated" if positive>=2 else "uncertain"}
+            if os.getenv("PURFFLE_V9_PILOT")=="1":
+                from autonomous_visual_focus import family
+                if family(shot_topic) in {"blue_iceberg","pink_sand"} and primary["state"]!="corroborated":
+                    row.update(state="rejected",reason="v9_specific_feature_not_confirmed",primary=primary,secondary=sig)
+                    rows.append(row)
+                    continue
             origin=camera_origin_review(frames,subject,matcher._similarities) if stable else {"state":"disabled"}
             row["camera_origin_review"]=origin
             prior=scene.get("match") or {}
@@ -368,13 +374,13 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                 # Final output cannot pass on a missing candidate review or on
                 # two non-positive final checks. One positive actual check may
                 # carry an uncertain second check; explicit joint conflicts fail.
-                conflict=conflict or prior_quality.get("state")!="passed" or (not theme_delivery() and not (
+                conflict=conflict or prior_quality.get("state")!="passed" or ((not theme_delivery() or os.getenv("PURFFLE_V9_PILOT")=="1") and not (
                     primary["state"]=="corroborated" or (sig.get("state")=="observed" and sig.get("agrees") is True)))
             row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
                        primary=primary,secondary=sig)
         except Exception as exc:
             from theme_delivery import enabled as theme_delivery
-            row.update(state="rejected" if stable and not theme_delivery() else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")
+            row.update(state="rejected" if stable and (not theme_delivery() or os.getenv("PURFFLE_V9_PILOT")=="1") else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")
         rows.append(row)
     state=("rejected" if any(r["state"]=="rejected" for r in rows) else
            "corroborated" if rows and all(r["state"]=="corroborated" for r in rows) else "reviewed_with_uncertainty")
