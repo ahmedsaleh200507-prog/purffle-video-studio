@@ -17,12 +17,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m compileall -q scripts
-      - run: pip install pytest pillow numpy requests jsonschema
-      - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py tests/test_long_story_v6.py tests/test_long_audience.py
+      - run: pip install pytest pillow numpy requests jsonschema python-dotenv
+      - run: pip install --no-deps "purffle-shorts @ git+https://github.com/Chamanrajragu/purffle-shorts.git@514fd2547227b98d951dfc1489fc8c7ce72f1b68"
+      - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py tests/test_long_story_v6.py tests/test_long_audience.py tests/test_v94_long_flow.py tests/test_v94_short_flow.py
   render:
     needs: checks
     uses: ./.github/workflows/videos.yml
     secrets: inherit
     with:
       video_1: 'en|Why are icebergs blue?'
-      artifact_group: v9-3-iceberg-pilot
+      artifact_group: v9-3-iceberg-v94-pilot

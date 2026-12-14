@@ -36,6 +36,8 @@ class Checkpoint:
         for folder in self._stage_roots.values():
             folder.mkdir(parents=True,exist_ok=True)
     def _root_for(self,key):
+        if key.startswith("picture-") and "long_picture" in self._stage_roots:
+            return self._stage_roots["long_picture"]
         return self._stage_roots.get(key,self.root)
     def get(self,key,identity):
         path=self._root_for(key)/(key+".json")

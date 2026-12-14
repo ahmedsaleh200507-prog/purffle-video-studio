@@ -322,7 +322,7 @@ def main(*, script_only=False):
                          if x.get("attempt")==editorial.get("selected_attempt")), {})
             if retention_enabled():
                 style=editorial.get("style_advisory",{})
-                chosen={**chosen,"scores":style.get("scores",{}),"weighted_score":style.get("weighted_score"),"editorial_target_met":style.get("quality_target_met") is True}
+                chosen={**chosen,"scores":style.get("scores",{}),"weighted_score":style.get("weighted_score"),"editorial_target_met":__import__("autonomous_editorial").quality_target_met(style)}
         except (OSError,ValueError,TypeError):
             chosen={}
         if footage.get("format")=="wildlife_countdown":

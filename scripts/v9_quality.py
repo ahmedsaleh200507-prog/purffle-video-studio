@@ -201,3 +201,10 @@ def validate_retention_output(duration,footage):
         raise RuntimeError("v93_shot_timing_invalid")
     return {"state":"passed","duration":float(duration),"distinct_shots":len(rows),
             "longest_cut":round(max(spans),3),"human_quality":"pending"}
+
+def canonical_spoken_lines(blocks):
+    # Apply the renderer's actual pinned cleaning rules BEFORE any claim
+    # review. The previous comparison used a different punctuation cleaner.
+    from simple_story import normalize_spoken_punctuation
+    from purffle_shorts.utils import clean_narration
+    return [clean_narration(normalize_spoken_punctuation(b["narration"])) for b in blocks]

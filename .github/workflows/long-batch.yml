@@ -69,6 +69,7 @@ jobs:
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
       PURFFLE_V9_PILOT: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && '1' || '0' }}
+      PURFFLE_LONG_PICTURE_BASELINE: ${{ contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       NVIDIA_API_KEY: ''
@@ -155,7 +156,7 @@ jobs:
           python -m compileall -q scripts
           python scripts/long_video.py --self-test
           python -m pip install 'pytest>=8,<10'
-          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py tests/test_long_coverage.py tests/test_long_story_v6.py tests/test_long_visual_quality.py
+          python -m pytest -q tests/test_long_generic.py tests/test_long_batch_slot.py tests/test_long_script.py tests/test_long_video_pipeline.py tests/test_long_audience.py tests/test_long_coverage.py tests/test_long_story_v6.py tests/test_long_visual_quality.py tests/test_v94_long_flow.py
 
       - name: Check fixed Piper Joe/Thorsten policy
         if: steps.selected.outputs.render == 'true'
@@ -202,6 +203,13 @@ jobs:
             .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
             .cache/local-llm/llama-b12644.tar.gz
           key: purffle-qwen-quality-v1-${{ runner.os }}
+      - name: Restore V9.2 verified picture checkpoint for same-policy wolf pilot
+        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_PICTURE_BASELINE != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: long_video_output/checkpoints
+          key: purffle-resume-v1-82866f1e5daf88de3676ee98b1e02344e9977f3a-49251713270-1-1
+
       - name: Restore this run's verified production checkpoint
         if: steps.selected.outputs.render == 'true'
         uses: actions/cache/restore@v4

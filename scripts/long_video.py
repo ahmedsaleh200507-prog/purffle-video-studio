@@ -749,7 +749,13 @@ def main():
             "language":a.language,"target_duration":600,"resolution":"1920x1080"}
     from production_checkpoint import Checkpoint,digest,write
     revision=os.getenv("GITHUB_SHA") or run(["git","rev-parse","HEAD"],10).strip()
-    checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
+    # Explicit same-policy V9.2 baseline: only verified picture manifests and
+    # their checksummed files use the previous revision; story/voice remain new.
+    baseline=os.getenv("PURFFLE_LONG_PICTURE_BASELINE","")
+    if baseline=="82866f1e5daf88de3676ee98b1e02344e9977f3a" and os.getenv("PURFFLE_V9_PILOT")=="1":
+        checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision,stage_revisions={"long_picture":baseline})
+    else:
+        checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)
     os.environ["PURFFLE_SCRIPT_CHECKPOINT"]=str(checkpoint.root)
     stage="preflight"
     try:
