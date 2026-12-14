@@ -218,7 +218,8 @@ def main(*, script_only=False):
             if isinstance(source_error,CoverageInputError):
                 stage='verified_picture_preflight'
                 from delivery_recovery import enabled as recovery_enabled,render as recover_delivery
-                if recovery_enabled() and recovery_context.get('speech') is not None and not script_only and not os.getenv('PURFFLE_PARALLEL_STAGE'):
+                from v9_quality import retention_enabled
+                if recovery_enabled() and not retention_enabled() and recovery_context.get('speech') is not None and not script_only and not os.getenv('PURFFLE_PARALLEL_STAGE'):
                     enter('delivery_recovery')
                     result.update(recover_delivery(recovery_context,s,topic,target,str(source_error)))
                     return 0
@@ -294,6 +295,8 @@ def main(*, script_only=False):
                 import shutil
                 shutil.rmtree(prepared_voice.directory,ignore_errors=True)
         enter('full_timeline_qa')
+        from v9_quality import retention_enabled,validate_retention_output
+        retention_proof=validate_retention_output(info['duration'],footage) if retention_enabled() else None
         from output_qa import validate_timeline
         from purffle_shorts.pipeline import END_PAD
         voice_data = json.loads(voice_report.read_text(encoding='utf8'))
@@ -308,6 +311,8 @@ def main(*, script_only=False):
         soundtrack = {"state": "disabled", "dry_voice_preserved": True,
                       "policy": "narration_only"}
         full_qa['soundtrack'] = soundtrack
+        if retention_proof is not None:
+            full_qa['retention_delivery_profile']=retention_proof
         full_qa['measured_narration_seconds']=float(voice_data['duration'])
         full_qa['end_pad_seconds']=prepared_voice.end_pad
         # Technical success is not a fabricated editorial success.
@@ -315,6 +320,9 @@ def main(*, script_only=False):
             editorial=json.loads(target.with_name("editorial-quality-report.json").read_text(encoding="utf-8"))
             chosen=next((x for x in reversed(editorial.get("attempts",[]))
                          if x.get("attempt")==editorial.get("selected_attempt")), {})
+            if retention_enabled():
+                style=editorial.get("style_advisory",{})
+                chosen={**chosen,"scores":style.get("scores",{}),"weighted_score":style.get("weighted_score"),"editorial_target_met":style.get("quality_target_met") is True}
         except (OSError,ValueError,TypeError):
             chosen={}
         if footage.get("format")=="wildlife_countdown":

@@ -127,3 +127,77 @@ def single_chapter_schema(field):
     props=({"narration":{"type":"string"}} if field=="chapters" else
            {"passed":{"type":"boolean"},"reason":{"type":"string"}})
     return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}
+
+# V9.3 objective delivery profile. Creative scores remain advisory; the
+# measured duration, verified shots and factual reviews are mandatory.
+SHORT_MIN_SECONDS=25.
+SHORT_MAX_SECONDS=45.
+SHORT_MIN_SHOTS=7
+SHORT_MAX_SHOTS=12
+SHORT_MAX_CUT=4.5
+
+def retention_enabled():
+    import os
+    return os.getenv("PURFFLE_V93_RETENTION")=="1"
+
+def retention_duration_ok(seconds):
+    import math
+    return math.isfinite(float(seconds)) and SHORT_MIN_SECONDS<=float(seconds)<=SHORT_MAX_SECONDS
+
+def retention_words_ok(lines):
+    count=sum(len(re.findall(r"\b[\w'-]+\b",str(line))) for line in lines)
+    return 55<=count<=120 and len(lines)>=3 and len(set(" ".join(str(x).casefold().split()) for x in lines))==len(lines)
+
+def retention_preferred_cuts(total):
+    import math
+    return max(SHORT_MIN_SHOTS,min(SHORT_MAX_SHOTS,math.ceil(float(total)/3.5)))
+
+def retention_pool_ready(capacities,total):
+    import math
+    caps=[float(x) for x in capacities]
+    return (retention_duration_ok(total) and SHORT_MIN_SHOTS<=len(caps)<=SHORT_MAX_SHOTS
+            and all(math.isfinite(c) and c>=1.5 for c in caps)
+            and sum(min(c,SHORT_MAX_CUT) for c in caps)+1e-6>=float(total)
+            and 1.5*len(caps)<=float(total))
+
+def retention_spans(total,capacities):
+    if not retention_pool_ready(capacities,total):
+        return None
+    caps=[min(float(c),SHORT_MAX_CUT) for c in capacities]
+    spans=[1.5]*len(caps)
+    remaining=float(total)-sum(spans)
+    weights=(.7,1.15,.85,1.25,1.)
+    active={i for i,c in enumerate(caps) if c-spans[i]>1e-8}
+    while remaining>1e-7 and active:
+        denom=sum(weights[i%len(weights)] for i in active)
+        shares={i:remaining*weights[i%len(weights)]/denom for i in active}
+        used=0.
+        for i in sorted(active):
+            take=min(caps[i]-spans[i],shares[i])
+            spans[i]+=take
+            used+=take
+        remaining-=used
+        active={i for i in active if caps[i]-spans[i]>1e-8}
+        if used<1e-9:
+            break
+    return spans if abs(sum(spans)-total)<1e-5 else None
+
+def validate_retention_output(duration,footage):
+    # Durations refer to actual output timing; distinct source identifiers
+    # AND byte hashes are mandatory. No alternate renderer can bypass this.
+    if not retention_duration_ok(duration):
+        raise RuntimeError("v93_measured_short_duration_outside_25_45")
+    rows=footage.get("scenes",[])
+    timing=footage.get("visual_timeline",[])
+    if not SHORT_MIN_SHOTS<=len(rows)<=SHORT_MAX_SHOTS or len(rows)!=len(timing):
+        raise RuntimeError("v93_unique_shot_count_outside_7_12")
+    ids=[(row.get("source"),str(row.get("id",""))) for row in rows]
+    hashes=[row.get("sha256") for row in rows]
+    if (any(not a or not b for a,b in ids) or len(set(ids))!=len(rows)
+            or any(not h for h in hashes) or len(set(hashes))!=len(rows)):
+        raise RuntimeError("v93_duplicate_or_unproven_shot")
+    spans=[float(row["duration"]) for row in timing]
+    if any(not 1.45<=s<=SHORT_MAX_CUT+.05 for s in spans) or abs(sum(spans)-float(duration))>.15:
+        raise RuntimeError("v93_shot_timing_invalid")
+    return {"state":"passed","duration":float(duration),"distinct_shots":len(rows),
+            "longest_cut":round(max(spans),3),"human_quality":"pending"}

@@ -60,3 +60,28 @@ def test_wolf_plan_has_distinct_research_questions():
     assert len(rows)==14
     assert len({r["title"] for r in rows})==14
     assert all(r["reference_titles"] and r["research_query"] for r in rows)
+
+def test_v93_rejects_six_second_success_and_sparse_footage(monkeypatch):
+    import pytest
+    from v9_quality import retention_duration_ok,retention_words_ok,retention_pool_ready,retention_spans,validate_retention_output
+    from theme_montage import choose_best_theme_indices
+    monkeypatch.setenv("PURFFLE_V93_RETENTION","1")
+    assert not retention_duration_ok(6.6)
+    assert retention_duration_ok(30)
+    assert not retention_duration_ok(45.1)
+    assert not retention_words_ok(["Ice absorbs red light.","It looks blue."])
+    assert not retention_pool_ready([20,20],30)
+    assert retention_pool_ready([5]*8,30)
+    spans=retention_spans(30,[5]*8)
+    assert abs(sum(spans)-30)<1e-5 and max(spans)<=4.5 and min(spans)>=1.5
+    assert len(set(round(s,2) for s in spans))>=3
+    with pytest.raises(RuntimeError):
+        choose_best_theme_indices(30,[20,20],[9,9],["a","b"],[0])
+    keep=choose_best_theme_indices(30,[5]*8,[9]*8,[str(i) for i in range(8)],[0])
+    assert len(keep)>=7 and 0 in keep
+    footage={"scenes":[{"source":"test","id":i+1,"sha256":str(i+1)} for i in range(8)],
+             "visual_timeline":[{"duration":d} for d in spans]}
+    assert validate_retention_output(30,footage)["state"]=="passed"
+    footage["scenes"][1]["sha256"]=footage["scenes"][0]["sha256"]
+    with pytest.raises(RuntimeError):
+        validate_retention_output(30,footage)

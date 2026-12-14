@@ -199,6 +199,9 @@ def measure_candidate(studio,settings,screenplay,directory,coverage,*,extend=Non
     total=round(float(speech.duration)+END_PAD,3)
     if not math.isfinite(total) or total<=0:
         raise RuntimeError("coverage_story_unfit: invalid measured narration")
+    from v9_quality import retention_enabled,retention_duration_ok
+    if retention_enabled() and not retention_duration_ok(total):
+        return {"state":"duration_outside_target","duration":total,"tts_seconds":tts_seconds,"picture_extension_seconds":0.0},None
     if on_speech is not None:
         on_speech(speech,screenplay,settings)
     count=len(re.findall(r"\b[\w'-]+\b",str(screenplay.narration)))
@@ -320,6 +323,12 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         try:
             # Preserve approved speech and use the existing picture recovery.
             from purffle_shorts.pipeline import END_PAD
+            from v9_quality import retention_enabled,retention_pool_ready
+            if retention_enabled() and not retention_pool_ready(palette.capacities,total):
+                try_extend(total)
+                if not retention_pool_ready(palette.capacities,total):
+                    raise CoverageInputError("v93_insufficient_distinct_verified_picture: 7–12 independent clips required at measured duration")
+                return coverage
             if total>coverage and fit_end_padding(total-END_PAD,coverage,END_PAD) is not None:
                 return coverage
             return try_extend(total) if total>coverage else coverage
@@ -430,7 +439,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
                     feedback="Prefer one directly supported central finding. Check the exact citation for each claim.")
             result=check(screenplay)
-            if result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
+            from v9_quality import retention_enabled,retention_duration_ok,retention_pool_ready
+            if retention_enabled() and result["state"]=="duration_outside_target":
+                words=len(str(screenplay.narration).split())
+                target_words=max(65,min(105,round(words*33/max(1.,result["duration"]))))
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
+                    feedback="The measured voice was outside 25–45 seconds. Write the new word target; keep a strong hook, supported cause and payoff.",
+                    word_limit=target_words)
+                result=check(screenplay)
+            if not retention_enabled() and result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
                 # Do not cut speech/captions or fill with unrelated material.
                 # Ask for fewer verified claims, then measure the new WAV.
                 shortening_requested=True
@@ -464,6 +481,8 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                     recovery_context.update(speech=prepared.speech,screenplay=screenplay,evidence=evidence)
             if result['state']!='fits':
                 raise CoverageInputError('autonomous preview cannot fit measured verified footage')
+            if retention_enabled() and (not retention_duration_ok(prepared.total) or not retention_pool_ready(palette.capacities,prepared.total)):
+                raise CoverageInputError('v93_retention_profile_not_met')
         elif evidence.method==METHOD:
             screenplay,pick,writer=preview_draft(topic,settings.language,evidence)
             preview_record(screenplay,topic,settings.language,evidence,report_dir)

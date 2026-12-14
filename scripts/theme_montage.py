@@ -20,10 +20,16 @@ THEME_COMPARE_MIN_QUERIES = 2
 THEME_PREFERRED_MAX_CUT = 6.5
 
 def preferred_theme_cuts(total):
+    from v9_quality import retention_enabled,retention_preferred_cuts
+    if retention_enabled():
+        return retention_preferred_cuts(total)
     return max(1,min(10,math.ceil(float(total)/4.8)))
 
 def balanced_picture_pool(capacities,total):
     """Soft pacing goal; never reduce verified capacity for delivery."""
+    from v9_quality import retention_enabled,retention_pool_ready
+    if retention_enabled():
+        return retention_pool_ready(capacities,total)
     return (len(capacities)>=min(10,preferred_theme_cuts(total)) and
             sum(min(float(c),THEME_PREFERRED_MAX_CUT) for c in capacities)+1e-6>=float(total))
 
@@ -92,7 +98,8 @@ def prepare_visual_engines(visuals, item, plan):
 def theme_search_requests(candidates, need):
     """Offer each grounded thematic composition before retrying aliases."""
     rows=list(candidates)
-    for seconds in (min(6.5,max(4.5,float(need))),4.5,9.,3.5):
+    from v9_quality import retention_enabled
+    for seconds in ((4.8,4.,3.5,5.5) if retention_enabled() else (min(6.5,max(4.5,float(need))),4.5,9.,3.5)):
         for row in rows:
             yield row,seconds
 
@@ -108,10 +115,12 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
     openings=set(opening_indices)
     if not openings or not openings<=set(range(n)):
         raise ValueError("theme montage requires a verified opening")
+    from v9_quality import retention_enabled,SHORT_MAX_CUT,SHORT_MIN_SHOTS
+    retention=retention_enabled()
     total=float(total)
     preferred=preferred_theme_cuts(total)
     best=None
-    for count in range(1,n+1):
+    for count in range(SHORT_MIN_SHOTS if retention else 1,n+1):
         for indices in combinations(range(n),count):
             if not openings.intersection(indices) or sum(capacities[i] for i in indices)+1e-6<total:
                 continue
@@ -119,7 +128,7 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
                 durations=allocate_durations(total,[capacities[i] for i in indices])
             except (ValueError,RuntimeError):
                 continue
-            excess=max(0.,max(durations)-THEME_PREFERRED_MAX_CUT)
+            excess=max(0.,max(durations)-(SHORT_MAX_CUT if retention else THEME_PREFERRED_MAX_CUT))
             # Favor good pacing first; then the desired number of shots, then
             # actual-frame editorial merit and distinct grounded search angles.
             unique=len({str(queries[i]).casefold() for i in indices})
@@ -130,6 +139,8 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
                   min(float(scores[i]) for i in indices),tuple(-i for i in indices)) if theme_delivery() else (
                   -round(excess,3),-abs(count-preferred),round(quality,4),
                   min(float(scores[i]) for i in indices),tuple(-i for i in indices))
+            if retention and isinstance(opening_indices,dict):
+                rank=(rank[0],rank[1],max(float(opening_indices[i].get("chosen_score",0)) for i in indices if i in openings),*rank[2:])
             if best is None or rank>best[0]:
                 best=(rank,list(indices))
     if best is None:
@@ -163,6 +174,12 @@ def total_target(script, language):
 
 def allocate_durations(total, capacities):
     """Balance cut lengths, redistribute time when one verified clip is short."""
+    from v9_quality import retention_enabled,retention_spans
+    if retention_enabled():
+        spans=retention_spans(total,capacities)
+        if spans is None:
+            raise RuntimeError("v93_retention_pacing_insufficient")
+        return spans
     total = float(total)
     limits = [float(x) for x in capacities]
     if not math.isfinite(total) or total <= 0 or not limits or any(
@@ -237,6 +254,9 @@ def usable_picture_pool(capacities, minimum=12.):
     The default 12s is a search target. When the measured, independently
     approved narration is known, the caller supplies its actual duration.
     """
+    from v9_quality import retention_enabled,retention_pool_ready
+    if retention_enabled() and float(minimum)>=25.:
+        return retention_pool_ready(capacities,minimum)
     return bool(capacities) and all(math.isfinite(c) and c>0 for c in capacities) and sum(capacities)+1e-6>=minimum
 
 
@@ -612,7 +632,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             if best_of and known_target and variety_until is None:
                 # The actual voice duration determines pacing, not the
                 # number or semantics of spoken sentences.
-                need=min(need,max(3.5 if autonomous_enabled() else 4.5,min(6.5,target/preferred_theme_cuts(target)+.5)))
+                from v9_quality import retention_enabled
+                need=(min(need,4.8) if retention_enabled() else min(need,max(3.5 if autonomous_enabled() else 4.5,min(6.5,target/preferred_theme_cuts(target)+.5))))
             if coverage_first and not best_of and not measured and variety_until is None and need>4.5:
                 actual=measured_target()
                 if actual is not None and 0<actual<60 and sum(capacities)<actual:
@@ -698,6 +719,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                                     row.get("quality",{}).get("fps"))
             if not math.isfinite(cap) or cap <= 0:
                 raise RuntimeError("theme_montage_invalid_verified_interval")
+            from v9_quality import retention_enabled
+            if retention_enabled() and cap<1.5:
+                attempts.append({"query":query,"status":"rejected","requested_seconds":need,"reason":"v93_shot_too_short"})
+                continue
             if idx == 0:
                 row["opening_policy"] = "recognizable_theme_subject"
             row.update(verified_seconds=round(cap,3), visual_mode="theme_montage",
@@ -903,11 +928,13 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                 order.append(i)
                 pending_indices.remove(i)
             durations=allocate_durations(total,[capacities[i] for i in order])
+            from v9_quality import retention_enabled,SHORT_MAX_CUT
+            cut_limit=SHORT_MAX_CUT if retention_enabled() else THEME_PREFERRED_MAX_CUT
             comparison={"policy":"bounded_verified_theme_combination",
                 "candidate_count":len(items),"preferred_shots":preferred_theme_cuts(total),
-                "preferred_max_cut_seconds":THEME_PREFERRED_MAX_CUT,
+                "preferred_max_cut_seconds":cut_limit,
                 "selected_count":len(order),"longest_cut_seconds":round(max(durations),3),
-                "pacing_fallback":max(durations)>THEME_PREFERRED_MAX_CUT+1e-6 or len(order)<preferred_theme_cuts(total),
+                "pacing_fallback":max(durations)>cut_limit+1e-6 or len(order)<preferred_theme_cuts(total),
                 "selection_scope":"verified candidates actually found within bounded search, not entire footage catalog",
                 "candidates":[{"source":item.source,"id":item.id,"query":queries[i],
                     "rank":scores[i],"verified_seconds":round(capacities[i],3),

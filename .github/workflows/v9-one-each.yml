@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    if: contains(github.event.head_commit.message, '[v9-one-each]')
+    if: contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v93-shorts]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -25,4 +25,4 @@ jobs:
     secrets: inherit
     with:
       video_1: 'en|Why are icebergs blue?'
-      artifact_group: v9-iceberg-pilot
+      artifact_group: v9-3-iceberg-pilot

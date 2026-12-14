@@ -34,7 +34,7 @@ def family(topic):
     return ""
 
 QUERIES={
-    "blue_iceberg":("blue iceberg",("blue iceberg close up","deep blue glacial iceberg floating","blue icebergs ocean","blue glacier ice close up","iceberg calving blue ice")),
+    "blue_iceberg":("blue iceberg",("blue iceberg close up","deep blue glacial iceberg floating","blue icebergs ocean","blue glacier ice close up","iceberg calving blue ice","blue iceberg aerial","turquoise iceberg","blue ice iceberg texture","iceberg underwater blue ice","blue iceberg arch","blue iceberg drifting","blue glacier ice detail")),
     "pink_sand":("pink sand beach",("pink sand beach close up","pink sand grains beach","pink sand shoreline","pink beach aerial","pink sand waves")),
     "gecko":("gecko",("gecko climbing vertical wall","gecko feet close up","gecko walking glass","gecko climbing tree","gecko close up","gecko")),
     "flamingo":("flamingo",("flamingo standing on one leg","flamingo one leg close up","flamingos standing in water","flamingo flock","flamingo close up")),
