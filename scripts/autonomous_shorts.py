@@ -275,7 +275,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
     polish_used=False
     from v9_quality import retention_enabled,retention_words_ok,retention_duration_ok,next_retention_word_target
     retention=retention_enabled()
-    edit_budget=2 if retention else candidate_budget(word_limit)
+    edit_budget=3 if retention else candidate_budget(word_limit)
     factual_attempts=5 if retention and measure_voice is not None else 4 if retention else 3
     measured_target=max(65,min(120,word_limit if word_limit>44 else 100))
     edits=0
@@ -318,17 +318,18 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
             edit_schema=writer_schema([r["id"] for r in edit_refs])
             excluded=set(used_writers) if is_edit and edit_budget>1 else set()
             if retention:
-                excluded.update(failed_writers)
-                if len(excluded)>=2:
-                    excluded=set() # bounded writer rotation; reviewers still exclude actual author
+                from v9_quality import diverse_writer_exclusions,short_narrative_angle
+                excluded=diverse_writer_exclusions(used_writers,failed_writers,editing=is_edit)
             writer_role={"accepted":[]}
             with model_role("writer",exclude=excluded,allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
                     (("Write an irresistible spoken science story for a casual viewer. Use exactly four short spoken blocks, each roughly one quarter of the requested total word target. Follow the measured timing feedback, with 55–120 total words. Plain speech only: no labels, brackets, markdown, hashtags or stage directions. Open in the first five to nine words with a specific visual contrast or surprising observation, give a clue, reveal the cause naturally, develop one more supported concrete detail, then finish with a satisfying visible payoff. No academic terms, greetings, generic did-you-know, fake surprise, repetition or filler. Every factual claim must cite literal retrieved passages. Use a fresh narrative angle if revising; retain the supported mechanism, not the exact old wording. "
                       if retention else ((casual_facts_brief() if os.getenv("PURFFLE_CASUAL_FACTS")=="1" else writer_brief()) if not is_edit else candidate_brief(edits-1)))
-                     +" Answer the exact question; no invented numbers or anecdotes. Preserve supported limitations accurately."),
+                     +" Answer the exact question; no invented numbers or anecdotes. Preserve supported limitations accurately. "
+                     +("Follow the requested narrative_angle. Avoid repeated opening wording, technical lecture phrasing and unsupported surprise." if retention else "")),
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
                         "references":edit_refs,"revision_feedback":feedback,
+                        "narrative_angle":short_narrative_angle(edits) if retention else None,
                         "compact_mode":not retention and attempt>0 and best is None,
                         "previous_fact_approved_narration":[s["narration"] for s in best[1]] if best is not None else None,
                         "instruction":(("Aim for "+str(target)+" total spoken words, around "+str(round(target/4))+" per block. Use a vivid visible contrast, the actual cause, a second supported observation, and a memorable payoff. Each beat adds a new supported detail or moves the explanation forward. Do not pad or repeat.") if retention else "When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim.")},ensure_ascii=False),edit_schema)

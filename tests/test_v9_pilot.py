@@ -106,3 +106,10 @@ def test_native_voice_calibration_and_isolated_report(monkeypatch,tmp_path):
     assert report.read_text()=="selected"
     assert os.environ["VOICE_REPORT"]==str(report)
     assert list(tmp_path.iterdir())==[report]
+
+def test_v97_writer_rotation_does_not_reset_after_two_models():
+    from v9_quality import diverse_writer_exclusions,short_narrative_angle
+    blocked=diverse_writer_exclusions({"local:quality","local:gemma4e4b"},set(),editing=True)
+    assert blocked=={"local:quality","local:gemma4e4b"}
+    assert "local:qwen35" not in blocked
+    assert len({short_narrative_angle(i) for i in range(4)})==4

@@ -44,12 +44,12 @@ def test_real_autonomous_draft_reviews_clean_speech(monkeypatch,tmp_path):
         role=_ROLE.get()
         if role["role"]=="writer":
             targets.append(json.loads(user)["word_target"])
-            model=next(m for m in ("local:quality","local:qwen35") if m not in role["exclude"])
+            model=next(m for m in ("local:quality","local:qwen35","local:gemma4e4b") if m not in role["exclude"])
             role["accepted"].append(model)
             return {"title":"Blue ice","blocks":blocks}
         payload=json.loads(user)
         checks.append([b["narration"] for b in payload["blocks"]])
-        model=next(m for m in ("local:gemma4e4b","local:fast") if m not in role["exclude"])
+        model=next(m for m in ("local:gemma4e4b","local:fast","local:qwen35","local:quality") if m not in role["exclude"])
         role["accepted"].append(model)
         return {"supported":True,"answers_question":True,"reason":"fixture approval only"}
     studio=SimpleNamespace(llm=SimpleNamespace(complete_json=complete))

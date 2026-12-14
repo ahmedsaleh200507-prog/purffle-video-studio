@@ -365,7 +365,7 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
             max_attempts,max_per_query,max_per_provider=(160,45,14) if shared else (48,20,5)
     if shared and os.getenv("PURFFLE_V9_PILOT")=="1":
         # A round must not keep revalidating the same failed download.
-        max_attempts,max_per_query,max_per_provider=75,24,8
+        max_attempts,max_per_query,max_per_provider=(24,8,4) if chapter.get("reserve_bank") else (75,24,8)
         if not hasattr(reg,"_v9_candidate_attempts"):
             reg._v9_candidate_attempts={}
     expected_subject = long_expected_subject(index, topic, chapter)

@@ -33,6 +33,10 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "wolf_reserve_coat": ("https://www.nps.gov/articles/yellowstone-wolf-facts.htm","https://www.fws.gov/species/gray-wolf-canis-lupus"),
+    "wolf_reserve_health": ("https://www.nps.gov/yell/learn/ys-24-1-infectious-diseases-of-wolves-in-yellowstone.htm",),
+    "wolf_reserve_tracking": ("https://www.nps.gov/yell/learn/management/wolf.htm",),
+    "wolf_reserve_restoration": ("https://www.nps.gov/yell/learn/historyculture/wolf-management.htm","https://www.nps.gov/articles/wolf-restoration-in-yellowstone-reintroduction-to-recovery.htm"),
     "side_stitch": (
         "https://pmc.ncbi.nlm.nih.gov/articles/PMC4281377/",
         "https://pubmed.ncbi.nlm.nih.gov/25178498/",
@@ -1467,14 +1471,17 @@ def screen_answer_sources(llm,topic,bundle):
     return Evidence(str(topic),tuple(selected),bundle.method)
 
 
-def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
+def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,kind_override=None):
     """Retrieve actual paragraphs from existing reviewed official URLs.
     A prior script or a bare URL is not a retrieved scientific quotation.
     """
     from html.parser import HTMLParser
     from urllib.parse import urlsplit
     import requests
-    kind=_official_kind(topic)
+    # Only an explicitly curated internal key may select a documentary reserve.
+    if kind_override is not None and (not kind_override.startswith("wolf_reserve_") or kind_override not in _OFFICIAL):
+        raise ValueError("unapproved documentary source key")
+    kind=kind_override or _official_kind(topic)
     urls=[url for url in _OFFICIAL.get(kind,()) if url not in exclude_urls][:3]
     if not urls:
         return []

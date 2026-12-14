@@ -247,3 +247,21 @@ def documentary_expansion_target(words,seconds,total,target):
     # length and requiring a separately approved rewrite.
     extra=min(18.,max(10.,float(target)-float(total)))
     return min(185,max(words+25,round(words*(seconds+extra)/seconds)))
+
+def diverse_writer_exclusions(used,failed,*,editing=False):
+    """Try every eligible compact writer before resetting a rotation."""
+    available={"local:"+tier for tier in compact_model_order("writer")}
+    blocked=(set(failed)|(set(used) if editing else set()))&available
+    if blocked==available:
+        blocked=set(failed)&available
+        if blocked==available:
+            blocked=set()
+    return blocked
+
+def short_narrative_angle(edit):
+    return (
+        "Open on a specific visible contrast. Explain the cause in ordinary words.",
+        "Open on a concrete surprising observation, give a clue and reveal why it happens.",
+        "Use an accurate everyday comparison only if helpful, then reveal a memorable visible payoff.",
+        "Start with the strongest specific visual fact; lead naturally to a new supported detail."
+    )[min(max(0,int(edit)),3)]

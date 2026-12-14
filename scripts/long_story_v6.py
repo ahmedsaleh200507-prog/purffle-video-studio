@@ -73,6 +73,37 @@ def research_plan(subject,count):
     return [{"title":title,"visual_subject":subject,"visual_search_query":subject,
              "reference_titles":list(titles),"research_query":query} for title,titles,query in chosen]
 
+# These are lookup topics, not preapproved narration. Each reserve chapter
+# must retrieve actual official text and pass the same independent review.
+WOLF_RESERVES=(
+    (1000,"Why wolves wear different coats","wolf_reserve_coat","wolf coat color black gray fur genetics"),
+    (1001,"An invisible challenge to the pack","wolf_reserve_health","wolf disease infection pups survival social pack"),
+    (1002,"Following the lives of wild wolves","wolf_reserve_tracking","wolf radio collars tracking remote cameras scientific monitoring"),
+    (1003,"When wolves returned to Yellowstone","wolf_reserve_restoration","wolf restoration reintroduction population packs Yellowstone"),
+)
+
+def reserve_chapters(subject):
+    if subject!="wolf":
+        return []
+    return [(i,{"title":title,"visual_subject":"wolf","visual_search_query":"wolf",
+                "reference_titles":[],"research_query":query,"official_source_kind":kind,
+                "visual_role":"illustrative_subject_only"}) for i,title,kind,query in WOLF_RESERVES]
+
+def reserve_references(section,topic,checkpoint):
+    from science_sources import live_official_sources
+    from production_checkpoint import signature
+    identity=[topic,section,"v97-official-reserve"]
+    key="v6-packet-"+signature(identity)[:20]
+    cached=checkpoint.get(key,identity)
+    if isinstance(cached,list) and cached:
+        return cached
+    refs=live_official_sources(topic,section["research_query"],(section["research_query"],),
+                              kind_override=section["official_source_kind"])
+    refs=compact_refs(refs)
+    if refs:
+        checkpoint.put(key,identity,refs)
+    return refs
+
 def retrieved_articles(titles,query,topic,checkpoint):
     """Fixed public API, real returned titles and passages, no invented URLs."""
     import requests
@@ -296,14 +327,14 @@ def audit_batch(client,topic,items,drafts):
         raise RuntimeError("independent factual review unavailable")
     return {i:{**v,"models":models} for i,v in verdicts.items()}
 
-def choose_measured(rows,minimum=540,maximum=660,target=600,min_count=10,min_words=1200,*,feasible=None):
+def choose_measured(rows,minimum=540,maximum=660,target=600,min_count=10,min_words=1200,*,feasible=None,max_count=14):
     """Use actual WAV lengths; preserve opening/ending and order, no filler."""
     from long_script import count_words
     if len(rows)<min_count:
         return None
     best=None
     ranked=[]
-    for n in range(min_count,len(rows)+1):
+    for n in range(min_count,min(max_count,len(rows))+1):
         for indices in combinations(range(len(rows)),n):
             if indices[0]!=0 or indices[-1]!=len(rows)-1:
                 continue
@@ -485,6 +516,60 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
         feasible=(lambda rows: allocate_shared(bank,[r["speech"][1] for r in rows]) is not None) if v9 and shared else None
         return choose_measured(measured,MIN_SECONDS,delivery_max,delivery_target,MIN_CHAPTERS,MIN_WORDS,feasible=feasible)
     selected=select()
+    # With a valid but short baseline, prefer genuinely new subject matter
+    # to rewriting twelve already approved chapters. All additions use the
+    # same independent factual verifier, native Piper and shared footage.
+    if v9 and shared and selected is None and len(measured)>=MIN_CHAPTERS and sum(r["speech"][1] for r in measured)<MIN_SECONDS:
+        subject=ready[0][1].get("visual_subject","")
+        for i,section in reserve_chapters(subject):
+            if selected is not None:
+                break
+            entry={"planned_chapter":i,"title":section["title"],"state":"reserve_research","visual_role":"illustrative_subject_only"}
+            report.append(entry)
+            refs=reserve_references(section,topic,checkpoint)
+            if not refs:
+                entry.update(state="omitted",reason="no actual official source retrieved")
+                continue
+            entry["sources"]=refs
+            item=(i,section,refs,[],entry)
+            # Do not change IDs or references of existing approved chapters.
+            target=135
+            targets[i]=target
+            saved=checkpoint.get(f"v6-approved-{i}",packet_identity(topic,language,item))
+            if isinstance(saved,dict) and saved.get("fact_review",{}).get("passed") is True and saved.get("authors") and saved["fact_review"].get("models") and not set(saved["authors"]).intersection(saved["fact_review"]["models"]):
+                try:
+                    draft_text(saved["narration"],topic,language,previous_text(i))
+                    approved[i]=saved
+                except ValueError:
+                    pass
+            for attempt in range(2):
+                if i in approved:
+                    break
+                correction=("Tell a distinctly new story from these official excerpts. Start with a concrete supported observation, not a recap. "
+                            "Do not imply that generic stock footage depicts a particular event. "
+                            +failed.get(i,"Keep scientific uncertainty and avoid unsupported embellishment."))
+                try:
+                    accept_or_record([item],write_batch(client,topic,language,[item],targets,previous_text(i),
+                        outline+[section["title"]],checkpoint,{i:(f"Reserve attempt {attempt+1}: "+correction,"")}))
+                except (RuntimeError,ValueError,TypeError,KeyError) as exc:
+                    failed[i]=str(exc)[:250]
+            if i not in approved:
+                mark(item,{"state":"omitted","reason":failed.get(i,"reserve not independently approved")})
+                continue
+            row={**section,"planned_index":i,"narration":approved[i]["narration"],"source_urls":[s["url"] for s in refs],
+                 "writer_models":approved[i]["authors"],"fact_review":approved[i]["fact_review"]}
+            try:
+                speech,subs,seconds=narrate([row],work/f"v97-reserve-voice-{i}",language,checkpoint=checkpoint,
+                    enforce_total=False,key_prefix=f"v97-reserve-voice-{i}")
+                # Preserve the original final chapter and never exceed 14
+                # selected chapters; all candidates compete by measured fit.
+                measured.insert(len(measured)-1,{"row":row,"speech":speech[0],"subs":subs,"pool":[],"entry":entry})
+                ready.append(item)
+                mark(item,{"state":"voice_ready","voice_seconds":round(seconds,2),"reserve":True})
+                print("[V97 RESERVE READY]",i,round(seconds,2),"total",round(sum(r["speech"][1] for r in measured),2),flush=True)
+                selected=select()
+            except (RuntimeError,ValueError,OSError,KeyError) as exc:
+                mark(item,{"state":"omitted","reason":str(exc)[:250]})
     if selected is None and len(measured)>=MIN_CHAPTERS:
         from production_checkpoint import signature
         by_id={x[0]:x for x in ready}
@@ -492,8 +577,7 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
         # First offer every short chapter a chance to contribute new evidence;
         # preserve the last accepted version on every rejected expansion.
         queue=sorted(measured,key=lambda r:r["speech"][1])
-        if not v9:
-            queue=queue[:5]
+        queue=queue[:6 if v9 else 5]
         for baseline in queue:
             if selected is not None:
                 break

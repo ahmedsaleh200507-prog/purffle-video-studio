@@ -64,3 +64,36 @@ def test_v96_measured_expansion_bounds():
     from v9_quality import documentary_expansion_target
     assert documentary_expansion_target(94,35.085,449.4,560)>120
     assert documentary_expansion_target(170,55,449.4,560)<=185
+
+def test_v97_reserve_chapters_have_distinct_ids_and_live_evidence(monkeypatch,tmp_path):
+    import long_story_v6 as story
+    import science_sources
+    from production_checkpoint import Checkpoint
+    rows=story.reserve_chapters("wolf")
+    assert len(rows)==4 and len({i for i,_ in rows})==4
+    assert min(i for i,_ in rows)>14
+    assert story.reserve_chapters("waterfall")==[]
+    cp=Checkpoint(tmp_path,"wolf","en","fixture")
+    _,section=rows[0]
+    calls=[]
+    def fetch(*a,**kw):
+        calls.append(kw["kind_override"])
+        return [{"url":"https://www.nps.gov/articles/yellowstone-wolf-facts.htm","title":"Fixture","excerpt":"Test source paragraph about wolf coat color. "*10}]
+    monkeypatch.setattr(science_sources,"live_official_sources",fetch)
+    assert story.reserve_references(section,"wolf",cp)
+    assert story.reserve_references(section,"wolf",cp)
+    assert calls==[section["official_source_kind"]]
+    monkeypatch.setattr(science_sources,"live_official_sources",lambda *a,**kw:[])
+    assert story.reserve_references(rows[1][1],"wolf",cp)==[]
+
+def test_v97_reserve_selection_preserves_end_and_max_chapters():
+    from long_story_v6 import choose_measured
+    rows=[{"speech":(None,39.),"row":{"narration":"wolf "*110,"id":i}} for i in range(12)]
+    assert choose_measured(rows) is None
+    for i in range(3):
+        rows.insert(-1,{"speech":(None,42.),"row":{"narration":"wolf "*120,"id":1000+i}})
+    selected=choose_measured(rows,540,577,562,10,1200)
+    assert selected is not None
+    assert 10<=len(selected)<=14
+    assert selected[0] is rows[0] and selected[-1] is rows[-1]
+    assert sum(x["speech"][1] for x in selected)>=540

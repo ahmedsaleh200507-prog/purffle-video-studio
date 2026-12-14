@@ -498,6 +498,19 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),"restored_rounds":len(restored)})
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
+    # Preserve the prior outline count/IDs so approved packets still match.
+    planning_capacity=capacity(pool)
+    if v9 and subject=="wolf" and restored and capacity(pool)<660:
+        extra_queries=("black wolf","wolf pack winter","wolf pack trotting","gray wolf resting","wolf pack meadow","grey wolf closeup","wolf pair forest","wolf pack snow")
+        for round_index in range(2):
+            if capacity(pool)>=660:
+                break
+            section={**bank_section,"pool_queries":list(extra_queries[round_index*4:round_index*4+4]),
+                     "search_page":1,"reserve_bank":True}
+            part=get_pool(200+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=50)
+            pool.extend(part)
+            print("[V97 EXTRA BANK]",round_index+1,len(pool),round(capacity(pool),2),flush=True)
+        write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),"restored_rounds":len(restored)})
     v6=os.getenv("PURFFLE_LONG_STORY_V6")=="1"
     from long_story_v6 import research_plan,chapter_references
     fixed_plan=research_plan(subject,MAX_CHAPTERS) if v6 else None
@@ -508,7 +521,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         if not refs:
             raise RuntimeError("no subject-grounded sources for shared bank")
         checkpoint.put("shared-references",identity,refs)
-    count=min(MAX_CHAPTERS,max(MIN_CHAPTERS,int(capacity(pool)//43)))
+    count=min(MAX_CHAPTERS,max(MIN_CHAPTERS,int(planning_capacity//43)))
     while count>MIN_CHAPTERS and min(map(capacity,partition_pool(pool,count)))<MIN_PICTURE_SECONDS:
         count-=1
     groups=partition_pool(pool,count)
