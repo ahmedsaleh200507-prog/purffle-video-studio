@@ -41,3 +41,22 @@ def test_known_bad_optics_and_retry_indices():
     assert known_mechanism_issue(topic,["Ice has fewer bubbles, so it looks blue."])
     assert retained_indices(5,[2,4,0,9,None])==[0,2,4]
     assert compact_output_budget({"properties":{"supported":{},"answers_question":{},"reason":{}}},4000)==300
+
+def test_source_and_documentary_regressions():
+    from v9_quality import optical_source_excerpt,long_bank_sufficient,single_chapter_schema,compact_model_order
+    paragraph="Ice absorbs red light. Blue light travels through ice. The longer its path, the bluer ice appears."
+    assert optical_source_excerpt(["Unrelated glacier paragraph",paragraph])==paragraph
+    assert optical_source_excerpt(["Icebergs have many colors."])==""
+    assert not long_bank_sufficient(584,5)
+    assert long_bank_sufficient(585,2)
+    assert not long_bank_sufficient(614,0)
+    assert long_bank_sufficient(650,0)
+    assert single_chapter_schema("chapters")["required"]==["narration"]
+    assert compact_model_order("documentary_writer")[0]=="fast"
+
+def test_wolf_plan_has_distinct_research_questions():
+    from long_story_v6 import research_plan
+    rows=research_plan("wolf",14)
+    assert len(rows)==14
+    assert len({r["title"] for r in rows})==14
+    assert all(r["reference_titles"] and r["research_query"] for r in rows)

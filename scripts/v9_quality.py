@@ -7,6 +7,7 @@ def compact_model_order(role, excluded=()):
     # Pinned existing weights; preference is a CPU trial, not a quality ranking.
     orders={
         "writer": ("quality","gemma4e4b","qwen35"),
+        "documentary_writer": ("fast","quality","gemma4e4b"),
         "fact_reviewer": ("gemma4e4b","qwen35","quality","fast"),
         "creative_reviewer": ("qwen35","gemma4e4b","quality"),
     }
@@ -99,3 +100,30 @@ def retained_indices(count,rejected):
     # or malformed index was received.
     drop={i-1 for i in rejected if type(i) is int and 1<=i<=count}
     return [i for i in range(count) if i not in drop]
+
+def optical_source_excerpt(rows):
+    """Select literal complete paragraphs supporting the color mechanism."""
+    rows=[" ".join(str(row).split()) for row in rows]
+    selected=[]
+    for row in rows:
+        t=row.casefold()
+        if ("ice" in t and "red" in t and "absorb" in t and
+                ("blue" in t or "light" in t)):
+            selected.append(row)
+    if not selected:
+        return ""
+    # Include adjacent context only where it directly discusses ice bubbles.
+    for row in rows:
+        t=row.casefold()
+        if row not in selected and "ice" in t and "bubbl" in t and "light" in t:
+            selected.append(row)
+    return " ".join(dict.fromkeys(selected))[:3500]
+
+def long_bank_sufficient(seconds,empty_rounds):
+    # The 540s minimum is unchanged; 45s reserve remains mandatory.
+    return seconds>=650 or (seconds>=585 and empty_rounds>=2)
+
+def single_chapter_schema(field):
+    props=({"narration":{"type":"string"}} if field=="chapters" else
+           {"passed":{"type":"boolean"},"reason":{"type":"string"}})
+    return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}

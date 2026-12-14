@@ -109,6 +109,16 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
             english=topic
         queries=tuple(dict.fromkeys((*focused_queries,*queries)))[:5]
         actual=(english,queries)
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from autonomous_visual_focus import family
+        if family(topic)=="blue_iceberg":
+            from science_sources import live_official_sources
+            official=live_official_sources(topic,english,("ice absorbs red light","glacial ice blue","ice bubbles"),exclude_urls=exclude_urls)
+            if official:
+                print("[V9 MECHANISM SOURCES]",[s["title"] for s in official],flush=True)
+                return Evidence(topic,tuple(official),METHOD),actual
+            # Do not keep drafting from the same incomplete general source.
+            raise RuntimeError("science_sources_unavailable: direct ice optics reference not retrieved")
     # Entertainment-first reference mode: try readable background material
     # before specialist abstracts. If unavailable, keep the full existing
     # retrieval path. This does not bypass factual review.

@@ -467,6 +467,11 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         # measured narration window; avoid repeated empty provider searches.
         if capacity(pool)>=(720 if clean else TARGET_BANK_SECONDS):
             break
+        if v9:
+            from v9_quality import long_bank_sufficient
+            if long_bank_sufficient(capacity(pool),empty_rounds):
+                print("[V9 BANK READY FOR STORY]",round(capacity(pool),2),flush=True)
+                break
         if v9 and empty_rounds>=4 and round_index>=7:
             print("[V9 LONG BANK STALLED]",round_index+1,round(capacity(pool),2),flush=True)
             break

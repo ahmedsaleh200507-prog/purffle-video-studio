@@ -363,6 +363,11 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
         max_attempts,max_per_query,max_per_provider=90,30,5
         if collect_partial:
             max_attempts,max_per_query,max_per_provider=(160,45,14) if shared else (48,20,5)
+    if shared and os.getenv("PURFFLE_V9_PILOT")=="1":
+        # A round must not keep revalidating the same failed download.
+        max_attempts,max_per_query,max_per_provider=75,24,8
+        if not hasattr(reg,"_v9_candidate_attempts"):
+            reg._v9_candidate_attempts={}
     expected_subject = long_expected_subject(index, topic, chapter)
     from era_policy import scene_era, footage_allowed
     era = scene_era(chapter)
@@ -396,6 +401,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                 key = (candidate.source, str(candidate.id))
                 if key in seen or key in attempted or (clean and key in reg._long_clean_rejects):
                     continue
+                if shared and os.getenv("PURFFLE_V9_PILOT")=="1" and reg._v9_candidate_attempts.get(key,0)>=2:
+                    continue
                 if clean and metadata_rejection(candidate.text):
                     reg._long_clean_rejects.add(key)
                     print("[LONG CLEAN METADATA REJECT]",provider,candidate.id,flush=True)
@@ -422,6 +429,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                 if query_attempts >= max_per_query or attempts >= max_attempts:
                     break
                 attempted.add(key)
+                if shared and os.getenv("PURFFLE_V9_PILOT")=="1":
+                    reg._v9_candidate_attempts[key]=reg._v9_candidate_attempts.get(key,0)+1
                 query_attempts += 1
                 provider_attempts += 1
                 attempts += 1

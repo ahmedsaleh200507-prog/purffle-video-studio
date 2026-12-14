@@ -68,6 +68,11 @@ _OFFICIAL = {
         "https://www.usgs.gov/faqs/how-do-volcanoes-erupt",
         "https://www.usgs.gov/programs/VHP/about-volcanoes",
     ),
+    "blue_iceberg": (
+        "https://www.usgs.gov/faqs/why-glacier-ice-blue?page=1",
+        "https://nsidc.org/learn/parts-cryosphere/glaciers/glacier-quick-facts",
+        "https://www.usgs.gov/water-science-school/science/glaciers-things-know",
+    ),
     "iceberg_breakup": (
         "https://nsidc.org/learn/parts-cryosphere/ice-shelves/science-ice-shelves",
         "https://nsidc.org/learn/ask-scientist/how-ice-shelf-disintegration-different-calving",
@@ -348,6 +353,10 @@ def _fallback_search_queries(topic: str, language: str) -> tuple[str, ...]:
 
 
 def _official_kind(topic):
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from autonomous_visual_focus import family
+        if family(topic)=="blue_iceberg":
+            return "blue_iceberg"
     from question_grounding import side_stitch_topic
     if side_stitch_topic(topic):
         return "side_stitch"
@@ -1513,7 +1522,10 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None):
                 parser=Paragraphs()
                 parser.feed(b"".join(chunks).decode("utf-8",errors="replace"))
                 excerpt=relevant_extract("\n".join(parser.rows),english,queries,limit=3500)
-                if len(excerpt)<180:
+                if kind=="blue_iceberg":
+                    from v9_quality import optical_source_excerpt
+                    excerpt=optical_source_excerpt(parser.rows)
+                if len(excerpt)<(80 if kind=="blue_iceberg" else 180):
                     continue
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
                     "title":parser.title or urlsplit(url).netloc,"tier":"official_science",
