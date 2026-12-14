@@ -38,9 +38,12 @@ def test_real_autonomous_draft_reviews_clean_speech(monkeypatch,tmp_path):
     monkeypatch.setattr("science_fact_guard.validate_unsourced_quantities",lambda *a,**kw:None)
     monkeypatch.setattr(editorial,"review",lambda *a,**kw:{"state":"reviewed","weighted_score":90,"scores":{k:9 for k in editorial.WEIGHTS}})
     checks=[]
+    targets=[]
+    measured=[]
     def complete(system,user,schema):
         role=_ROLE.get()
         if role["role"]=="writer":
+            targets.append(json.loads(user)["word_target"])
             model=next(m for m in ("local:quality","local:qwen35") if m not in role["exclude"])
             role["accepted"].append(model)
             return {"title":"Blue ice","blocks":blocks}
@@ -50,9 +53,18 @@ def test_real_autonomous_draft_reviews_clean_speech(monkeypatch,tmp_path):
         role["accepted"].append(model)
         return {"supported":True,"answers_question":True,"reason":"fixture approval only"}
     studio=SimpleNamespace(llm=SimpleNamespace(complete_json=complete))
-    result=shorts.draft(studio,SimpleNamespace(language="en"),"Why are icebergs blue?",evidence,tmp_path)
+    def probe(candidate):
+        measured.append(candidate.narration)
+        return 22.984 if len(measured)==1 else 32.0
+    result=shorts.draft(studio,SimpleNamespace(language="en"),"Why are icebergs blue?",evidence,tmp_path,word_limit=75,measure_voice=probe)
+    assert len(measured)>=2 and targets[1]>targets[0]
     assert [s.narration for s in result[0].scenes]==expected
     assert len(checks)>=2 and all(lines==expected for lines in checks)
     report=json.loads((tmp_path/"reviewed.json").read_text())
     assert report["publication_ready"] is False
     assert len(report["fact_review"]["models"])==2
+    audit=json.loads((tmp_path/"editorial-quality-report.json").read_text())
+    selected=next(a for a in audit["attempts"] if a["attempt"]==audit["selected_attempt"] and "verdict" in a)
+    assert selected["measured_voice_seconds"]==32.0
+    assert audit["attempts"][0]["state"]=="draft_retry"
+    assert "verdict" not in audit["attempts"][0]

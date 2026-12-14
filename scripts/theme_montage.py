@@ -844,16 +844,19 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # Ask for the missing measured interval before spending a search
             # window on another short cut. Each source is still probed and
             # screened for exactly the interval it can actually supply.
-            gap = max(3.5, total - sum(capacities) + .25)
+            from v9_quality import retention_enabled,SHORT_MAX_CUT
+            retention=retention_enabled()
+            usable_seconds=sum(min(c,SHORT_MAX_CUT) for c in capacities) if retention else sum(capacities)
+            gap = max(3.5, total - usable_seconds + .25)
             used = [row for row in candidates if row["visual_search_query"] in used_queries]
             # Do not let a 27-second gap turn every candidate into a
             # 27-second validation request. Try ordinary cuts first, then
             # retain the long-source fallback when variety is unavailable.
             ordered=(*fresh,*used)
-            regular=min(6.5 if best_of else 12.,gap)
+            regular=min(4.8 if retention else 6.5 if best_of else 12.,gap)
             remaining=((row,regular) for row in ordered)
             short_fallback=((row,min(5.5,regular)) for row in ordered)
-            long_fallback=((row,gap) for row in ordered if gap>regular)
+            long_fallback=((row,gap) for row in ordered if gap>regular and not retention)
             # Never spend this bounded recovery on the exact same query and
             # requested interval. The catalog also retains candidate failures.
             def untried(requests):
@@ -878,7 +881,8 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     collect(total,final=True,allow_partial=True,measured=True)
                 deadline=full_deadline
                 if not usable_picture_pool(capacities,total):
-                    extend_existing()
+                    if not retention:
+                        extend_existing()
                     with use_theme(),use_hybrid():
                         collect(total,final=True,allow_partial=True,measured=True)
             else:

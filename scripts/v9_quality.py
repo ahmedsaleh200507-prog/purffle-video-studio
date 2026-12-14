@@ -208,3 +208,30 @@ def canonical_spoken_lines(blocks):
     from simple_story import normalize_spoken_punctuation
     from purffle_shorts.utils import clean_narration
     return [clean_narration(normalize_spoken_punctuation(b["narration"])) for b in blocks]
+
+def next_retention_word_target(words,seconds,target_seconds=32.):
+    """Use actual native Piper timing, not an assumed speech rate."""
+    import math
+    words=int(words); seconds=float(seconds)
+    if words<=0 or not math.isfinite(seconds) or seconds<=.6:
+        raise ValueError("invalid measured speech timing")
+    return max(65,min(120,round(words*(target_seconds-.6)/(seconds-.6))))
+
+def probe_retention_voice(studio,settings,screenplay,directory):
+    """Measure candidate WAV; isolate its report from the selected output."""
+    import os
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from purffle_shorts.pipeline import END_PAD
+    with TemporaryDirectory(prefix="candidate-voice-",dir=str(directory)) as tmp:
+        previous=os.environ.get("VOICE_REPORT")
+        os.environ["VOICE_REPORT"]=str(Path(tmp)/"voice-report.json")
+        try:
+            speech=studio._speak(screenplay,Path(tmp),settings)
+            total=round(float(speech.duration)+END_PAD,3)
+        finally:
+            if previous is None:
+                os.environ.pop("VOICE_REPORT",None)
+            else:
+                os.environ["VOICE_REPORT"]=previous
+    return total

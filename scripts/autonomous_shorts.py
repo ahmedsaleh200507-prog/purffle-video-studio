@@ -240,7 +240,7 @@ def merge_source_bundles(original, fresh):
     return Evidence(original.topic,tuple(rows),METHOD)
 
 
-def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44):
+def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,measure_voice=None):
     from science_sources import literal_source_passages,_report
     from cloud_model_router import model_role
     from simple_story import normalize_spoken_punctuation
@@ -273,10 +273,11 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
     attempts=[]
     best=None
     polish_used=False
-    from v9_quality import retention_enabled,retention_words_ok
+    from v9_quality import retention_enabled,retention_words_ok,retention_duration_ok,next_retention_word_target
     retention=retention_enabled()
     edit_budget=2 if retention else candidate_budget(word_limit)
-    factual_attempts=4 if retention else 3
+    factual_attempts=5 if retention and measure_voice is not None else 4 if retention else 3
+    measured_target=max(65,min(120,word_limit if word_limit>44 else 100))
     edits=0
     used_writers=set()
     failed_writers=set()
@@ -293,6 +294,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
         return screenplay,Topic(topic,"manual"),"autonomous_source_writer"
     for attempt in range(factual_attempts+edit_budget):
         writer_role={"accepted":[]}
+        measured_seconds=None
         # Keep the original three factual attempts. Once a factual baseline
         # exists, extra attempts are optional and cannot erase it.
         if attempt>=factual_attempts and best is None:
@@ -306,7 +308,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
         try:
             # Progressively reduce factual surface area after a failed review.
             # A compact, fully supported answer is preferable to a failed long draft.
-            target=(max(65,min(100,word_limit if word_limit>44 else 80)-min(attempt,3)*3) if retention else
+            target=(measured_target if retention else
                     word_limit if best is not None else min(word_limit,(44,30,20)[attempt]))
             # The editor sees the approved text and its actual citations, not a
             # large catalog of unrelated technical abstracts. Full catalog stays
@@ -322,14 +324,14 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             writer_role={"accepted":[]}
             with model_role("writer",exclude=excluded,allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
-                    (("Write an irresistible spoken science story for a casual viewer. Use exactly four short spoken blocks, roughly 16–22 words per block. Total around the requested word target (55–120 words). Plain speech only: no labels, brackets, markdown, hashtags or stage directions. Open in the first five to nine words with a specific visual contrast or surprising observation, give a clue, reveal the cause naturally, develop one more supported concrete detail, then finish with a satisfying visible payoff. No academic terms, greetings, generic did-you-know, fake surprise, repetition or filler. Every factual claim must cite literal retrieved passages. Use a fresh narrative angle if revising; retain the supported mechanism, not the exact old wording. "
+                    (("Write an irresistible spoken science story for a casual viewer. Use exactly four short spoken blocks, each roughly one quarter of the requested total word target. Follow the measured timing feedback, with 55–120 total words. Plain speech only: no labels, brackets, markdown, hashtags or stage directions. Open in the first five to nine words with a specific visual contrast or surprising observation, give a clue, reveal the cause naturally, develop one more supported concrete detail, then finish with a satisfying visible payoff. No academic terms, greetings, generic did-you-know, fake surprise, repetition or filler. Every factual claim must cite literal retrieved passages. Use a fresh narrative angle if revising; retain the supported mechanism, not the exact old wording. "
                       if retention else ((casual_facts_brief() if os.getenv("PURFFLE_CASUAL_FACTS")=="1" else writer_brief()) if not is_edit else candidate_brief(edits-1)))
                      +" Answer the exact question; no invented numbers or anecdotes. Preserve supported limitations accurately."),
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
                         "references":edit_refs,"revision_feedback":feedback,
                         "compact_mode":not retention and attempt>0 and best is None,
                         "previous_fact_approved_narration":[s["narration"] for s in best[1]] if best is not None else None,
-                        "instruction":("Maintain 55–120 spoken words in three or four blocks. Each beat adds a new supported detail or moves the explanation forward." if retention else "When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim.")},ensure_ascii=False),edit_schema)
+                        "instruction":(("Aim for "+str(target)+" total spoken words, around "+str(round(target/4))+" per block. Use a vivid visible contrast, the actual cause, a second supported observation, and a memorable payoff. Each beat adds a new supported detail or moves the explanation forward. Do not pad or repeat.") if retention else "When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim.")},ensure_ascii=False),edit_schema)
             used_writers.update(writer_role["accepted"])
             blocks=validate_blocks(raw,passages)
             title=str(raw.get("title","")).strip() or topic
@@ -394,6 +396,16 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
                 issue=known_mechanism_issue(topic,lines)
                 if issue:
                     raise ValueError(issue)
+            if retention and measure_voice is not None:
+                measured_seconds=float(measure_voice(screenplay))
+                word_count=len(str(screenplay.narration).split())
+                print("[V95 CANDIDATE VOICE]",attempt+1,word_count,measured_seconds,flush=True)
+                if not retention_duration_ok(measured_seconds):
+                    measured_target=next_retention_word_target(word_count,measured_seconds)
+                    raise ValueError(f"Native Piper measured {measured_seconds:.2f}s for {word_count} words, outside 25–45s. Target {measured_target} words next; keep the supported facts and add a concrete detail only if supported.")
+                # Preserve the measured length on editorial revisions instead
+                # of repeatedly shrinking the approved script.
+                measured_target=next_retention_word_target(word_count,measured_seconds)
             # A single factual check, never an entertainment score or quote
             # formatting contest. Explicitly rejected claims must be rewritten.
             verdict={"state":"unavailable","reason":"fact reviewer not available"}
@@ -450,7 +462,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
                         verdict={**verdict,"state":"unavailable","reason":"second_independent_review: "+type(exc).__name__}
             attempts.append({"attempt":attempt+1,"narration":lines,"verdict":verdict,
                              "writer_models":list(writer_role["accepted"]),"candidate_angle":edits if is_edit else 0,
-                             "lexical_topic_match":lexical_topic_match,"word_target":target})
+                             "lexical_topic_match":lexical_topic_match,"word_target":target,"measured_voice_seconds":measured_seconds})
             print("[AUTONOMOUS FACT REVIEW]",attempt+1,verdict["state"],verdict.get("reason","")[:160],flush=True)
             if not fact_review_passed(verdict):
                 if retention:
@@ -474,14 +486,14 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44)
             if best is None or prefer_revision(best[4],style):
                 best=candidate
             if edits<edit_budget and (needs_polish(best[4]) or (retention and edits<1)):
-                feedback=("Use a stronger first sentence, reveal and payoff without shrinking the story. " if retention else "Write a better spoken version of the approved facts without adding claims. ")+best[4].get("feedback","")+" "+" ".join(best[4].get("structure_advisories",{}).values())
+                feedback=(("Use a stronger first sentence, reveal and payoff without shrinking the story. The next target is "+str(measured_target)+" words. ") if retention else "Write a better spoken version of the approved facts without adding claims. ")+best[4].get("feedback","")+" "+" ".join(best[4].get("structure_advisories",{}).values())
                 continue
             return deliver(best)
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as exc:
             if retention:
                 failed_writers.update(writer_role.get("accepted",[]))
             feedback=str(exc)[:300]
-            attempts.append({"attempt":attempt+1,"state":"draft_retry","reason":feedback})
+            attempts.append({"attempt":attempt+1,"state":"draft_retry","reason":feedback,"measured_voice_seconds":measured_seconds,"word_target":measured_target if retention else word_limit})
             print("[AUTONOMOUS DRAFT RETRY]",attempt+1,feedback[:160],flush=True)
             if best is not None:
                 continue

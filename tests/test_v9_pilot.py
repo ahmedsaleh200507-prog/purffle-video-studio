@@ -85,3 +85,24 @@ def test_v93_rejects_six_second_success_and_sparse_footage(monkeypatch):
     footage["scenes"][1]["sha256"]=footage["scenes"][0]["sha256"]
     with pytest.raises(RuntimeError):
         validate_retention_output(30,footage)
+
+def test_native_voice_calibration_and_isolated_report(monkeypatch,tmp_path):
+    import os
+    from pathlib import Path
+    from types import SimpleNamespace
+    from v9_quality import next_retention_word_target,probe_retention_voice
+    assert next_retention_word_target(75,22.984)>75
+    assert next_retention_word_target(100,50)<100
+    assert next_retention_word_target(75,10)==120
+    report=tmp_path/"selected.json"
+    report.write_text("selected")
+    monkeypatch.setenv("VOICE_REPORT",str(report))
+    def speak(script,folder,settings):
+        assert Path(os.environ["VOICE_REPORT"]).parent==folder
+        Path(os.environ["VOICE_REPORT"]).write_text("candidate")
+        return SimpleNamespace(duration=31.)
+    total=probe_retention_voice(SimpleNamespace(_speak=speak),None,None,tmp_path)
+    assert 31<=total<=32
+    assert report.read_text()=="selected"
+    assert os.environ["VOICE_REPORT"]==str(report)
+    assert list(tmp_path.iterdir())==[report]

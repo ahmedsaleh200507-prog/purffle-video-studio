@@ -423,8 +423,10 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
         from shorts_source_preview import METHOD,draft as preview_draft,record as preview_record
         from autonomous_shorts import METHOD as AUTONOMOUS_METHOD,draft as autonomous_draft,research as autonomous_research,merge_source_bundles
         if evidence.method==AUTONOMOUS_METHOD:
+            from v9_quality import retention_enabled,probe_retention_voice,next_retention_word_target
+            voice_probe=(lambda candidate:probe_retention_voice(studio,settings,candidate,directory)) if retention_enabled() else None
             try:
-                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir)
+                screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,measure_voice=voice_probe)
             except RuntimeError as error:
                 if not str(error).startswith('autonomous_story_unavailable:'):
                     raise
@@ -437,15 +439,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                 except RuntimeError as research_error:
                     print("[AUTONOMOUS SOURCE REFRESH]",str(research_error)[:180],flush=True)
                 screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
-                    feedback="Prefer one directly supported central finding. Check the exact citation for each claim.")
+                    feedback="Prefer one directly supported central finding. Check the exact citation for each claim.",measure_voice=voice_probe)
             result=check(screenplay)
             from v9_quality import retention_enabled,retention_duration_ok,retention_pool_ready
             if retention_enabled() and result["state"]=="duration_outside_target":
                 words=len(str(screenplay.narration).split())
-                target_words=max(65,min(105,round(words*33/max(1.,result["duration"]))))
+                target_words=next_retention_word_target(words,result["duration"])
                 screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
                     feedback="The measured voice was outside 25–45 seconds. Write the new word target; keep a strong hook, supported cause and payoff.",
-                    word_limit=target_words)
+                    word_limit=target_words,measure_voice=voice_probe)
                 result=check(screenplay)
             if not retention_enabled() and result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
                 # Do not cut speech/captions or fill with unrelated material.
