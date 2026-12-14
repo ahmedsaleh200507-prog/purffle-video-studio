@@ -8,6 +8,7 @@ def compact_model_order(role, excluded=()):
     orders={
         "writer": ("quality","gemma4e4b","qwen35"),
         "documentary_writer": ("fast","quality","gemma4e4b"),
+        "documentary_repair_writer": ("quality","gemma4e4b","fast"),
         "fact_reviewer": ("gemma4e4b","qwen35","quality","fast"),
         "creative_reviewer": ("qwen35","gemma4e4b","quality"),
     }
@@ -235,3 +236,14 @@ def probe_retention_voice(studio,settings,screenplay,directory):
             else:
                 os.environ["VOICE_REPORT"]=previous
     return total
+
+def documentary_expansion_target(words,seconds,total,target):
+    """Calibrate substantive expansion from native audio; never pad or slow it."""
+    import math
+    words=int(words); seconds=float(seconds)
+    if words<=0 or not math.isfinite(seconds) or seconds<=0:
+        raise ValueError("invalid measured chapter voice")
+    # Aim for at most 18 extra seconds in one chapter, keeping normal chapter
+    # length and requiring a separately approved rewrite.
+    extra=min(18.,max(10.,float(target)-float(total)))
+    return min(185,max(words+25,round(words*(seconds+extra)/seconds)))

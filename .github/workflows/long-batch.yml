@@ -70,6 +70,7 @@ jobs:
       GEMINI_API_KEY: ''
       PURFFLE_V9_PILOT: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && '1' || '0' }}
       PURFFLE_LONG_PICTURE_BASELINE: ${{ contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
+      PURFFLE_LONG_REVIEWED_BASELINE: ${{ contains(github.event.head_commit.message, '[v96-resume]') && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || '' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       NVIDIA_API_KEY: ''
@@ -209,6 +210,13 @@ jobs:
         with:
           path: long_video_output/checkpoints
           key: purffle-resume-v1-82866f1e5daf88de3676ee98b1e02344e9977f3a-49251713270-1-1
+
+      - name: Restore V9.4 approved documentary source and story checkpoint
+        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_REVIEWED_BASELINE != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: long_video_output/checkpoints
+          key: purffle-resume-v1-3319e73db8b064e8a16f80acb40aa5e9d8bee5db-49286293826-1-1
 
       - name: Restore this run's verified production checkpoint
         if: steps.selected.outputs.render == 'true'

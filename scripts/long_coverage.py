@@ -194,7 +194,7 @@ def outline_for(topic,language,client,checkpoint):
     checkpoint.put("coverage-outline",identity,plan)
     return plan
 
-def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS):
+def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS,cache_only=False):
     from production_checkpoint import digest
     from long_visual_quality import enabled as clean_enabled
     clean=clean_enabled()
@@ -227,6 +227,8 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
                         registry._long_clean_signatures=[]
                     registry._long_clean_signatures.append(c["clean_broll"]["signature"])
             return pool
+    if cache_only:
+        return []
     candidates=find_stock(index,target_seconds,seen,work,registry=registry,
                           topic=topic,chapter=section,collect_partial=True)
     pool=[]; keys=[]
@@ -452,10 +454,25 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
     clean=clean_enabled()
     empty_rounds=0
     v9=os.getenv("PURFFLE_V9_PILOT")=="1"
-    for round_index in range(16 if clean else 10):
+    def round_section(round_index):
         rotation=(round_index*2)%len(queries)
-        section={**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
-                 "search_page":1+round_index//(2 if v9 else 4)}
+        return {**bank_section,"pool_queries":list(queries[rotation:])+list(queries[:rotation]),
+                "search_page":1+round_index//(2 if v9 else 4)}
+    restored=set()
+    if v9 and os.getenv("PURFFLE_LONG_PICTURE_BASELINE"):
+        # Read all saved, checksum-verified rounds before any provider I/O.
+        # Empty old rounds must not cost another hour of search.
+        for round_index in range(16 if clean else 10):
+            part=get_pool(100+round_index,round_section(round_index),topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100,cache_only=True)
+            if part:
+                pool.extend(part)
+                restored.add(round_index)
+        print("[V96 BANK RESTORED]",len(pool),round(capacity(pool),2),flush=True)
+    rounds=range(16 if clean else 10) if capacity(pool)<MIN_SECONDS+45 else ()
+    for round_index in rounds:
+        if round_index in restored:
+            continue
+        section=round_section(round_index)
         part=get_pool(100+round_index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,
                       target_seconds=100)
         pool.extend(part)
@@ -478,6 +495,7 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         if clean and capacity(pool)>=660 and empty_rounds>=2:
             print("[LONG SHARED BANK SUFFICIENT]",round(capacity(pool),2),flush=True)
             break
+    write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),"restored_rounds":len(restored)})
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")
     v6=os.getenv("PURFFLE_LONG_STORY_V6")=="1"

@@ -41,3 +41,26 @@ def test_baseline_checkpoint_is_picture_only(tmp_path):
     new=Checkpoint(tmp_path,"wolf","en","new",stage_revisions={"long_picture":"old"})
     assert new.get("picture-pool-100","identity")==["verified"]
     assert new.get("v6-pending-0","identity") is None
+
+def test_v96_reviewed_checkpoint_does_not_restore_rejected_pending(tmp_path):
+    from production_checkpoint import Checkpoint
+    old=Checkpoint(tmp_path,"wolf","en","old")
+    old.put("v6-approved-2","identity",{"fact_review":{"passed":True}})
+    old.put("v6-pending-3","identity",{"rejected":True})
+    new=Checkpoint(tmp_path,"wolf","en","new",stage_revisions={"long_reviewed_story":"old"})
+    assert new.get("v6-approved-2","identity")["fact_review"]["passed"] is True
+    assert new.get("v6-approved-2","different") is None
+    assert new.get("v6-pending-3","identity") is None
+
+def test_measured_selection_chooses_only_coverable_story():
+    from long_story_v6 import choose_measured
+    rows=[{"speech":(None,d),"row":{"narration":("wolf "*140).strip()}} for d in [50]*12]
+    assert len(choose_measured(rows,540,660,600,10,1200))==12
+    chosen=choose_measured(rows,540,660,600,10,1200,feasible=lambda candidate:len(candidate)==11)
+    assert len(chosen)==11
+    assert choose_measured(rows,540,660,600,10,1200,feasible=lambda candidate:False) is None
+
+def test_v96_measured_expansion_bounds():
+    from v9_quality import documentary_expansion_target
+    assert documentary_expansion_target(94,35.085,449.4,560)>120
+    assert documentary_expansion_target(170,55,449.4,560)<=185
