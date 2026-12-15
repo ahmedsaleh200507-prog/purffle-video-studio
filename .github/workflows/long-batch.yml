@@ -55,7 +55,7 @@ permissions:
 # No workflow-wide concurrency group: GitHub may cancel older pending batches.
 jobs:
   long-video:
-    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]'))
+    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]'))
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -68,7 +68,7 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
-      PURFFLE_V9_PILOT: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && '1' || '0' }}
+      PURFFLE_V9_PILOT: ${{ (contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]')) && '1' || '0' }}
       PURFFLE_LONG_PICTURE_BASELINE: ${{ contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
       PURFFLE_LONG_REVIEWED_BASELINE: ${{ contains(github.event.head_commit.message, '[v96-resume]') && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || '' }}
       PURFFLE_LOCAL_LLM: '1'
