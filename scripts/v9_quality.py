@@ -292,3 +292,45 @@ def restore_retryable_models(order,failed,recover_at,retried,now):
     retried.add(tier)
     recover_at.pop(tier,None)
     return [tier]
+
+def direct_mechanism_kind(topic):
+    """Recognize the three observed retrieval failures, not arbitrary subjects."""
+    text=str(topic).casefold()
+    if re.search(r"\bgoats?\b",text) and re.search(r"\b(?:pupils?|eyes?)\b",text):
+        return "goat_pupils"
+    if re.search(r"\bducks?\b",text) and re.search(r"\b(?:waterproof\w*|water.repellen\w*|feathers?)\b",text):
+        return "duck_feathers"
+    if re.search(r"\b(?:airplanes?|aeroplanes?|aircraft|planes?)\b",text) and re.search(r"\bwindows?\b",text) and re.search(r"\bholes?\b",text):
+        return "aircraft_window_vent"
+    return None
+
+def direct_mechanism_excerpt(kind,paragraphs):
+    """Retain literal relevant paragraphs; never invent a missing mechanism."""
+    tests={
+        "goat_pupils": (r"\b(?:pupils?|eyes?)\b",r"horizontal\w*|rectangul\w*|elongat\w*",r"predator\w*|panoram\w*|forag\w*|locomotion|rotat\w*"),
+        "duck_feathers": (r"feather\w*|plumage",r"waterproof\w*|water.repellen\w*",r"micro.structur\w*|microstructur\w*|preen\w*|barbul\w*|barbs"),
+        "aircraft_window_vent": (r"window\w*|pane\w*",r"\b(?:vent|bleed|breather|hole)\w*\b",r"pressure"),
+    }
+    patterns=tests.get(kind)
+    if not patterns:
+        return ""
+    rows=[]
+    for paragraph in paragraphs:
+        line=str(paragraph).strip()
+        if all(re.search(pattern,line,re.I) for pattern in patterns) and line not in rows:
+            rows.append(line)
+    # Keep whole paragraphs so a length cut cannot change a factual claim.
+    selected=[]; size=0
+    for line in rows:
+        if size+len(line)+1<=3500:
+            selected.append(line); size+=len(line)+1
+    return "\n".join(selected)
+
+def extra_long_searches(subject):
+    """Bounded new vocabulary for previously starved shared video banks."""
+    return {
+        "volcano": (("lava fountain","volcanic lava lake","basalt lava flow","volcano crater steam"),
+                    ("Kilauea lava","volcanic fissure eruption","volcano aerial crater","volcano ash plume")),
+        "dolphin": (("wild bottlenose dolphins","dolphin surfacing","dolphins underwater school","dolphin ocean pod"),
+                    ("common dolphin swimming","spinner dolphin","dolphin bow riding","wild dolphins jumping")),
+    }.get(subject,())

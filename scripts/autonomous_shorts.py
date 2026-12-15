@@ -111,6 +111,15 @@ def research(topic,language,llm,plan=None,exclude_urls=()):
         actual=(english,queries)
     if os.getenv("PURFFLE_V9_PILOT")=="1":
         from autonomous_visual_focus import family
+        from v9_quality import direct_mechanism_kind
+        direct=direct_mechanism_kind(topic)
+        if direct:
+            from science_sources import live_official_sources
+            official=live_official_sources(topic,topic,queries,exclude_urls=exclude_urls)
+            if official:
+                print("[V99 DIRECT MECHANISM SOURCES]",direct,[s["title"] for s in official],flush=True)
+                return Evidence(topic,tuple(official),METHOD),actual
+            raise RuntimeError("science_sources_unavailable: direct mechanism reference not retrieved: "+direct)
         if family(topic)=="blue_iceberg":
             from science_sources import live_official_sources
             official=live_official_sources(topic,english,("ice absorbs red light","glacial ice blue","ice bubbles"),exclude_urls=exclude_urls)

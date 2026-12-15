@@ -33,6 +33,9 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "goat_pupils": ("https://news.berkeley.edu/2015/08/07/pupil-shape-and-ecological-niche/","https://pmc.ncbi.nlm.nih.gov/articles/PMC4643806/","https://www.frontiersin.org/journals/animal-science/articles/10.3389/fanim.2024.1433181/full"),
+    "duck_feathers": ("https://pubmed.ncbi.nlm.nih.gov/20437221/","https://bou.org.uk/blog-montgomerie-preening-oil/","https://www.kqed.org/science/1968261/what-actually-makes-water-roll-off-a-ducks-back"),
+    "aircraft_window_vent": ("https://safetyfirst.airbus.com/under-the-spotlights/?airbus-iframe=true&airbus-post=2055","https://www.sciencealert.com/HERE-S-WHY-THERE-S-A-TINY-HOLE-IN-AIRPLANE-WINDOWS","https://www.afar.com/magazine/why-airplane-windows-have-tiny-holes?p=2"),
     "wolf_reserve_coat": ("https://www.nps.gov/articles/yellowstone-wolf-facts.htm","https://www.fws.gov/species/gray-wolf-canis-lupus"),
     "wolf_reserve_health": ("https://www.nps.gov/yell/learn/ys-24-1-infectious-diseases-of-wolves-in-yellowstone.htm",),
     "wolf_reserve_tracking": ("https://www.nps.gov/yell/learn/management/wolf.htm",),
@@ -361,6 +364,10 @@ def _official_kind(topic):
         from autonomous_visual_focus import family
         if family(topic)=="blue_iceberg":
             return "blue_iceberg"
+        from v9_quality import direct_mechanism_kind
+        direct=direct_mechanism_kind(topic)
+        if direct:
+            return direct
     from question_grounding import side_stitch_topic
     if side_stitch_topic(topic):
         return "side_stitch"
@@ -1532,7 +1539,10 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,k
                 if kind=="blue_iceberg":
                     from v9_quality import optical_source_excerpt
                     excerpt=optical_source_excerpt(parser.rows)
-                if len(excerpt)<(80 if kind=="blue_iceberg" else 180):
+                if kind in {"goat_pupils","duck_feathers","aircraft_window_vent"}:
+                    from v9_quality import direct_mechanism_excerpt
+                    excerpt=direct_mechanism_excerpt(kind,parser.rows)
+                if len(excerpt)<(80 if kind in {"blue_iceberg","goat_pupils","duck_feathers","aircraft_window_vent"} else 180):
                     continue
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
                     "title":parser.title or urlsplit(url).netloc,"tier":"official_science",

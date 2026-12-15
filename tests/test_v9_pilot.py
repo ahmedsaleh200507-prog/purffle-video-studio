@@ -133,3 +133,28 @@ def test_v98_bounded_model_recovery_preserves_independence():
     assert "quality" in failed
     assert recoverable_model_failure("Local Qwen JSON generation failed: RuntimeError")
     assert not recoverable_model_failure("checksum mismatch")
+
+def test_v99_direct_mechanism_sources_exclude_unrelated_passages(monkeypatch):
+    from v9_quality import direct_mechanism_kind,direct_mechanism_excerpt
+    from science_sources import _official_kind
+    monkeypatch.setenv("PURFFLE_V9_PILOT","1")
+    cases=[
+        ("Why do goats have rectangular pupils?","goat_pupils",
+         "Horizontally elongated pupils provide a panoramic view for detecting predators."),
+        ("Why do ducks have waterproof feathers?","duck_feathers",
+         "Feather microstructure is essential to maintain plumage waterproofness."),
+        ("Why do airplane windows have tiny holes?","aircraft_window_vent",
+         "A small vent hole in the window pane lets cabin pressure into the space between the panes."),
+    ]
+    for topic,kind,paragraph in cases:
+        assert direct_mechanism_kind(topic)==kind
+        assert _official_kind(topic)==kind
+        assert direct_mechanism_excerpt(kind,["Borehole pressure relief technology.",paragraph])==paragraph
+        assert direct_mechanism_excerpt(kind,["Unrelated material."])==""
+    assert direct_mechanism_kind("Why are icebergs blue?") is None
+
+def test_v99_supplemental_queries_are_bounded_and_specific():
+    from v9_quality import extra_long_searches
+    assert len(extra_long_searches("volcano"))==2
+    assert all("dolphin" in query for group in extra_long_searches("dolphin") for query in group)
+    assert extra_long_searches("wolf")==()

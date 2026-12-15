@@ -235,7 +235,7 @@ jobs:
         env:
           LONG_TOPIC: ${{ steps.selected.outputs.topic }}
           LONG_LANGUAGE: ${{ steps.selected.outputs.language }}
-        run: timeout 15900 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+        run: timeout 14700 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Retry unfinished chapters from checkpoint once
         if: always() && steps.selected.outputs.render == 'true' && steps.preflight.outcome == 'success'
@@ -258,7 +258,7 @@ jobs:
           PY
           then exit 0; fi
           echo "[RESUME] One bounded retry; reuse only validated checkpoints"
-          timeout 3600 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
+          timeout 4800 python scripts/long_video.py --topic "$LONG_TOPIC" --language "$LONG_LANGUAGE"
 
       - name: Save Qwen files only if downloaded
         if: always() && steps.selected.outputs.render == 'true' && steps.qwen-cache.outputs.cache-hit != 'true' && hashFiles('.cache/local-llm/Qwen3-4B-Instruct-2507-Q4_K_M.gguf') != ''

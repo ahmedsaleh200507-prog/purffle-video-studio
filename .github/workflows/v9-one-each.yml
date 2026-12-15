@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    if: contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v93-shorts]')
+    if: contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v93-shorts]') || contains(github.event.head_commit.message, '[v99-regression]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -21,6 +21,7 @@ jobs:
       - run: pip install --no-deps "purffle-shorts @ git+https://github.com/Chamanrajragu/purffle-shorts.git@514fd2547227b98d951dfc1489fc8c7ce72f1b68"
       - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py tests/test_long_story_v6.py tests/test_long_audience.py tests/test_v94_long_flow.py tests/test_v94_short_flow.py
   render:
+    if: contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v93-shorts]')
     needs: checks
     uses: ./.github/workflows/videos.yml
     secrets: inherit
