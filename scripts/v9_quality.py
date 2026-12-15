@@ -265,3 +265,30 @@ def short_narrative_angle(edit):
         "Use an accurate everyday comparison only if helpful, then reveal a memorable visible payoff.",
         "Start with the strongest specific visual fact; lead naturally to a new supported detail."
     )[min(max(0,int(edit)),3)]
+
+def reserve_picture_ready(capacities,total,spares=2):
+    """Check if the pool can survive loss of its strongest two intervals."""
+    caps=sorted((min(float(c),SHORT_MAX_CUT) for c in capacities),reverse=True)
+    return retention_pool_ready(caps,total) and retention_pool_ready(caps[spares:],total)
+
+def recoverable_model_failure(detail):
+    # A transport/runtime failure is not proof of corrupt model weights.
+    # Integrity, disk, model availability and license errors stay fail-closed.
+    return str(detail) in {"Local Qwen JSON generation failed: RuntimeError",
+        "Local Qwen JSON generation failed: ConnectionError",
+        "Local Qwen startup timeout","Local response failed requested schema",
+        "local_tokenizer_unavailable"}
+
+def restore_retryable_models(order,failed,recover_at,retried,now):
+    """Only reopen an independent candidate once, after a bounded cooldown."""
+    available=[tier for tier in order if tier not in failed]
+    if available:
+        return available
+    eligible=[tier for tier in order if tier in recover_at and tier not in retried and recover_at[tier]<=now]
+    if not eligible:
+        return []
+    tier=eligible[0]
+    failed.discard(tier)
+    retried.add(tier)
+    recover_at.pop(tier,None)
+    return [tier]

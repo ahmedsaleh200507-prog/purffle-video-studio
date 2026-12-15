@@ -26,4 +26,4 @@ jobs:
     secrets: inherit
     with:
       video_1: 'en|Why are icebergs blue?'
-      artifact_group: v9-3-iceberg-v97-pilot
+      artifact_group: v9-3-iceberg-v98-pilot

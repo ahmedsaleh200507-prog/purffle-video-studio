@@ -113,3 +113,23 @@ def test_v97_writer_rotation_does_not_reset_after_two_models():
     assert blocked=={"local:quality","local:gemma4e4b"}
     assert "local:qwen35" not in blocked
     assert len({short_narrative_angle(i) for i in range(4)})==4
+
+def test_v98_reserve_survives_two_missing_shots():
+    from v9_quality import reserve_picture_ready
+    assert reserve_picture_ready([4.5]*11,37.5)
+    assert not reserve_picture_ready([4.5]*9,37.5)
+    assert not reserve_picture_ready([4.5]*8,27.6)
+
+def test_v98_bounded_model_recovery_preserves_independence():
+    from v9_quality import restore_retryable_models,recoverable_model_failure
+    failed={"fast","quality","gemma4e4b"}
+    recover={"fast":10,"quality":10}
+    retried=set()
+    # The caller already excluded the author. Never reopen it.
+    assert restore_retryable_models(["fast","gemma4e4b"],failed,recover,retried,9)==[]
+    assert restore_retryable_models(["fast","gemma4e4b"],failed,recover,retried,11)==["fast"]
+    failed.add("fast")
+    assert restore_retryable_models(["fast","gemma4e4b"],failed,recover,retried,100)==[]
+    assert "quality" in failed
+    assert recoverable_model_failure("Local Qwen JSON generation failed: RuntimeError")
+    assert not recoverable_model_failure("checksum mismatch")

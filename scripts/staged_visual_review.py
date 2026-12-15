@@ -392,6 +392,11 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
                     primary["state"]=="corroborated" or (sig.get("state")=="observed" and sig.get("agrees") is True)))
             row.update(state="rejected" if conflict else "corroborated" if primary["state"]=="corroborated" and sig.get("agrees") is True else "uncertain",
                        primary=primary,secondary=sig)
+            if conflict:
+                row["reason"]=("camera_origin_conflict" if origin["state"]=="contradicted" else
+                    "prior_subject_conflict" if prior_conflict else
+                    "joint_rendered_subject_conflict" if primary["state"]=="contradicted" and sig.get("matching_frames")==0 else
+                    "missing_positive_stable_render_evidence")
         except Exception as exc:
             from theme_delivery import enabled as theme_delivery
             row.update(state="rejected" if stable and (not theme_delivery() or os.getenv("PURFFLE_V9_PILOT")=="1") else "unavailable",error_type=type(exc).__name__,reason="rendered_visual_check_failed")

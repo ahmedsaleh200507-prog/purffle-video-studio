@@ -505,6 +505,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     palette = ThemePalette(str(topic), plans, items, set(), attempts, capacities, desired)
     initial_recovery_attempted=False
     repairing=False
+    spare_pool=[]
     if coverage_first and stage_cache is not None:
         from production_checkpoint import restored_clips,restore_visual_rejections
         restore_visual_rejections(stage_cache,topic,visuals)
@@ -584,11 +585,19 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     # has been reached. Bounded extra work; a valid first pool
                     # remains intact if alternatives are unavailable.
                     balanced=balanced_picture_pool(capacities,target)
-                    if delivery and (os.getenv("PURFFLE_NO_FOOTAGE_REUSE")!="1" or balanced):
-                        break  # sufficient paced coverage; avoid extra search
-                    if balanced and len(items)>=min(12,preferred_count+1):
-                        break
-                    variety_until=variety_until or min(deadline,time.monotonic()+ (120. if delivery else THEME_COMPARE_SECONDS))
+                    from v9_quality import retention_enabled,reserve_picture_ready
+                    if retention_enabled() and not repairing:
+                        if reserve_picture_ready(capacities,target):
+                            break
+                        # Keep a bounded extra search window for already verified
+                        # replacement candidates, not a weaker acceptance gate.
+                        variety_until=variety_until or min(deadline,time.monotonic()+180.)
+                    else:
+                        if delivery and (os.getenv("PURFFLE_NO_FOOTAGE_REUSE")!="1" or balanced):
+                            break
+                        if balanced and len(items)>=min(12,preferred_count+1):
+                            break
+                        variety_until=variety_until or min(deadline,time.monotonic()+ (120. if delivery else THEME_COMPARE_SECONDS))
                     if time.monotonic()>=variety_until:
                         break
             if coverage_first and not measured and not (best_of and known_target):
@@ -798,7 +807,7 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # interval queue and cached candidates, never a new search pipeline.
             # A tiny gap still needs a fully screened real clip. Earlier
             # 25/60/90-second limits interrupted actual verification.
-            deadline = now + (480 if retry or delivery else coverage_extension_budget(
+            deadline = now + (600 if repairing else 480 if retry or delivery else coverage_extension_budget(
                 total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"))
             # Before another provider search, use verified long source files
             # already available locally. Raw source duration is not proof.
@@ -945,6 +954,10 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
                     "opening_score":openings[i]["chosen_score"] if i in openings else None,
                     "selected":i in order} for i,item in enumerate(items)],
                 "selected_ids":[items[i].id for i in order]}
+            if retention_enabled():
+                spare_pool.extend((items[i],plans[i],capacities[i],rows[i]) for i in range(len(items)) if i not in order)
+                comparison["verified_spare_count"]=len(spare_pool)
+                print("[V98 VERIFIED SPARES]",len(spare_pool),flush=True)
             for group in (items,plans,capacities,rows):
                 group[:]=[group[i] for i in order]
             opening=openings[first]
@@ -1027,6 +1040,16 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             invalidate_clips(stage_cache,topic,rejected)
         for group in (items,plans,capacities,rows):
             group[:]=[group[i] for i in keep]
+        # Unselected candidates were already fully screened; do not throw
+        # away that work and restart search when actual output rejects a cut.
+        restored=0
+        while spare_pool and len(items)<12:
+            item,plan,cap,row=spare_pool.pop(0)
+            if row.get("sha256") in rejected or any(r.get("sha256")==row.get("sha256") for r in rows):
+                continue
+            items.append(item); plans.append(plan); capacities.append(cap); rows.append(row)
+            restored+=1
+        print("[V98 SPARES RESTORED]",restored,flush=True)
         for i,row in enumerate(rows,1):
             row["index"]=i
         # Keep used source IDs/hashes reserved; never reselect failed bytes.

@@ -438,6 +438,8 @@ _INSTANCE=None
 _ROUTER_LOCK=threading.RLock()
 _GENERATING=threading.Event()
 _FAILED=set()
+_RECOVER_AT={}
+_RECOVERY_USED=set()
 def instance(tier="fast"):
     global _INSTANCE
     with _ROUTER_LOCK:
@@ -707,7 +709,11 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
             if not ranked or exact_tier not in WRITER_TEAM or role!="writer" or local_model_id(exact_tier) in excluded:
                 raise RuntimeError("local_writer_team_invalid_assignment")
             order=[exact_tier]
-        order=[tier for tier in order if tier not in _FAILED]
+        if os.getenv("PURFFLE_V9_PILOT")=="1":
+            from v9_quality import restore_retryable_models
+            order=restore_retryable_models(order,_FAILED,_RECOVER_AT,_RECOVERY_USED,time.monotonic())
+        else:
+            order=[tier for tier in order if tier not in _FAILED]
         if ranked:
             print("[LOCAL ROUTE]",role or "general","candidates=",",".join(order),
                   "output_budget=",max_tokens,"request_bytes=",sum(len(str(m.get("content","")).encode("utf-8")) for m in messages),flush=True)
@@ -776,6 +782,10 @@ def complete_adaptive(messages,*,schema=None,max_tokens=3000,temperature=.2,pref
                 transient=detail in ("local_context_overflow","Insufficient available RAM for ranked model","Local model stage budget exhausted") or detail.endswith("ReadTimeout")
                 if not transient and (deadline is not None or (_INSTANCE is not None and _INSTANCE.failed)):
                     _FAILED.add(tier)
+                    if os.getenv("PURFFLE_V9_PILOT")=="1":
+                        from v9_quality import recoverable_model_failure
+                        if recoverable_model_failure(detail) and tier not in _RECOVERY_USED:
+                            _RECOVER_AT[tier]=time.monotonic()+120.
                 if _INSTANCE is not None:
                     _INSTANCE.close()
                     _INSTANCE=None

@@ -211,12 +211,14 @@ jobs:
           path: long_video_output/checkpoints
           key: purffle-resume-v1-82866f1e5daf88de3676ee98b1e02344e9977f3a-49251713270-1-1
 
-      - name: Restore V9.6 approved documentary source and story checkpoint
+      - name: Restore V9.7 approved documentary source and story checkpoint
         if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_REVIEWED_BASELINE != ''
         uses: actions/cache/restore@v4
         with:
           path: long_video_output/checkpoints
-          key: purffle-resume-v1-e8c98041e21f5c1d9aec9459a095a05f1e42cf16-49332625155-1-1
+          key: purffle-resume-v1-966e08c19eb025179a33fd6fcac8d32d6564e7a7-49395584463-1-1
+          restore-keys: |
+            purffle-resume-v1-e8c98041e21f5c1d9aec9459a095a05f1e42cf16-49332625155-1-1
 
       - name: Restore this run's verified production checkpoint
         if: steps.selected.outputs.render == 'true'

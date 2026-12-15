@@ -249,7 +249,8 @@ def main(*, script_only=False):
                      len(screenplay.scenes),len(palette.items),planned_seconds)
         v9_retry=os.getenv("PURFFLE_V9_PILOT")=="1" and not getattr(palette,"countdown_groups",None)
         try:
-            for attempt in range(2 if v9_retry else 1):
+            max_render_attempts=3 if v9_retry else 1
+            for attempt in range(max_render_attempts):
                 enter('production')
                 from theme_montage import use_independent_montage
                 media_map=palette.media_map
@@ -283,9 +284,9 @@ def main(*, script_only=False):
                 if final_visual["state"]!="rejected":
                     break
                 indices=[x.get("index") for x in final_visual.get("shots",[]) if x.get("state")=="rejected"]
-                if (v9_retry and attempt==0 and indices and callable(palette.replace_rejected)):
-                    write_json(target.with_name("first-final-visual-review.json"),final_visual)
-                    print("[V9 VISUAL REPAIR] rejected shot indices",indices,"; preserving narration",flush=True)
+                if (v9_retry and attempt+1<max_render_attempts and indices and callable(palette.replace_rejected)):
+                    write_json(target.with_name(f"failed-final-visual-review-{attempt+1}.json"),final_visual)
+                    print("[V98 VISUAL REPAIR]",attempt+1,"rejected",[(x.get("index"),x.get("reason"),(x.get("primary") or {}).get("state")) for x in final_visual.get("shots",[]) if x.get("state")=="rejected"],"; preserving narration",flush=True)
                     video.unlink(missing_ok=True)
                     if palette.replace_rejected(indices,prepared_voice.total):
                         continue
