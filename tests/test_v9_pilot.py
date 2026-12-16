@@ -158,3 +158,20 @@ def test_v99_supplemental_queries_are_bounded_and_specific():
     assert len(extra_long_searches("volcano"))==2
     assert all("dolphin" in query for group in extra_long_searches("dolphin") for query in group)
     assert extra_long_searches("wolf")==()
+
+def test_v910_wet_sand_sources_and_retry_aliases(monkeypatch):
+    from v9_quality import direct_mechanism_kind,direct_mechanism_excerpt,extra_long_searches,retry_short_plans,retry_extension_seconds
+    from science_sources import _official_kind
+    monkeypatch.setenv("PURFFLE_V9_PILOT","1")
+    topic="Why does wet sand look darker?"
+    assert direct_mechanism_kind(topic)==_official_kind(topic)=="wet_sand_optics"
+    line="Wet sand reflects less light because water changes scattering between the grains."
+    assert direct_mechanism_excerpt("wet_sand_optics",["A beach resort.",line])==line
+    for subject in ("penguin","owl","crocodile","glacier","elephant"):
+        assert len(extra_long_searches(subject))==4
+    for topic in ("Why do crows remember human faces?","Why does honey rarely spoil?","Why do onions make us cry?"):
+        rows=retry_short_plans(topic)
+        assert len(rows)>=6
+        assert len({r["visual_search_query"] for r in rows})==len(rows)
+    assert retry_extension_seconds(True,False,True,False)==900
+    assert retry_extension_seconds(False,False,True,False)==480

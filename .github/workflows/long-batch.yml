@@ -55,7 +55,7 @@ permissions:
 # No workflow-wide concurrency group: GitHub may cancel older pending batches.
 jobs:
   long-video:
-    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]'))
+    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]'))
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -63,14 +63,14 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include: ${{ fromJSON(contains(github.event.head_commit.message, '[v9-one-each]') && '[{"slot":1,"input":"video_1"}]' || '[{"slot":1,"input":"video_1"},{"slot":2,"input":"video_2"},{"slot":3,"input":"video_3"},{"slot":4,"input":"video_4"},{"slot":5,"input":"video_5"},{"slot":6,"input":"video_6"},{"slot":7,"input":"video_7"},{"slot":8,"input":"video_8"},{"slot":9,"input":"video_9"},{"slot":10,"input":"video_10"}]') }}
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[v9-one-each]') && '[{"slot":1,"input":"video_1"}]' || contains(github.event.head_commit.message, '[v910-retry16]') && '[{"slot":1,"input":"video_1"},{"slot":3,"input":"video_3"},{"slot":4,"input":"video_4"},{"slot":6,"input":"video_6"},{"slot":7,"input":"video_7"},{"slot":8,"input":"video_8"},{"slot":9,"input":"video_9"},{"slot":10,"input":"video_10"}]' || '[{"slot":1,"input":"video_1"},{"slot":2,"input":"video_2"},{"slot":3,"input":"video_3"},{"slot":4,"input":"video_4"},{"slot":5,"input":"video_5"},{"slot":6,"input":"video_6"},{"slot":7,"input":"video_7"},{"slot":8,"input":"video_8"},{"slot":9,"input":"video_9"},{"slot":10,"input":"video_10"}]') }}
     env:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
-      PURFFLE_V9_PILOT: ${{ (contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]')) && '1' || '0' }}
-      PURFFLE_LONG_PICTURE_BASELINE: ${{ contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
-      PURFFLE_LONG_REVIEWED_BASELINE: ${{ contains(github.event.head_commit.message, '[v96-resume]') && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || '' }}
+      PURFFLE_V9_PILOT: ${{ (contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]')) && '1' || '0' }}
+      PURFFLE_LONG_PICTURE_BASELINE: ${{ contains(github.event.head_commit.message, '[v910-retry16]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
+      PURFFLE_LONG_REVIEWED_BASELINE: ${{ contains(github.event.head_commit.message, '[v910-retry16]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v96-resume]') && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || '' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
       NVIDIA_API_KEY: ''
@@ -204,15 +204,23 @@ jobs:
             .cache/local-llm/Qwen3-8B-Q4_K_M.gguf
             .cache/local-llm/llama-b12644.tar.gz
           key: purffle-qwen-quality-v1-${{ runner.os }}
+      - name: Restore previous failed slot's verified checkpoints
+        if: steps.selected.outputs.render == 'true' && contains(github.event.head_commit.message, '[v910-retry16]')
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: long_video_output/checkpoints
+          key: purffle-resume-v1-4452c9df196d44620e8e8686bcd23bcf369e3a4d-49549918608-${{ matrix.slot }}-1
+
       - name: Restore V9.2 verified picture checkpoint for same-policy wolf pilot
-        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_PICTURE_BASELINE != ''
+        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_PICTURE_BASELINE == '82866f1e5daf88de3676ee98b1e02344e9977f3a'
         uses: actions/cache/restore@v4
         with:
           path: long_video_output/checkpoints
           key: purffle-resume-v1-82866f1e5daf88de3676ee98b1e02344e9977f3a-49251713270-1-1
 
       - name: Restore V9.7 approved documentary source and story checkpoint
-        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_REVIEWED_BASELINE != ''
+        if: steps.selected.outputs.render == 'true' && env.PURFFLE_LONG_REVIEWED_BASELINE == '3319e73db8b064e8a16f80acb40aa5e9d8bee5db'
         uses: actions/cache/restore@v4
         with:
           path: long_video_output/checkpoints

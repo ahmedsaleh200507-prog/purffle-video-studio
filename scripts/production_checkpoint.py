@@ -40,6 +40,8 @@ class Checkpoint:
             return self._stage_roots["long_picture"]
         if key.startswith(("v6-approved-","v6-packet-","v6-source-")) and "long_reviewed_story" in self._stage_roots:
             return self._stage_roots["long_reviewed_story"]
+        if key.startswith("v6-voice-") and "long_voice" in self._stage_roots:
+            return self._stage_roots["long_voice"]
         return self._stage_roots.get(key,self.root)
     def get(self,key,identity):
         path=self._root_for(key)/(key+".json")

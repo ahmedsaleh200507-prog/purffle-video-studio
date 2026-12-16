@@ -33,6 +33,7 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
+    "wet_sand_optics": ("https://www.weather.gov.hk/en/education/earth-science/optical-phenomena/00362-why-does-wet-sand-look-darker-than-dry-sand.html","https://pubmed.ncbi.nlm.nih.gov/18231193/","https://www.pbsnc.org/blogs/science/why-do-things-look-darker-when-they-get-wet/"),
     "goat_pupils": ("https://news.berkeley.edu/2015/08/07/pupil-shape-and-ecological-niche/","https://pmc.ncbi.nlm.nih.gov/articles/PMC4643806/","https://www.frontiersin.org/journals/animal-science/articles/10.3389/fanim.2024.1433181/full"),
     "duck_feathers": ("https://pubmed.ncbi.nlm.nih.gov/20437221/","https://bou.org.uk/blog-montgomerie-preening-oil/","https://www.kqed.org/science/1968261/what-actually-makes-water-roll-off-a-ducks-back"),
     "aircraft_window_vent": ("https://safetyfirst.airbus.com/under-the-spotlights/?airbus-iframe=true&airbus-post=2055","https://www.sciencealert.com/HERE-S-WHY-THERE-S-A-TINY-HOLE-IN-AIRPLANE-WINDOWS","https://www.afar.com/magazine/why-airplane-windows-have-tiny-holes?p=2"),
@@ -1539,10 +1540,10 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,k
                 if kind=="blue_iceberg":
                     from v9_quality import optical_source_excerpt
                     excerpt=optical_source_excerpt(parser.rows)
-                if kind in {"goat_pupils","duck_feathers","aircraft_window_vent"}:
+                if kind in {"goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics"}:
                     from v9_quality import direct_mechanism_excerpt
                     excerpt=direct_mechanism_excerpt(kind,parser.rows)
-                if len(excerpt)<(80 if kind in {"blue_iceberg","goat_pupils","duck_feathers","aircraft_window_vent"} else 180):
+                if len(excerpt)<(80 if kind in {"blue_iceberg","goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics"} else 180):
                     continue
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
                     "title":parser.title or urlsplit(url).netloc,"tier":"official_science",

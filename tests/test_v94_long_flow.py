@@ -97,3 +97,13 @@ def test_v97_reserve_selection_preserves_end_and_max_chapters():
     assert 10<=len(selected)<=14
     assert selected[0] is rows[0] and selected[-1] is rows[-1]
     assert sum(x["speech"][1] for x in selected)>=540
+
+def test_v910_long_voice_only_checkpoint_reuse(tmp_path):
+    from production_checkpoint import Checkpoint
+    old=Checkpoint(tmp_path,"wolf","en","old")
+    old.put("v6-voice-0-01","identity",{"verified":True})
+    old.put("chapter-01","identity",{"old_render":True})
+    new=Checkpoint(tmp_path,"wolf","en","new",stage_revisions={"long_voice":"old"})
+    assert new.get("v6-voice-0-01","identity")=={"verified":True}
+    assert new.get("v6-voice-0-01","different") is None
+    assert new.get("chapter-01","identity") is None

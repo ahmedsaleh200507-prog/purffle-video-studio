@@ -302,6 +302,8 @@ def direct_mechanism_kind(topic):
         return "duck_feathers"
     if re.search(r"\b(?:airplanes?|aeroplanes?|aircraft|planes?)\b",text) and re.search(r"\bwindows?\b",text) and re.search(r"\bholes?\b",text):
         return "aircraft_window_vent"
+    if re.search(r"\bwet\s+sand\b",text) and re.search(r"\bdark\w*\b",text):
+        return "wet_sand_optics"
     return None
 
 def direct_mechanism_excerpt(kind,paragraphs):
@@ -310,6 +312,7 @@ def direct_mechanism_excerpt(kind,paragraphs):
         "goat_pupils": (r"\b(?:pupils?|eyes?)\b",r"horizontal\w*|rectangul\w*|elongat\w*",r"predator\w*|panoram\w*|forag\w*|locomotion|rotat\w*"),
         "duck_feathers": (r"feather\w*|plumage",r"waterproof\w*|water.repellen\w*",r"micro.structur\w*|microstructur\w*|preen\w*|barbul\w*|barbs"),
         "aircraft_window_vent": (r"window\w*|pane\w*",r"\b(?:vent|bleed|breather|hole)\w*\b",r"pressure"),
+        "wet_sand_optics": (r"sand|grain\w*",r"wet|water",r"reflect\w*|scatter\w*|refract\w*|absorb\w*"),
     }
     patterns=tests.get(kind)
     if not patterns:
@@ -332,5 +335,40 @@ def extra_long_searches(subject):
         "volcano": (("lava fountain","volcanic lava lake","basalt lava flow","volcano crater steam"),
                     ("Kilauea lava","volcanic fissure eruption","volcano aerial crater","volcano ash plume")),
         "dolphin": (("wild bottlenose dolphins","dolphin surfacing","dolphins underwater school","dolphin ocean pod"),
-                    ("common dolphin swimming","spinner dolphin","dolphin bow riding","wild dolphins jumping")),
+                    ("common dolphin swimming","spinner dolphin","dolphin bow riding","wild dolphins jumping"),
+                    ("dolphin school","dolphins swimming sea","wild dolphin underwater","dolphin pod ocean"),
+                    ("dolphin mother calf","dolphin dorsal fin","dolphin swimming surface","dolphin wildlife footage")),
+        "penguin": (("emperor penguin colony","Adelie penguins","gentoo penguin walking","king penguin colony"),("penguins swimming underwater","penguin chicks","penguin rookery","penguin Antarctic ice"),("penguin diving","chinstrap penguin","penguin feeding chick","penguins on snow"),("penguin wild colony","penguin waddling","penguin rockhopper","penguin shoreline")),
+        "owl": (("great horned owl","snowy owl","barn owl hunting","eagle owl flying"),("tawny owl","little owl","burrowing owl","long eared owl"),("owl perched branch","owl eyes close up","owl wing flight","wild owl forest"),("short eared owl","barred owl","great grey owl","owl night wildlife")),
+        "crocodile": (("Nile crocodile river bank","saltwater crocodile swimming","American crocodile","crocodile basking"),("crocodile underwater","crocodile eyes close up","crocodile walking","crocodile jaws"),("mugger crocodile","freshwater crocodile","crocodile hatchling","crocodile wetlands"),("wild crocodile river","crocodile floating","crocodile tail swimming","crocodile shore")),
+        "glacier": (("glacier calving Alaska","glacier ice wall","glacial crevasse","glacier terminus"),("glacier meltwater","glacier mountain valley","glacier retreat landscape","glacier aerial ice"),("glacier Patagonia","glacier Iceland","glacier Greenland","glacier Alaska"),("glacier moving ice","glacier tongue","glacier moraine","glacier blue ice")),
+        "elephant": (("African elephant herd","Asian elephant walking","elephant calf mother","elephant waterhole"),("elephant trunk drinking","elephant dust bathing","elephant savanna herd","elephant crossing river"),("elephant ears close up","elephant feeding grass","elephant forest herd","elephant family walking"),("wild elephants grazing","elephant mud bath","elephant calf playing","elephant bush wildlife")),
     }.get(subject,())
+
+def retry_short_plans(topic):
+    text=str(topic).casefold()
+    rows=()
+    if "crow" in text:
+        obj="crow"; rows=("American crow","carrion crow","hooded crow","crow perched branch","crow walking","crow close up head","crow flock","crow flying")
+    elif "goat" in text:
+        obj="goat"; rows=("goat eye close up","goat face macro","goat grazing","domestic goat face","domestic goat head","goat herd","goat walking")
+    elif "duck" in text:
+        obj="duck"; rows=("duck preening feathers","duck water droplets feathers","duck swimming close up","duck shaking water","mallard duck swimming","duck feathers close up","duck bathing")
+    elif "pink" in text and "sand" in text:
+        obj="pink sand beach"; rows=("pink sand beach Bahamas","pink sand beach Bermuda","pink sand beach Indonesia","pink sand shoreline close up","pink sand beach waves","pink beach sand texture")
+    elif "honey" in text:
+        obj="honey"; rows=("honey dripping spoon","honey jar close up","honey pouring","honeycomb honey close up","raw honey","honey dipper macro","honey in glass jar","honey thick syrup")
+    elif "window" in text and ("airplane" in text or "aircraft" in text):
+        obj="airplane window"; rows=("airplane window close up","aircraft cabin window","plane window pane","airplane passenger window","aircraft window interior","airplane window from cabin")
+    elif "wet sand" in text:
+        obj="wet sand"; rows=("wet sand shoreline","wet sand close up","waves wetting sand","wet sand footprints","wet sand beach texture","wet dry sand boundary")
+    elif "onion" in text:
+        obj="onion"; rows=("onion chopping close up","onion slicing","onion cut macro","onion peeling","onion cut in half","onions cutting board","onion knife cutting","onion layers close up")
+    else:
+        return []
+    return [{"object":obj,"visual_search_query":query,"action":"ambient"} for query in rows]
+
+def retry_extension_seconds(retention,repairing,delivery,retry):
+    if retention and (repairing or delivery or retry):
+        return 900
+    return 600 if repairing else 480 if delivery or retry else None

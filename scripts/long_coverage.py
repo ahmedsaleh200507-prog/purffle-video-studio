@@ -468,6 +468,19 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
                 pool.extend(part)
                 restored.add(round_index)
         print("[V96 BANK RESTORED]",len(pool),round(capacity(pool),2),flush=True)
+    from v9_quality import extra_long_searches
+    extra_aliases=extra_long_searches(subject) if v9 else ()
+    def add_supplemental():
+        for index,aliases in enumerate(extra_aliases):
+            if capacity(pool)>=MIN_SECONDS+45:
+                break
+            section={**bank_section,"pool_queries":list(aliases),"search_page":1,"reserve_bank":True}
+            part=get_pool(300+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100)
+            pool.extend(part)
+            print("[V910 SUPPLEMENTAL BANK]",subject,index+1,len(pool),round(capacity(pool),2),flush=True)
+    supplemented=bool(restored and extra_aliases)
+    if supplemented:
+        add_supplemental()
     rounds=range(16 if clean else 10) if capacity(pool)<MIN_SECONDS+45 else ()
     for round_index in rounds:
         if round_index in restored:
@@ -495,15 +508,8 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         if clean and capacity(pool)>=660 and empty_rounds>=2:
             print("[LONG SHARED BANK SUFFICIENT]",round(capacity(pool),2),flush=True)
             break
-    if v9 and capacity(pool)<MIN_SECONDS+45:
-        from v9_quality import extra_long_searches
-        for index,aliases in enumerate(extra_long_searches(subject)):
-            section={**bank_section,"pool_queries":list(aliases),"search_page":1,"reserve_bank":True}
-            part=get_pool(300+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=50)
-            pool.extend(part)
-            print("[V99 SUPPLEMENTAL BANK]",subject,index+1,len(pool),round(capacity(pool),2),flush=True)
-            if capacity(pool)>=MIN_SECONDS+45:
-                break
+    if v9 and capacity(pool)<MIN_SECONDS+45 and not supplemented:
+        add_supplemental()
     write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),"restored_rounds":len(restored)})
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")

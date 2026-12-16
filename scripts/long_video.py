@@ -752,11 +752,13 @@ def main():
     # Explicit same-policy V9.2 baseline: only verified picture manifests and
     # their checksummed files use the previous revision; story/voice remain new.
     baseline=os.getenv("PURFFLE_LONG_PICTURE_BASELINE","")
-    if baseline=="82866f1e5daf88de3676ee98b1e02344e9977f3a" and os.getenv("PURFFLE_V9_PILOT")=="1":
+    if baseline in {"82866f1e5daf88de3676ee98b1e02344e9977f3a","4452c9df196d44620e8e8686bcd23bcf369e3a4d"} and os.getenv("PURFFLE_V9_PILOT")=="1":
         stage_revisions={"long_picture":baseline}
         reviewed=os.getenv("PURFFLE_LONG_REVIEWED_BASELINE","")
-        if reviewed=="3319e73db8b064e8a16f80acb40aa5e9d8bee5db":
+        if reviewed in {"3319e73db8b064e8a16f80acb40aa5e9d8bee5db","4452c9df196d44620e8e8686bcd23bcf369e3a4d"}:
             stage_revisions["long_reviewed_story"]=reviewed
+        if baseline=="4452c9df196d44620e8e8686bcd23bcf369e3a4d":
+            stage_revisions["long_voice"]=baseline
         checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision,stage_revisions=stage_revisions)
     else:
         checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)

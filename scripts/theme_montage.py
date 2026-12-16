@@ -450,6 +450,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
     focused=autonomous_enabled() and bool(focus_family(topic))
     if focused:
         ordered=focus_plans(topic)+list(ordered)
+    if os.getenv("PURFFLE_V9_PILOT")=="1":
+        from v9_quality import retry_short_plans
+        ordered=retry_short_plans(topic)+list(ordered)
     for row in ordered:
         obj, query = str(row.get("object", "")), str(row.get("visual_search_query", ""))
         from geography_policy import named_regions
@@ -807,7 +810,9 @@ def prepare_theme_pool(topic, settings, llm, script, *, visuals=None, budget_sec
             # interval queue and cached candidates, never a new search pipeline.
             # A tiny gap still needs a fully screened real clip. Earlier
             # 25/60/90-second limits interrupted actual verification.
-            deadline = now + (600 if repairing else 480 if retry or delivery else coverage_extension_budget(
+            from v9_quality import retention_enabled,retry_extension_seconds
+            extension=retry_extension_seconds(retention_enabled(),repairing,delivery,retry)
+            deadline = now + (extension if extension is not None else coverage_extension_budget(
                 total-sum(capacities),os.getenv("PURFFLE_CHECKPOINT_ONLY_RETRY")=="1"))
             # Before another provider search, use verified long source files
             # already available locally. Raw source duration is not proof.
