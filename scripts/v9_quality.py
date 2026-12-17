@@ -302,6 +302,8 @@ def direct_mechanism_kind(topic):
         return "duck_feathers"
     if re.search(r"\b(?:airplanes?|aeroplanes?|aircraft|planes?)\b",text) and re.search(r"\bwindows?\b",text) and re.search(r"\bholes?\b",text):
         return "aircraft_window_vent"
+    if re.search(r"\bcrows?\b",text) and re.search(r"\bfaces?\b",text):
+        return "crow_faces"
     if re.search(r"\bwet\s+sand\b",text) and re.search(r"\bdark\w*\b",text):
         return "wet_sand_optics"
     return None
@@ -313,6 +315,7 @@ def direct_mechanism_excerpt(kind,paragraphs):
         "duck_feathers": (r"feather\w*|plumage",r"waterproof\w*|water.repellen\w*",r"micro.structur\w*|microstructur\w*|preen\w*|barbul\w*|barbs"),
         "aircraft_window_vent": (r"window\w*|pane\w*",r"\b(?:vent|bleed|breather|hole)\w*\b",r"pressure"),
         "wet_sand_optics": (r"sand|grain\w*",r"wet|water",r"reflect\w*|scatter\w*|refract\w*|absorb\w*"),
+        "crow_faces": (r"\bcrows?\b",r"faces?|masks?",r"recogn\w*|remember\w*|memori\w*|learn\w*|associat\w*|familiar|discriminat\w*"),
     }
     patterns=tests.get(kind)
     if not patterns:
@@ -372,3 +375,22 @@ def retry_extension_seconds(retention,repairing,delivery,retry):
     if retention and (repairing or delivery or retry):
         return 900
     return 600 if repairing else 480 if delivery or retry else None
+
+# Exact, bounded scientific taxon/category searches. These are discovery hints,
+# never substitutes for the license, source metadata or decoded frame gates.
+COMMONS_WILDLIFE_CATEGORIES={
+    "dolphin":("Videos of Delphinidae","Tursiops truncatus","Stenella longirostris","Delphinus delphis"),
+    "penguin":("Videos of Spheniscidae","Aptenodytes forsteri","Pygoscelis adeliae","Pygoscelis papua"),
+    "owl":("Strigidae","Tytonidae","Bubo virginianus","Tyto alba","Bubo scandiacus"),
+    "crocodile":("Crocodylidae","Crocodylus niloticus","Crocodylus porosus","Crocodylus acutus"),
+}
+def commons_wildlife_queries(subject):
+    return tuple("commons-category:"+name for name in COMMONS_WILDLIFE_CATEGORIES.get(subject,()))
+
+def commons_category_search(query):
+    if not str(query).startswith("commons-category:"):
+        return None
+    category=str(query).split(":",1)[1]
+    if category not in {x for group in COMMONS_WILDLIFE_CATEGORIES.values() for x in group}:
+        raise ValueError("unapproved wildlife category")
+    return 'incategory:"'+category+'" filetype:video'

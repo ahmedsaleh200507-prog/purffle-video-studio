@@ -33,7 +33,8 @@ _WEAK_TITLE_TERMS = {"wild", "people", "night", "list", "show", "series",
 
 _OFFICIAL = {
     **__import__("curiosity_reference_dossiers").SOURCES,
-    "wet_sand_optics": ("https://www.weather.gov.hk/en/education/earth-science/optical-phenomena/00362-why-does-wet-sand-look-darker-than-dry-sand.html","https://pubmed.ncbi.nlm.nih.gov/18231193/","https://www.pbsnc.org/blogs/science/why-do-things-look-darker-when-they-get-wet/"),
+    "wet_sand_optics": ("https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0112151","https://pmc.ncbi.nlm.nih.gov/articles/PMC4226492/","https://www.weather.gov.hk/en/education/earth-science/optical-phenomena/00362-why-does-wet-sand-look-darker-than-dry-sand.html"),
+    "crow_faces": ("https://pmc.ncbi.nlm.nih.gov/articles/PMC3465369/","https://www.washington.edu/urs/crow/","https://pubmed.ncbi.nlm.nih.gov/22984177/"),
     "goat_pupils": ("https://news.berkeley.edu/2015/08/07/pupil-shape-and-ecological-niche/","https://pmc.ncbi.nlm.nih.gov/articles/PMC4643806/","https://www.frontiersin.org/journals/animal-science/articles/10.3389/fanim.2024.1433181/full"),
     "duck_feathers": ("https://pubmed.ncbi.nlm.nih.gov/20437221/","https://bou.org.uk/blog-montgomerie-preening-oil/","https://www.kqed.org/science/1968261/what-actually-makes-water-roll-off-a-ducks-back"),
     "aircraft_window_vent": ("https://safetyfirst.airbus.com/under-the-spotlights/?airbus-iframe=true&airbus-post=2055","https://www.sciencealert.com/HERE-S-WHY-THERE-S-A-TINY-HOLE-IN-AIRPLANE-WINDOWS","https://www.afar.com/magazine/why-airplane-windows-have-tiny-holes?p=2"),
@@ -1540,10 +1541,10 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,k
                 if kind=="blue_iceberg":
                     from v9_quality import optical_source_excerpt
                     excerpt=optical_source_excerpt(parser.rows)
-                if kind in {"goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics"}:
+                if kind in {"goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics","crow_faces"}:
                     from v9_quality import direct_mechanism_excerpt
                     excerpt=direct_mechanism_excerpt(kind,parser.rows)
-                if len(excerpt)<(80 if kind in {"blue_iceberg","goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics"} else 180):
+                if len(excerpt)<(80 if kind in {"blue_iceberg","goat_pupils","duck_feathers","aircraft_window_vent","wet_sand_optics","crow_faces"} else 180):
                     continue
                 sources.append({"id":"official-live-"+str(len(sources)+1),"url":url,
                     "title":parser.title or urlsplit(url).netloc,"tier":"official_science",
@@ -1555,7 +1556,48 @@ def live_official_sources(topic,english,queries,*,exclude_urls=(),session=None,k
     finally:
         if session is None:
             client.close()
+    if not sources and kind in {"crow_faces","wet_sand_optics"}:
+        sources=pubmed_mechanism_sources(kind,exclude_urls=exclude_urls,session=session)
     return sources
+
+
+def pubmed_mechanism_sources(kind,*,exclude_urls=(),session=None):
+    """Read the exact published abstracts via the documented NCBI EFetch API."""
+    import requests
+    import xml.etree.ElementTree as ET
+    from v9_quality import direct_mechanism_excerpt
+    ids={"crow_faces":("22984177","28905251"),"wet_sand_optics":("18231193","25383709")}.get(kind,())
+    ids=tuple(i for i in ids if f"https://pubmed.ncbi.nlm.nih.gov/{i}/" not in exclude_urls)
+    if not ids:
+        return []
+    client=session or requests.Session()
+    result=[]
+    try:
+        with client.get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",params={"db":"pubmed","id":",".join(ids),"retmode":"xml","tool":"PurffleVideoStudio"},timeout=(5,15),allow_redirects=False,stream=True) as response:
+            if response.status_code!=200:
+                return []
+            chunks=[];size=0;started=time.monotonic()
+            for chunk in response.iter_content(16384):
+                size+=len(chunk)
+                if size>500_000 or time.monotonic()-started>20:
+                    return []
+                chunks.append(chunk)
+        xml=ET.fromstring(b"".join(chunks))
+        for article in xml.findall(".//PubmedArticle"):
+            pmid=article.findtext("./MedlineCitation/PMID")
+            if pmid not in ids:
+                continue
+            title=article.find(".//ArticleTitle")
+            paragraphs=["".join(n.itertext()).strip() for n in article.findall(".//Abstract/AbstractText")]
+            excerpt=direct_mechanism_excerpt(kind,paragraphs)
+            if len(excerpt)>=80:
+                result.append({"id":"pubmed-live-"+pmid,"url":f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/","title":"".join(title.itertext()) if title is not None else "PubMed "+pmid,"tier":"official_science","excerpt":excerpt,"license":"Source publication terms; use as reference only"})
+    except (requests.RequestException,OSError,ET.ParseError,ValueError,TypeError):
+        return []
+    finally:
+        if session is None:
+            client.close()
+    return result
 
 
 def audience_reference_priority(topic,sources):

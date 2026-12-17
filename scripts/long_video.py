@@ -380,6 +380,8 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
         if shared and os.getenv("PURFFLE_V9_PILOT")=="1":
             rotation=(index-100)%len(providers)
             providers=providers[rotation:]+providers[:rotation]
+        if query.startswith("commons-category:"):
+            providers=("wikimedia-video",)
         for provider in providers:
             provider_attempts = 0
             try:

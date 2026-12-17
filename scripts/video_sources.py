@@ -824,8 +824,10 @@ class ProviderRegistry:
         return sorted(result, key=lambda x: (x.height > x.width, min(x.width, x.height)), reverse=True)
 
     def _wikimedia(self, query):
+        from v9_quality import commons_category_search
+        category=commons_category_search(query)
         data = self.client.get(API, params={"action": "query", "generator": "search",
-            "gsrsearch": query + " filetype:video", "gsrnamespace": 6, "gsrlimit": 50 if os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1" else 30,
+            "gsrsearch": category or query + " filetype:video", "gsrnamespace": 6, "gsrlimit": 50 if os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1" else 30,
             "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "format": "json", "maxlag": 5,
             **({"gsroffset":50*(max(1,int(getattr(self,"_long_search_page",1)))-1)} if os.getenv("PURFFLE_LONG_COVERAGE_V3")=="1" else {})})
         if "error" in data:

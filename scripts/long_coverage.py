@@ -478,6 +478,18 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
             part=get_pool(300+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100)
             pool.extend(part)
             print("[V910 SUPPLEMENTAL BANK]",subject,index+1,len(pool),round(capacity(pool),2),flush=True)
+    # Category search reaches files missed by stock keyword matching. The
+    # same license, exact subject, HD crop and distinct-motion checks apply.
+    if v9 and capacity(pool)<MIN_SECONDS+45:
+        from v9_quality import commons_wildlife_queries
+        category_queries=commons_wildlife_queries(subject)
+        for index,query in enumerate(category_queries):
+            if capacity(pool)>=MIN_SECONDS+45:
+                break
+            section={**bank_section,"pool_queries":[query],"search_page":1,"reserve_bank":True}
+            part=get_pool(500+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100)
+            pool.extend(part)
+            print("[V911 CATEGORY BANK]",subject,query,len(pool),round(capacity(pool),2),flush=True)
     supplemented=bool(restored and extra_aliases)
     if supplemented:
         add_supplemental()

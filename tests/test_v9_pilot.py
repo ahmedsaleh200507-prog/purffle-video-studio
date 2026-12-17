@@ -175,3 +175,33 @@ def test_v910_wet_sand_sources_and_retry_aliases(monkeypatch):
         assert len({r["visual_search_query"] for r in rows})==len(rows)
     assert retry_extension_seconds(True,False,True,False)==900
     assert retry_extension_seconds(False,False,True,False)==480
+
+def test_v911_scientific_source_and_category_search():
+    from v9_quality import direct_mechanism_kind,direct_mechanism_excerpt,commons_wildlife_queries,commons_category_search
+    import pytest
+    assert direct_mechanism_kind("Why do crows remember human faces?")=="crow_faces"
+    text="Crows recognize familiar human faces associated with previous experiences."
+    assert direct_mechanism_excerpt("crow_faces",["Unrelated material.",text])==text
+    for subject in ("dolphin","penguin","owl","crocodile"):
+        queries=commons_wildlife_queries(subject)
+        assert len(queries)>=4
+        assert all(commons_category_search(q).endswith(" filetype:video") for q in queries)
+    assert commons_category_search("wolf") is None
+    with pytest.raises(ValueError):
+        commons_category_search("commons-category:Unapproved")
+
+def test_v911_pubmed_abstract_fallback_is_literal():
+    from science_sources import pubmed_mechanism_sources
+    excerpt="Crows recognize familiar human faces and associate them with earlier experiences, allowing the birds to distinguish individuals."
+    class Response:
+        status_code=200
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def iter_content(self,*args):
+            yield ("<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>22984177</PMID><Article><ArticleTitle>Fixture</ArticleTitle><Abstract><AbstractText>"+excerpt+"</AbstractText></Abstract></Article></MedlineCitation></PubmedArticle></PubmedArticleSet>").encode()
+    class Session:
+        def get(self,url,**kwargs):
+            assert url=="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+            return Response()
+    rows=pubmed_mechanism_sources("crow_faces",session=Session())
+    assert len(rows)==1 and rows[0]["excerpt"]==excerpt
