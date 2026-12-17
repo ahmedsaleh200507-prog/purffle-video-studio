@@ -55,7 +55,7 @@ permissions:
 # No workflow-wide concurrency group: GitHub may cancel older pending batches.
 jobs:
   long-video:
-    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]') || contains(github.event.head_commit.message, '[v911-retry8]'))
+    if: github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[long-documentary-test]') || contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]') || contains(github.event.head_commit.message, '[v911-retry8]') || contains(github.event.head_commit.message, '[v912-new20]'))
     name: 'Long documentary | slot ${{ matrix.slot }}/10'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -68,7 +68,7 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
-      PURFFLE_V9_PILOT: ${{ (contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]') || contains(github.event.head_commit.message, '[v911-retry8]')) && '1' || '0' }}
+      PURFFLE_V9_PILOT: ${{ (contains(github.event.head_commit.message, '[v9-one-each]') || contains(github.event.head_commit.message, '[v98-ten-each]') || contains(github.event.head_commit.message, '[v910-retry16]') || contains(github.event.head_commit.message, '[v911-retry8]') || contains(github.event.head_commit.message, '[v912-new20]')) && '1' || '0' }}
       PURFFLE_LONG_PICTURE_BASELINE: ${{ (contains(github.event.head_commit.message, '[v911-retry8]') && matrix.slot == 3) && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || contains(github.event.head_commit.message, '[v911-retry8]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v910-retry16]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v94-baseline]') && '82866f1e5daf88de3676ee98b1e02344e9977f3a' || '' }}
       PURFFLE_LONG_REVIEWED_BASELINE: ${{ (contains(github.event.head_commit.message, '[v911-retry8]') && matrix.slot == 3) && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || contains(github.event.head_commit.message, '[v911-retry8]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v910-retry16]') && '4452c9df196d44620e8e8686bcd23bcf369e3a4d' || contains(github.event.head_commit.message, '[v96-resume]') && '3319e73db8b064e8a16f80acb40aa5e9d8bee5db' || '' }}
       PURFFLE_LOCAL_LLM: '1'
@@ -114,7 +114,7 @@ jobs:
       - name: Validate independent long-video slot before expensive setup
         id: selected
         env:
-          LONG_SLOT_TOPIC: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && 'en|The secret social world of wolves' || github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape","video_3":"en|The secret social world of wolves","video_4":"en|How dolphins communicate and hunt together","video_5":"en|The extraordinary transformation of butterflies","video_6":"en|How penguins survive the freezing cold","video_7":"en|How owls hunt in the darkness","video_8":"en|Why crocodiles have survived for millions of years","video_9":"en|How glaciers reshape our planet","video_10":"en|The secret lives of elephants"}')[matrix.input] || inputs[matrix.input] }}
+          LONG_SLOT_TOPIC: ${{ contains(github.event.head_commit.message, '[v9-one-each]') && 'en|The secret social world of wolves' || contains(github.event.head_commit.message, '[v912-new20]') && fromJSON('{"video_1":"en|The hidden social lives of lions","video_2":"en|How horses communicate and live in herds","video_3":"en|The extraordinary biology of giraffes","video_4":"en|How deserts are shaped by wind and water","video_5":"en|How rivers shape the land and sustain life","video_6":"en|The living world inside forests","video_7":"en|The science of clouds and changing weather","video_8":"en|How mountains form and change over time","video_9":"en|The hidden energy of ocean waves","video_10":"en|The secret organization of honey bee colonies"}')[matrix.input] || github.event_name == 'push' && fromJSON('{"video_1":"en|The hidden power of volcanoes","video_2":"en|How waterfalls carve the landscape","video_3":"en|The secret social world of wolves","video_4":"en|How dolphins communicate and hunt together","video_5":"en|The extraordinary transformation of butterflies","video_6":"en|How penguins survive the freezing cold","video_7":"en|How owls hunt in the darkness","video_8":"en|Why crocodiles have survived for millions of years","video_9":"en|How glaciers reshape our planet","video_10":"en|The secret lives of elephants"}')[matrix.input] || inputs[matrix.input] }}
         run: python scripts/long_batch_slot.py --slot ${{ matrix.slot }}
 
       - name: Install Python for selected documentary

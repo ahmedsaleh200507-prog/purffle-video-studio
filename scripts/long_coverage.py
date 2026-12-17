@@ -68,6 +68,16 @@ PILOT_ANCHORS = (
     (r"\bcrocodiles?\b",r"\bcrocodil\w*\b"),
     (r"\bglaciers?\b",r"\bglaci(?:er\w*|al)\b"),
     (r"\belephants?\b",r"\belephants?\b"),
+    (r"\blions?\b",r"\blions?\b"),
+    (r"\b(?:horses?|mares?|stallions?|foals?)\b",r"\b(?:horses?|mares?|stallions?|foals?)\b"),
+    (r"\bgiraffes?\b",r"\bgiraffes?\b"),
+    (r"\b(?:deserts?|sand dunes?|dune fields?)\b",r"\b(?:deserts?|sand dunes?|dune fields?)\b"),
+    (r"\b(?:rivers?|riverbanks?|riverbeds?|river deltas?)\b",r"\b(?:rivers?|riverbanks?|riverbeds?|river deltas?)\b"),
+    (r"\b(?:forests?|woodlands?|rainforests?)\b",r"\b(?:forests?|woodlands?|rainforests?)\b"),
+    (r"\b(?:clouds?|cloudscape|cumulus|stratus|cirrus|cumulonimbus)\b",r"\b(?:clouds?|cloudscape|cumulus|stratus|cirrus|cumulonimbus)\b"),
+    (r"\b(?:mountains?|mountain ranges?|mountain peaks?|alpine)\b",r"\b(?:mountains?|mountain ranges?|mountain peaks?|alpine)\b"),
+    (r"\b(?:(?:ocean|sea|coastal|surf|breaking) waves?|wave breaking|surf|swell)\b",r"\b(?:(?:ocean|sea|coastal|surf|breaking) waves?|wave breaking|surf|swell)\b"),
+    (r"\b(?:honey\s?bees?|honeycomb|apis mellifera|bee hive|beehive)\b",r"\b(?:honey\s?bees?|honeycomb|apis mellifera|bee hive|beehive)\b"),
 )
 
 # Film-wide pool: concrete subject nouns, not invented behavior tags.
@@ -83,6 +93,16 @@ POOL_SUBJECTS=(
     ("crocodile",("crocodile","crocodiles","crocodile river","crocodile swimming","Nile crocodile","saltwater crocodile","crocodile wildlife","crocodile close up")),
     ("glacier",("glacier","glaciers","glacier aerial","glacier mountain","glacier ice","glacier calving","glacial landscape","glacier valley")),
     ("elephant",("elephant","elephants","elephant herd","elephant wildlife","African elephant","elephant walking","elephant savanna","elephant trunk")),
+    ("lion",("lion","lion pride","African lion","lion cubs","lioness","lion savanna","lion walking","lion resting","lion grooming","lion feeding","lion territory","lion family","lion male mane","lion roaring","lion wildlife","lions grassland")),
+    ("horse",("horse","horses","horse herd","wild horses","horses running","horse grazing","horse foal","horse mare","horse pasture","horse close up","horse walking","horses countryside","horses meadow","horses grooming","horses winter","horses drinking")),
+    ("giraffe",("giraffe","giraffes","giraffe savanna","giraffe feeding","giraffe walking","giraffe herd","giraffe calf","giraffe close up","giraffe drinking","giraffe acacia","giraffe wildlife","giraffes grassland")),
+    ("desert",("desert","sand dunes","desert aerial","desert landscape","desert wind","desert mountains","desert canyon","desert rocks","desert sunrise","desert dry river","desert erosion","desert sand","desert plateau","desert oasis","desert dunes","desert valley")),
+    ("river",("river","river aerial","river valley","river meander","river delta","river rapids","river sediment","river floodplain","river flowing","river forest","river canyon","river bank","river mountain","river estuary","river landscape","river confluence")),
+    ("forest",("forest","forest aerial","forest canopy","forest floor","rainforest","woodland","forest stream","forest autumn","forest spring","forest trees","forest mist","forest wildlife","forest sunlight","forest seedlings","forest winter","forest landscape")),
+    ("cloud",("clouds","cloudscape","cumulus clouds","cirrus clouds","stratus clouds","storm clouds","clouds moving","clouds mountains","clouds sunset","clouds sunrise","cloud formation","clouds rain","clouds sky","clouds aerial","clouds ocean","clouds weather")),
+    ("mountain",("mountains","mountain aerial","mountain peaks","mountain valley","mountain ridge","mountain landscape","mountain rocks","mountain erosion","mountains sunrise","mountains snow","mountain cliffs","mountain forest","mountain river","mountain range","mountain terrain","mountain slope")),
+    ("ocean wave",("ocean waves","sea waves","breaking waves","ocean swell","surf waves","coastal waves","ocean waves aerial","waves rocky coast","waves shoreline","waves storm sea","waves beach","waves foam","waves close up","waves sunset","waves ocean current","waves crashing")),
+    ("honey bee",("honey bee","honey bees","honeybee colony","honey bee hive","honeycomb bees","honey bees flowers","honeybee macro","honey bees entrance","honey bee foraging","honey bees pollen","honey bee workers","honey bee flight","honey bees comb","honey bee garden","honey bees nectar","honey bee swarm")),
 )
 
 def pool_profile(topic):

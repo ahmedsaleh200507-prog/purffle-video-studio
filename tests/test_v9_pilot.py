@@ -205,3 +205,14 @@ def test_v911_pubmed_abstract_fallback_is_literal():
             return Response()
     rows=pubmed_mechanism_sources("crow_faces",session=Session())
     assert len(rows)==1 and rows[0]["excerpt"]==excerpt
+
+def test_v912_new_documentary_topics_have_strict_shared_subject_banks():
+    from long_coverage import pool_profile,stock_subject,anchored
+    pairs=[["The hidden social lives of lions","lion"],["How horses communicate and live in herds","horse"],["The extraordinary biology of giraffes","giraffe"],["How deserts are shaped by wind and water","desert"],["How rivers shape the land and sustain life","river"],["The living world inside forests","forest"],["The science of clouds and changing weather","cloud"],["How mountains form and change over time","mountain"],["The hidden energy of ocean waves","ocean wave"],["The secret organization of honey bee colonies","honey bee"]]
+    for topic,subject in pairs:
+        profile=pool_profile(topic)
+        assert profile and profile[0]==subject,(topic,profile)
+        assert len(profile[1])>=12 and len(set(profile[1]))==len(profile[1])
+        assert anchored(topic,subject)
+        assert stock_subject(topic,"toy "+subject) is None
+        assert stock_subject(topic,"unrelated computer keyboard") is None
