@@ -214,6 +214,22 @@ def outline_for(topic,language,client,checkpoint):
     checkpoint.put("coverage-outline",identity,plan)
     return plan
 
+def clear_round_downloads(work, retain=()):
+    """Only purge disposable downloader files, never verified checkpoints.
+
+    Coverage rounds are sequential. At this boundary all accepted inputs
+    have been copied to independent checksum-verified checkpoint files.
+    """
+    import re
+    folder=Path(work)/"downloads"
+    if not folder.is_dir() or folder.is_symlink():
+        return
+    retained={Path(path).name for path in retain}
+    retained|={Path(name).with_suffix(".json").name for name in retained if name.endswith(".bin")}
+    for path in folder.iterdir():
+        if path.name not in retained and path.is_file() and not path.is_symlink() and re.fullmatch(r"[a-f0-9]{64}\.(?:bin|json|segment\.mp4)",path.name):
+            path.unlink(missing_ok=True)
+
 def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,*,target_seconds=TARGET_PICTURE_SECONDS,cache_only=False):
     from production_checkpoint import digest
     from long_visual_quality import enabled as clean_enabled
@@ -249,6 +265,9 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             return pool
     if cache_only:
         return []
+    recovery=os.getenv("PURFFLE_V913_RECOVERY")=="1"
+    if recovery:
+        clear_round_downloads(work)
     candidates=find_stock(index,target_seconds,seen,work,registry=registry,
                           topic=topic,chapter=section,collect_partial=True)
     pool=[]; keys=[]
@@ -284,6 +303,8 @@ def get_pool(index,section,topic,seen,hashes,work,checkpoint,registry,find_stock
             print("[LONG V3 CLIP STORE REJECT]",index,j,str(exc)[:150],flush=True)
     if pool:
         checkpoint.put(key,identity,keys)
+    if recovery:
+        clear_round_downloads(work)
     return pool
 
 REVIEW_SCHEMA={"type":"object","properties":{"passed":{"type":"boolean"},"reason":{"type":"string"}},
@@ -542,6 +563,15 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
             break
     if v9 and capacity(pool)<MIN_SECONDS+45 and not supplemented:
         add_supplemental()
+    if v9 and os.getenv("PURFFLE_V913_RECOVERY")=="1":
+        from v9_quality import recovery_long_searches
+        for index,aliases in enumerate(recovery_long_searches(subject)):
+            if capacity(pool)>=MIN_SECONDS+45:
+                break
+            section={**bank_section,"pool_queries":list(aliases),"search_page":1,"reserve_bank":True}
+            part=get_pool(700+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100)
+            pool.extend(part)
+            print("[V913 ADDITIONAL BANK]",subject,index+1,len(pool),round(capacity(pool),2),flush=True)
     write(output/"shared-picture-pool.json",{"clips":len(pool),"verified_seconds":capacity(pool),"restored_rounds":len(restored)})
     if capacity(pool)<MIN_SECONDS+45 or len(pool)<MIN_CHAPTERS:
         raise RuntimeError(f"shared bank has only {capacity(pool):.1f}s of verified distinct motion")

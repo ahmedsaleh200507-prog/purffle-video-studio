@@ -84,12 +84,37 @@ WOLF_RESERVES=(
 
 def reserve_chapters(subject):
     if subject!="wolf":
-        return []
+        if os.getenv("PURFFLE_V913_RECOVERY")!="1":
+            return []
+        rows={
+            "lion": (
+                ("Where a lion pride finds its space",("Lion","Territory (animal)"),"lion pride territory habitat"),
+                ("How lion cubs learn",("Lion","Play (activity)"),"lion cub learning development"),
+                ("What a lion roar communicates",("Lion","Roar (vocalization)"),"lion roaring communication"),
+                ("Life outside an established pride",("Lion","Dispersal (ecology)"),"lion dispersal coalition"),
+                ("How conservation tracks wild lions",("Lion","Wildlife conservation"),"lion monitoring conservation"),
+                ("What shapes a lion's hunting choices",("Lion","Predation"),"lion prey selection hunting"),
+            ),
+            "horse": (
+                ("What a horse's ears can tell us",("Horse behavior","Horse"),"horse ear signals communication"),
+                ("How foals learn alongside adults",("Horse behavior","Foal"),"horse foal social development"),
+                ("How a herd recognizes its surroundings",("Horse behavior","Equine vision"),"horse visual perception herd"),
+                ("What mutual grooming can mean",("Horse behavior","Social grooming"),"horse social grooming"),
+                ("How feral horse groups are organized",("Feral horse","Horse behavior"),"feral horse herd social structure"),
+                ("How horses rest in a group",("Horse behavior","Horse"),"horse resting social behavior"),
+            ),
+        }.get(subject,())
+        return [(1000+i,{"title":title,"visual_subject":subject,"visual_search_query":subject,
+                         "reference_titles":list(titles),"research_query":query,
+                         "visual_role":"illustrative_subject_only"}) for i,(title,titles,query) in enumerate(rows)]
     return [(i,{"title":title,"visual_subject":"wolf","visual_search_query":"wolf",
                 "reference_titles":[],"research_query":query,"official_source_kind":kind,
                 "visual_role":"illustrative_subject_only"}) for i,title,kind,query in WOLF_RESERVES]
 
 def reserve_references(section,topic,checkpoint):
+    if not section.get("official_source_kind"):
+        from long_coverage import references
+        return chapter_references(section,topic,checkpoint,references,[])
     from science_sources import live_official_sources
     from production_checkpoint import signature
     identity=[topic,section,"v97-official-reserve"]
@@ -519,7 +544,8 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
     # With a valid but short baseline, prefer genuinely new subject matter
     # to rewriting twelve already approved chapters. All additions use the
     # same independent factual verifier, native Piper and shared footage.
-    if v9 and shared and selected is None and len(measured)>=MIN_CHAPTERS and sum(r["speech"][1] for r in measured)<MIN_SECONDS:
+    recovery=os.getenv("PURFFLE_V913_RECOVERY")=="1"
+    if v9 and shared and selected is None and (len(measured)>=MIN_CHAPTERS or (recovery and measured)) and sum(r["speech"][1] for r in measured)<MIN_SECONDS:
         subject=ready[0][1].get("visual_subject","")
         for i,section in reserve_chapters(subject):
             if selected is not None:
@@ -577,7 +603,7 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
         # First offer every short chapter a chance to contribute new evidence;
         # preserve the last accepted version on every rejected expansion.
         queue=sorted(measured,key=lambda r:r["speech"][1])
-        queue=queue[:6 if v9 else 5]
+        queue=queue[:10 if recovery and v9 else 6 if v9 else 5]
         for baseline in queue:
             if selected is not None:
                 break

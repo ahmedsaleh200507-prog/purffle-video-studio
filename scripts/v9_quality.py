@@ -12,9 +12,70 @@ def compact_model_order(role, excluded=()):
         "fact_reviewer": ("gemma4e4b","qwen35","quality","fast"),
         "creative_reviewer": ("qwen35","gemma4e4b","quality"),
     }
+    # Retry-only CPU profile. Existing pinned models, independent exclusions,
+    # and scientific review remain unchanged.
+    import os
+    if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+        orders["writer"]=("gemma4e4b","fast","quality","qwen35")
     blocked=set(excluded)
     return [t for t in orders.get(role,("fast","gemma4e4b","quality","qwen35"))
             if "local:"+t not in blocked and "local-qwen" not in blocked]
+
+def bounded_reference_catalog(passages, max_chars=6500):
+    """Select complete literal passages, round-robin across real sources.
+
+    Retain the full evidence object for reporting; no excerpt is invented or
+    truncated to fit. This bounds CPU prompt cost for both draft and repair.
+    """
+    sources={}
+    for passage_id,(source_id,quote) in passages.items():
+        if isinstance(quote,str) and quote.strip():
+            sources.setdefault(source_id,[]).append((passage_id,quote))
+    selected=[]; size=0
+    while any(sources.values()):
+        for rows in sources.values():
+            if not rows:
+                continue
+            passage_id,quote=rows.pop(0)
+            cost=len(quote)+len(str(passage_id))+32
+            if size+cost<=max_chars:
+                selected.append({"id":passage_id,"text":quote})
+                size+=cost
+    return selected
+
+def recovery_long_searches(subject):
+    """Additional concrete discovery terms, not evidence or accepted assets."""
+    return {
+        "wolf": (("gray wolf wildlife","grey wolves pack","wolf pack Yellowstone winter","wild wolf forest"),
+                 ("grey wolf walking grass","wolf family pups","wolf natural habitat","wolf feeding wildlife")),
+        "dolphin": (("dolphin underwater wildlife","wild dolphins surface","dolphin marine mammal","dolphin open sea"),
+                    ("bottlenose dolphin swimming ocean","spinner dolphins Hawaii","common dolphin pod","Atlantic dolphins"),
+                    ("dolphins underwater reef","dolphin surfacing offshore","dolphin pod traveling","dolphin wildlife closeup")),
+        "penguin": (("African penguin colony","little penguin wildlife","Magellanic penguin colony","Humboldt penguin walking"),
+                    ("king penguin South Georgia","gentoo penguin Falkland Islands","Adelie penguin Antarctica","emperor penguin sea ice"),
+                    ("penguin swimming ocean","penguin colony rocky beach","penguin chick feeding","penguins wildlife documentary")),
+        "owl": (("owl wildlife natural habitat","barn owl flight","great grey owl hunting","snowy owl tundra"),
+                ("long eared owl perched","short eared owl flying","European eagle owl wildlife","owls in forest"),
+                ("owl close up wildlife","screech owl","boreal owl","owl wings")),
+        "crocodile": (("Nile crocodiles wildlife","crocodile in water natural","saltwater crocodile Australia","crocodile sunning"),
+                      ("American crocodile wetland","crocodile riverbank wildlife","crocodile swimming closeup","crocodile hatchlings"),
+                      ("crocodile moving land","crocodile safari river","crocodile wildlife park","crocodile mouth closeup")),
+        "lion": (("African lions wild pride","lion cubs savanna","lionesses grassland","lions walking Serengeti"),
+                 ("lion pride wildlife","lioness grooming cubs","male lion resting","lion hunting wildlife")),
+        "horse": (("wild horse herd grassland","mustang horses running","horses grazing meadow","horse foals pasture"),
+                  ("horse herd movement","horses interacting paddock","horses grooming","horses drinking water")),
+        "giraffe": (("giraffes feeding acacia","giraffe herd savanna","giraffe drinking water","giraffe calves wildlife"),
+                    ("Masai giraffe","reticulated giraffe","giraffes walking grassland","giraffe closeup wildlife")),
+        "river": (("river valley aerial moving","river flowing over rocks","river meanders aerial","river floodplain landscape"),
+                  ("river canyon rapids","river sediment estuary","river delta aerial","river tributary flowing")),
+        "forest": (("forest canopy moving aerial","forest wind trees","forest stream flowing","rainforest aerial footage"),
+                   ("forest changing seasons","forest path moving camera","forest fog moving","woodland wildlife forest")),
+        "cloud": (("cloud timelapse sky","moving cumulonimbus cloud","storm clouds rolling","cumulus cloud timelapse"),
+                  ("cirrus clouds moving","stratus cloud layer","clouds timelapse mountain","cloudscape from above"),
+                  ("clouds crossing sky","cloud formation timelapse","clouds sunrise motion","weather cloud front")),
+        "mountain": (("mountain peaks moving aerial","mountain range drone flight","mountain valley clouds moving","alpine mountain aerial"),
+                     ("mountain geological landscape","mountain snow clouds","mountain ridge aerial","mountain river valley")),
+    }.get(subject,())
 
 def motion_filter(freeze=False):
     return "blackdetect=d=0.18:pix_th=0.05:pic_th=0.90"+(",freezedetect=n=-50dB:d=1.5" if freeze else "")
@@ -359,12 +420,21 @@ def retry_short_plans(topic):
         obj="duck"; rows=("duck preening feathers","duck water droplets feathers","duck swimming close up","duck shaking water","mallard duck swimming","duck feathers close up","duck bathing")
     elif "pink" in text and "sand" in text:
         obj="pink sand beach"; rows=("pink sand beach Bahamas","pink sand beach Bermuda","pink sand beach Indonesia","pink sand shoreline close up","pink sand beach waves","pink beach sand texture")
+        import os
+        if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+            rows+=("Harbour Island pink sand beach","Horseshoe Bay Bermuda pink sand","Elafonisi pink sand beach","Komodo pink beach shoreline","Tangsi pink beach Lombok","pink sand closeup wet shoreline")
     elif "honey" in text:
         obj="honey"; rows=("honey dripping spoon","honey jar close up","honey pouring","honeycomb honey close up","raw honey","honey dipper macro","honey in glass jar","honey thick syrup")
     elif "window" in text and ("airplane" in text or "aircraft" in text):
         obj="airplane window"; rows=("airplane window close up","aircraft cabin window","plane window pane","airplane passenger window","aircraft window interior","airplane window from cabin")
     elif "wet sand" in text:
         obj="wet sand"; rows=("wet sand shoreline","wet sand close up","waves wetting sand","wet sand footprints","wet sand beach texture","wet dry sand boundary")
+    elif "lightning" in text:
+        import os
+        if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+            obj="lightning"; rows=("lightning flash thunderstorm","lightning bolt night sky","cloud to ground lightning","lightning storm distant horizon","lightning flash storm clouds","lightning strikes dark sky","lightning over landscape")
+        else:
+            return []
     elif "onion" in text:
         obj="onion"; rows=("onion chopping close up","onion slicing","onion cut macro","onion peeling","onion cut in half","onions cutting board","onion knife cutting","onion layers close up")
     else:

@@ -528,6 +528,10 @@ def find_stock(index, chapter_seconds, seen, work, registry=None, topic="",
                     # Include bounded diagnostic reason, not provider tokens/URLs.
                     print("[LONG STOCK REJECT]", type(ex).__name__,
                           str(ex).splitlines()[0][:160], flush=True)
+                finally:
+                    if collect_partial and os.getenv("PURFFLE_V913_RECOVERY")=="1":
+                        from long_coverage import clear_round_downloads
+                        clear_round_downloads(work,retain=[x[0] for x in chosen])
             if query_attempts >= max_per_query or attempts >= max_attempts:
                 break
         if attempts >= max_attempts:
@@ -754,13 +758,20 @@ def main():
     # Explicit same-policy V9.2 baseline: only verified picture manifests and
     # their checksummed files use the previous revision; story/voice remain new.
     baseline=os.getenv("PURFFLE_LONG_PICTURE_BASELINE","")
-    if baseline in {"82866f1e5daf88de3676ee98b1e02344e9977f3a","4452c9df196d44620e8e8686bcd23bcf369e3a4d"} and os.getenv("PURFFLE_V9_PILOT")=="1":
+    compatible_picture={"82866f1e5daf88de3676ee98b1e02344e9977f3a","4452c9df196d44620e8e8686bcd23bcf369e3a4d"}
+    compatible_reviewed={"3319e73db8b064e8a16f80acb40aa5e9d8bee5db","4452c9df196d44620e8e8686bcd23bcf369e3a4d"}
+    if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+        compatible_picture.add("09ae99e154733aca5697c199e877da26ded7f3a3")
+        compatible_reviewed.add("09ae99e154733aca5697c199e877da26ded7f3a3")
+    if baseline in compatible_picture and os.getenv("PURFFLE_V9_PILOT")=="1":
         stage_revisions={"long_picture":baseline}
         reviewed=os.getenv("PURFFLE_LONG_REVIEWED_BASELINE","")
-        if reviewed in {"3319e73db8b064e8a16f80acb40aa5e9d8bee5db","4452c9df196d44620e8e8686bcd23bcf369e3a4d"}:
+        if reviewed in compatible_reviewed:
             stage_revisions["long_reviewed_story"]=reviewed
-        if baseline=="4452c9df196d44620e8e8686bcd23bcf369e3a4d":
+        if baseline in {"4452c9df196d44620e8e8686bcd23bcf369e3a4d","09ae99e154733aca5697c199e877da26ded7f3a3"}:
             stage_revisions["long_voice"]=baseline
+        if baseline=="09ae99e154733aca5697c199e877da26ded7f3a3":
+            stage_revisions.update({"shared-outline":baseline,"shared-references":baseline})
         checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision,stage_revisions=stage_revisions)
     else:
         checkpoint=Checkpoint(OUT/"checkpoints",a.topic,a.language,revision)

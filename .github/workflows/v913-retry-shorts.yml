@@ -1,0 +1,35 @@
+name: V9.13 targeted Shorts recovery
+run-name: "Purffle V9.13 | ${{ contains(github.event.head_commit.message, '[v913-retry-old]') && 'previous batch' || 'new batch' }} Shorts recovery #${{ github.run_number }}"
+on:
+  push:
+    branches: [validation/theme-best-of-montage]
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: (contains(github.event.head_commit.message, '[v913-retry-old]') || contains(github.event.head_commit.message, '[v913-retry-new]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q scripts
+      - run: pip install pytest pillow numpy requests jsonschema python-dotenv
+      - run: pip install --no-deps "purffle-shorts @ git+https://github.com/Chamanrajragu/purffle-shorts.git@514fd2547227b98d951dfc1489fc8c7ce72f1b68"
+      - run: python -m pytest -q tests/test_v9_pilot.py tests/test_v8_visual_regression.py tests/test_staged_visual_review.py tests/test_long_story_v6.py tests/test_long_audience.py tests/test_v94_long_flow.py tests/test_v94_short_flow.py tests/test_v913_recovery.py
+  render:
+    needs: checks
+    uses: ./.github/workflows/videos.yml
+    secrets: inherit
+    with:
+      video_1: ${{ contains(github.event.head_commit.message, '[v913-retry-old]') && 'en|Why do some beaches have pink sand?' || 'en|Why do cats knead with their paws?' }}
+      video_6: ${{ contains(github.event.head_commit.message, '[v913-retry-new]') && 'en|Why do rainbows form?' || '' }}
+      video_7: ${{ contains(github.event.head_commit.message, '[v913-retry-new]') && 'en|Why does lightning flash before thunder is heard?' || '' }}
+      video_8: ${{ contains(github.event.head_commit.message, '[v913-retry-new]') && 'en|Why does soap make bubbles?' || '' }}
+      video_9: ${{ contains(github.event.head_commit.message, '[v913-retry-new]') && 'en|Why do sunflowers turn toward the sun?' || '' }}
+      video_10: ${{ contains(github.event.head_commit.message, '[v913-retry-new]') && 'en|Why does bread rise?' || '' }}
+      artifact_group: ${{ contains(github.event.head_commit.message, '[v913-retry-old]') && 'v9-3-v913-old1' || 'v9-3-v913-new6' }}

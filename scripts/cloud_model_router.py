@@ -290,7 +290,7 @@ class Router:
                     budget=1200
             team_kwargs={}
             if os.getenv("PURFFLE_V9_PILOT")=="1":
-                budget=600
+                budget=1500 if os.getenv("PURFFLE_V913_RECOVERY")=="1" else 600
                 from v9_quality import compact_output_budget
                 max_tokens=compact_output_budget(schema,max_tokens)
             if self.writer_team and role:
@@ -301,7 +301,7 @@ class Router:
                     team_kwargs["exact_tier"]=role["exact_tier"]
             text,model=complete_adaptive(messages,schema=schema,max_tokens=max_tokens,
                 temperature=temperature,prefer="quality",budget_seconds=budget,
-                max_tiers=5 if self.writer_team and role and "review" in role["role"] else 2,
+                max_tiers=4 if os.getenv("PURFFLE_V913_RECOVERY")=="1" else (5 if self.writer_team and role and "review" in role["role"] else 2),
                 routing_profile="ranked" if self.ranked_local else "quota_free",role=role["role"] if role else "",excluded=excluded,
                 allow_reuse=bool(role and role["allow_reuse"] and not (self.writer_team and "review" in role["role"])),return_model=True,**team_kwargs)
             validate_json(text,schema)

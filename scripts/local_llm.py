@@ -186,6 +186,8 @@ REPAIR_TIERS=K2_TIERS | {"muse30b","nanbeige3b","nanbeige43_33b","spark26_4b","l
 def model_read_timeout(tier):
     # Slow experimental dense CPU models may require longer for a short scene.
     # An explicit caller deadline always takes precedence.
+    if os.getenv("PURFFLE_V913_RECOVERY")=="1" and tier in ("fast","quality","gemma4e4b","qwen35"):
+        return 490
     return 600 if tier in ("muse30b","gemma431b","gemma327b") else 360 if tier in ("k2horizon32b","nanbeige43_33b","qwen3_32b","qwen36_27b") else 235
 
 
@@ -658,6 +660,8 @@ def team_review_order(order,role):
 
 def team_attempt_seconds(remaining,role,has_fallback):
     if os.getenv("PURFFLE_V9_PILOT")=="1":
+        if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+            return min(500 if has_fallback else 600,remaining)
         return min(240 if has_fallback else 360,remaining)
     if role=="writer":
         return min(900,remaining)

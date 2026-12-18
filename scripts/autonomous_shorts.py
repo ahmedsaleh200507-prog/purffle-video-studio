@@ -269,11 +269,18 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
         raise RuntimeError("science_sources_unavailable: no literal source sentences")
     # Keep a bounded, real, indexed reference catalog. No model-supplied URL.
     refs=[{"id":i,"text":q} for i,(_,q) in passages.items()]
+    if os.getenv("PURFFLE_V913_RECOVERY")=="1":
+        from v9_quality import bounded_reference_catalog
+        compact=bounded_reference_catalog(passages)
+        # Keep whole passages and the full source-backed citation map. If
+        # the evidence is unusually sparse, do not discard any available text.
+        if len(compact)>=4:
+            refs=compact
     schema=writer_schema(list(passages))
     repair_schema={"type":"object","properties":{
         "blocks":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object",
             "properties":{"passages":{"type":"array","minItems":1,"maxItems":3,
-                "items":{"type":"string","enum":list(passages)}}},
+                "items":{"type":"string","enum":[r["id"] for r in refs]}}},
             "required":["passages"],"additionalProperties":False}}},
         "required":["blocks"],"additionalProperties":False}
     review_schema={"type":"object","properties":{"supported":{"type":"boolean"},
