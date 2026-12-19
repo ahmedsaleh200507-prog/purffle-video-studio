@@ -107,6 +107,11 @@ POOL_SUBJECTS=(
 
 def pool_profile(topic):
     import re
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import documentary
+        row=documentary(topic)
+        if row:
+            return row["subject"],tuple(row["queries"])
     for (topic_re,_),profile in zip(PILOT_ANCHORS,POOL_SUBJECTS):
         if re.search(topic_re,topic,re.I):
             return profile
@@ -140,6 +145,11 @@ def partition_pool(pool,count):
 
 def anchor_pattern(topic):
     import re
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import documentary
+        row=documentary(topic)
+        if row:
+            return row["anchor"]
     return next((pattern for topic_re,pattern in PILOT_ANCHORS
                  if re.search(topic_re,topic,re.I)),None)
 
@@ -568,7 +578,8 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
         for index,aliases in enumerate(recovery_long_searches(subject)):
             if capacity(pool)>=MIN_SECONDS+45:
                 break
-            section={**bank_section,"pool_queries":list(aliases),"search_page":1,"reserve_bank":True}
+            section={**bank_section,"pool_queries":list(aliases),
+                     "search_page":2+index if os.getenv("PURFFLE_V914_NEW_BATCH")=="1" else 1,"reserve_bank":True}
             part=get_pool(700+index,section,topic,seen,hashes,work,checkpoint,registry,find_stock,run,target_seconds=100)
             pool.extend(part)
             print("[V913 ADDITIONAL BANK]",subject,index+1,len(pool),round(capacity(pool),2),flush=True)
@@ -627,9 +638,20 @@ def prepare_shared(topic,language,profile,work,output,checkpoint,registry,find_s
             OUTLINE_SCHEMA,"shared_source_outline",validate)
         checkpoint.put("shared-outline",plan_id,outline)
     ready=[]
+    reserve_queue=[]
+    if v6 and os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from long_story_v6 import reserve_chapters
+        reserve_queue=[section for _,section in reserve_chapters(subject)]
     for i,(section,group) in enumerate(zip(outline,groups)):
         if v6:
             chapter_refs=chapter_references(section,topic,checkpoint,references,refs)
+            # Replace a source-empty chapter only with another genuinely
+            # retrieved, distinct subject packet. Never invent a reference.
+            while not chapter_refs and reserve_queue:
+                candidate=reserve_queue.pop(0)
+                chapter_refs=chapter_references(candidate,topic,checkpoint,references,[])
+                if chapter_refs:
+                    section=candidate
         else:
             chapter_refs=references(section,topic)
             combined=[]

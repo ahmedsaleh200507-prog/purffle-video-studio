@@ -105,7 +105,8 @@ jobs:
       GEMINI_API_KEY: ''
       PURFFLE_V9_PILOT: ${{ startsWith(inputs.artifact_group, 'v9-') && '1' || '0' }}
       PURFFLE_V93_RETENTION: ${{ startsWith(inputs.artifact_group, 'v9-3-') && '1' || '0' }}
-      PURFFLE_V913_RECOVERY: ${{ startsWith(inputs.artifact_group, 'v9-3-v913-') && '1' || '0' }}
+      PURFFLE_V913_RECOVERY: ${{ (startsWith(inputs.artifact_group, 'v9-3-v913-') || startsWith(inputs.artifact_group, 'v9-3-v914-')) && '1' || '0' }}
+      PURFFLE_V914_NEW_BATCH: ${{ startsWith(inputs.artifact_group, 'v9-3-v914-') && '1' || '0' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks

@@ -45,6 +45,12 @@ def bounded_reference_catalog(passages, max_chars=6500):
 
 def recovery_long_searches(subject):
     """Additional concrete discovery terms, not evidence or accepted assets."""
+    import os
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import by_subject
+        row=by_subject(subject)
+        if row:
+            return tuple(tuple(row["queries"][i:i+4]) for i in range(0,len(row["queries"]),4))
     return {
         "wolf": (("gray wolf wildlife","grey wolves pack","wolf pack Yellowstone winter","wild wolf forest"),
                  ("grey wolf walking grass","wolf family pups","wolf natural habitat","wolf feeding wildlife")),

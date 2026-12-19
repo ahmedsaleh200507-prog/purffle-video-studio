@@ -616,6 +616,12 @@ def deterministic_stock_shots(topic: str):
     The high-specificity phrase is kept in each query: do not replace aurora
     with unrelated sky shots or black sand with arbitrary beaches.
     """
+    import os
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import short_plans
+        batch_plans=short_plans(topic)
+        if batch_plans:
+            return batch_plans
     from autonomous_visual_focus import family,plans
     from autonomous_shorts import enabled as autonomous_enabled
     if autonomous_enabled() and family(topic):

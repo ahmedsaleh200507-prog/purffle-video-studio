@@ -64,6 +64,9 @@ PILOT_RESEARCH = {
 
 def research_plan(subject,count):
     rows=PILOT_RESEARCH.get(subject)
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import chapter_rows
+        rows=chapter_rows(subject) or rows
     if not rows:
         return None
     if count==len(rows):
@@ -83,6 +86,13 @@ WOLF_RESERVES=(
 )
 
 def reserve_chapters(subject):
+    if os.getenv("PURFFLE_V914_NEW_BATCH")=="1":
+        from v914_topics import chapter_rows
+        catalog=chapter_rows(subject,reserve=True)
+        if catalog:
+            return [(1000+i,{"title":title,"visual_subject":subject,"visual_search_query":subject,
+                             "reference_titles":list(titles),"research_query":query,
+                             "visual_role":"illustrative_subject_only"}) for i,(title,titles,query) in enumerate(catalog)]
     if subject!="wolf":
         if os.getenv("PURFFLE_V913_RECOVERY")!="1":
             return []
@@ -550,6 +560,8 @@ def produce(topic,language,work,output,checkpoint,narrate,client,ready,report,sh
         for i,section in reserve_chapters(subject):
             if selected is not None:
                 break
+            if section["title"] in outline:
+                continue
             entry={"planned_chapter":i,"title":section["title"],"state":"reserve_research","visual_role":"illustrative_subject_only"}
             report.append(entry)
             refs=reserve_references(section,topic,checkpoint)
