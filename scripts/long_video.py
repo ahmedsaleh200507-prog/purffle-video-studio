@@ -763,12 +763,17 @@ def main():
     if os.getenv("PURFFLE_V913_RECOVERY")=="1":
         compatible_picture.add("09ae99e154733aca5697c199e877da26ded7f3a3")
         compatible_reviewed.add("09ae99e154733aca5697c199e877da26ded7f3a3")
+    # V9.15 changes only writing policy. Reuse checksum-verified V9.14
+    # picture and previously approved story/voice inputs; picture gates unchanged.
+    if os.getenv("PURFFLE_V915_TEXT")=="1":
+        compatible_picture.add("2214d55f3e6bb1fe104a56d0b475c3bc976be8b7")
+        compatible_reviewed.add("2214d55f3e6bb1fe104a56d0b475c3bc976be8b7")
     if baseline in compatible_picture and os.getenv("PURFFLE_V9_PILOT")=="1":
         stage_revisions={"long_picture":baseline}
         reviewed=os.getenv("PURFFLE_LONG_REVIEWED_BASELINE","")
         if reviewed in compatible_reviewed:
             stage_revisions["long_reviewed_story"]=reviewed
-        if baseline in {"4452c9df196d44620e8e8686bcd23bcf369e3a4d","09ae99e154733aca5697c199e877da26ded7f3a3"}:
+        if baseline in {"4452c9df196d44620e8e8686bcd23bcf369e3a4d","09ae99e154733aca5697c199e877da26ded7f3a3","2214d55f3e6bb1fe104a56d0b475c3bc976be8b7"}:
             stage_revisions["long_voice"]=baseline
         if baseline=="09ae99e154733aca5697c199e877da26ded7f3a3":
             stage_revisions.update({"shared-outline":baseline,"shared-references":baseline})
