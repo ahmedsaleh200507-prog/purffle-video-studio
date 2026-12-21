@@ -621,8 +621,233 @@ DOCUMENTARIES=[
     }
 ]
 
+# V9.15 fresh batch: lookup hints only; all original visual gates remain.
+V915_FRESH_SHORTS=[
+    {
+        "topic": "Why do bananas turn brown as they ripen?",
+        "subject": "banana",
+        "reference_titles": [
+            "Banana",
+            "Ripening",
+            "Enzymatic browning"
+        ],
+        "research_query": "banana ripening brown peel ethylene enzymatic browning",
+        "queries": [
+            "yellow bananas close up",
+            "ripe bananas with brown spots",
+            "banana peel close up",
+            "banana bunch market",
+            "bananas on banana plant",
+            "banana peeling",
+            "banana slices close up",
+            "banana on cutting board",
+            "banana bunch moving camera",
+            "green and ripe bananas"
+        ]
+    },
+    {
+        "topic": "Why do lemons taste sour?",
+        "subject": "lemon",
+        "reference_titles": [
+            "Lemon",
+            "Citric acid",
+            "Taste"
+        ],
+        "research_query": "lemon sour taste citric acid juice acidity",
+        "queries": [
+            "fresh lemons close up",
+            "lemon sliced close up",
+            "lemon juice squeezing",
+            "lemons on tree",
+            "lemon cutting board",
+            "lemon squeezed by hand",
+            "lemon slices moving water",
+            "lemon fruit market",
+            "lemon half macro",
+            "lemon harvest"
+        ]
+    },
+    {
+        "topic": "Why do turtles have shells?",
+        "subject": "turtle",
+        "reference_titles": [
+            "Turtle",
+            "Turtle shell",
+            "Carapace"
+        ],
+        "research_query": "turtle shell protection ribs anatomy carapace",
+        "queries": [
+            "turtle shell close up",
+            "turtle walking",
+            "turtle swimming underwater",
+            "sea turtle shell close up",
+            "land turtle walking grass",
+            "turtle in pond",
+            "turtle head and shell",
+            "turtle wildlife close up",
+            "turtle crawling rock",
+            "turtle swimming water"
+        ]
+    },
+    {
+        "topic": "Why do fish have scales?",
+        "subject": "fish",
+        "reference_titles": [
+            "Fish scale",
+            "Fish",
+            "Integumentary system"
+        ],
+        "research_query": "fish scales protection body scales skin fish",
+        "queries": [
+            "fish scales close up",
+            "fish swimming underwater",
+            "fish skin scales macro",
+            "fish school underwater",
+            "fish close up underwater",
+            "fish swimming river",
+            "fish swimming aquarium",
+            "fish scales reflecting light",
+            "fish side view underwater",
+            "freshwater fish swimming"
+        ]
+    },
+    {
+        "topic": "Why do bees visit flowers?",
+        "subject": "bee",
+        "reference_titles": [
+            "Bee",
+            "Pollination",
+            "Nectar"
+        ],
+        "research_query": "bee flower nectar pollen pollination food",
+        "queries": [
+            "bee on flower",
+            "bee collecting pollen macro",
+            "bee visiting flowers",
+            "bee flying flower garden",
+            "bee nectar flower",
+            "honey bee on blossom",
+            "bee moving between flowers",
+            "bee close up flower",
+            "bee flower meadow",
+            "bee pollinating flower"
+        ]
+    },
+    {
+        "topic": "Why do elephants have trunks?",
+        "subject": "elephant",
+        "reference_titles": [
+            "Elephant",
+            "Proboscis",
+            "African elephant"
+        ],
+        "research_query": "elephant trunk breathing grasping water smell",
+        "queries": [
+            "elephant trunk close up",
+            "elephant drinking water trunk",
+            "elephant using trunk",
+            "elephant eating grass",
+            "elephant walking savanna",
+            "elephant trunk feeding",
+            "elephant elephant herd",
+            "elephant bathing water",
+            "elephant head close up",
+            "elephant reaching with trunk"
+        ]
+    },
+    {
+        "topic": "Why do camels have humps?",
+        "subject": "camel",
+        "reference_titles": [
+            "Camel",
+            "Dromedary",
+            "Bactrian camel"
+        ],
+        "research_query": "camel humps fat storage energy adaptation",
+        "queries": [
+            "camel hump close up",
+            "camel walking desert",
+            "camel grazing",
+            "camel herd desert",
+            "camel wildlife close up",
+            "dromedary camel walking",
+            "camel desert landscape",
+            "camel eating",
+            "camel side view",
+            "camel caravan moving"
+        ]
+    },
+    {
+        "topic": "Why do butterflies have colorful wings?",
+        "subject": "butterfly",
+        "reference_titles": [
+            "Butterfly",
+            "Lepidoptera wing",
+            "Structural coloration"
+        ],
+        "research_query": "butterfly wing colour scales camouflage signal",
+        "queries": [
+            "colorful butterfly wings close up",
+            "butterfly wings opening",
+            "butterfly on flower",
+            "butterfly flying garden",
+            "butterfly wing pattern macro",
+            "butterfly landing flower",
+            "butterfly colorful wings fluttering",
+            "butterfly feeding flower",
+            "monarch butterfly wings",
+            "butterfly close up nature"
+        ]
+    },
+    {
+        "topic": "Why does a candle flame flicker?",
+        "subject": "candle",
+        "reference_titles": [
+            "Candle",
+            "Flame",
+            "Combustion"
+        ],
+        "research_query": "candle flame flickering airflow convection oxygen",
+        "queries": [
+            "candle flame close up",
+            "candle flickering flame macro",
+            "burning candle",
+            "candle flame moving",
+            "candle burning dark room",
+            "candle wick flame",
+            "candle flame slow motion",
+            "lit candle flame",
+            "candle flame air movement",
+            "candle wax melting flame"
+        ]
+    },
+    {
+        "topic": "Why do coffee beans turn brown when roasted?",
+        "subject": "coffee",
+        "reference_titles": [
+            "Coffee roasting",
+            "Maillard reaction",
+            "Coffee bean"
+        ],
+        "research_query": "coffee beans roasting brown color Maillard reaction",
+        "queries": [
+            "coffee beans roasting",
+            "roasted coffee beans close up",
+            "coffee beans tumbling roaster",
+            "coffee beans pouring",
+            "coffee roasting machine",
+            "dark roasted coffee beans macro",
+            "coffee beans moving",
+            "coffee beans grinding",
+            "coffee roaster rotating drum",
+            "coffee beans cooling tray"
+        ]
+    }
+]
+
 def short_plans(topic):
-    for title,subject,queries in SHORTS:
+    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in V915_FRESH_SHORTS]
+    for title,subject,queries in entries:
         if topic.strip().casefold()==title.casefold():
             return [dict(object=subject,visual_search_query=q,action="ambient",main_character="",location="",time="") for q in queries]
     return []

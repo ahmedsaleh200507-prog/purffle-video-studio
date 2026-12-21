@@ -10,6 +10,11 @@ LOOKUPS = {
     "why does ice float in water?": (("Ice", "Properties of water", "Hydrogen bond"), "water ice floating density solid liquid hydrogen bonds"),
 }
 
+# Add the ten low-risk everyday topics, not a general waiver for sensitive facts.
+from v914_topics import V915_FRESH_SHORTS
+LOOKUPS.update({row["topic"].casefold(): (tuple(row["reference_titles"]),row["research_query"])
+                for row in V915_FRESH_SHORTS})
+
 def enabled():
     return os.getenv("PURFFLE_V915_TEXT") == "1"
 
