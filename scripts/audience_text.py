@@ -11,9 +11,10 @@ LOOKUPS = {
 }
 
 # Add the ten low-risk everyday topics, not a general waiver for sensitive facts.
-from v914_topics import V915_FRESH_SHORTS
+from v914_topics import V915_FRESH_SHORTS,V915_BILINGUAL_SHORTS
 LOOKUPS.update({row["topic"].casefold(): (tuple(row["reference_titles"]),row["research_query"])
-                for row in V915_FRESH_SHORTS})
+                for row in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS)})
+REFERENCE_TOPIC={row["topic"].casefold():row["english_topic"] for row in V915_BILINGUAL_SHORTS}
 
 def enabled():
     return os.getenv("PURFFLE_V915_TEXT") == "1"
@@ -37,7 +38,7 @@ def readable_sources(topic, exclude_urls=()):
     from long_story_v6 import retrieved_articles
     titles, query = LOOKUPS[topic.strip().casefold()]
     excluded = {str(x).rstrip("/").casefold() for x in exclude_urls}
-    rows = retrieved_articles(titles, query, topic, _Memory())
+    rows = retrieved_articles(titles, query, REFERENCE_TOPIC.get(topic.strip().casefold(),topic), _Memory())
     return [{"id": f"audience-{i}", "title": row["title"], "url": row["url"],
              "excerpt": row["excerpt"], "tier": "community_edited_reference",
              "license": "CC BY-SA (see linked article and its history)"}
@@ -47,6 +48,8 @@ def readable_sources(topic, exclude_urls=()):
 
 SHORT_WRITER = (
     "Write an irresistible spoken YouTube Short for a curious friend, not a textbook. "
+    "Use the requested language throughout: idiomatic spoken German for de, natural English for en. "
+    "Reference excerpts may be English; paraphrase them in the requested language, never read citations aloud. "
     "Exactly four short blocks, each roughly 20–26 spoken words, two brief sentences if possible. "
     "Open with a concrete relatable visual question or striking true contrast in the first few words, "
     "give the answer early, unfold it through an everyday example or clearly hypothetical comparison, "

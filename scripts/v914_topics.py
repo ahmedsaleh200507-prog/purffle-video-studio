@@ -845,8 +845,492 @@ V915_FRESH_SHORTS=[
     }
 ]
 
+# Distinct, bilingual V9.15 production inputs. No generated narration or visual exemptions.
+V915_BILINGUAL_SHORTS=[
+    {
+        "language": "en",
+        "topic": "Why do pine trees stay green in winter?",
+        "subject": "pine tree",
+        "reference_titles": [
+            "Pine",
+            "Evergreen",
+            "Conifer"
+        ],
+        "research_query": "pine evergreen needles winter leaf retention",
+        "queries": [
+            "pine trees forest winter",
+            "green pine needles close up",
+            "pine tree snow",
+            "pine forest aerial",
+            "pine branches moving wind",
+            "pine tree needles macro",
+            "evergreen pine winter forest",
+            "pine forest sunrise",
+            "pine trees woodland",
+            "pine branches snow"
+        ],
+        "english_topic": "Why do pine trees stay green in winter?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do mushrooms have caps?",
+        "subject": "mushroom",
+        "reference_titles": [
+            "Mushroom",
+            "Pileus (mycology)",
+            "Lamella (mycology)"
+        ],
+        "research_query": "mushroom cap gills spores fruiting body",
+        "queries": [
+            "mushroom cap macro",
+            "mushrooms forest floor",
+            "mushroom gills close up",
+            "mushroom close up",
+            "wild mushroom growing woodland",
+            "mushroom underside",
+            "mushroom forest macro",
+            "mushroom cap detail",
+            "mushrooms in nature",
+            "mushroom camera movement"
+        ],
+        "english_topic": "Why do mushrooms have caps?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do octopuses change color?",
+        "subject": "octopus",
+        "reference_titles": [
+            "Octopus",
+            "Chromatophore",
+            "Camouflage"
+        ],
+        "research_query": "octopus color change chromatophores camouflage",
+        "queries": [
+            "octopus underwater",
+            "octopus changing color",
+            "octopus camouflage reef",
+            "octopus crawling ocean floor",
+            "octopus skin close up",
+            "octopus tentacles underwater",
+            "octopus swimming",
+            "octopus hiding rocks",
+            "octopus reef close up",
+            "octopus moving marine"
+        ],
+        "english_topic": "Why do octopuses change color?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do penguins have black and white feathers?",
+        "subject": "penguin",
+        "reference_titles": [
+            "Penguin",
+            "Countershading",
+            "Camouflage"
+        ],
+        "research_query": "penguin black white plumage countershading camouflage",
+        "queries": [
+            "penguin black white close up",
+            "penguin swimming underwater",
+            "penguin walking",
+            "penguin colony",
+            "penguin feathers close up",
+            "penguin diving sea",
+            "penguin wildlife",
+            "penguin standing ice",
+            "penguin swimming ocean",
+            "penguin body close up"
+        ],
+        "english_topic": "Why do penguins have black and white feathers?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do waves break near the shore?",
+        "subject": "wave",
+        "reference_titles": [
+            "Breaking wave",
+            "Wind wave",
+            "Surf zone"
+        ],
+        "research_query": "ocean wave breaking shallow water shoreline",
+        "queries": [
+            "breaking waves beach",
+            "ocean waves crashing shore",
+            "waves breaking rocky coastline",
+            "surf waves aerial",
+            "wave crest breaking",
+            "sea waves beach close up",
+            "waves rolling shore",
+            "wave crashing slow motion",
+            "waves shallow water",
+            "ocean surf approaching beach"
+        ],
+        "english_topic": "Why do waves break near the shore?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do dragonflies have large eyes?",
+        "subject": "dragonfly",
+        "reference_titles": [
+            "Dragonfly",
+            "Compound eye",
+            "Ommatidium"
+        ],
+        "research_query": "dragonfly large compound eyes vision hunting",
+        "queries": [
+            "dragonfly macro eyes",
+            "dragonfly perched",
+            "dragonfly close up",
+            "dragonfly wings macro",
+            "dragonfly hunting flight",
+            "dragonfly on leaf",
+            "dragonfly insect close up",
+            "dragonfly near water",
+            "dragonfly moving",
+            "dragonfly head macro"
+        ],
+        "english_topic": "Why do dragonflies have large eyes?"
+    },
+    {
+        "language": "en",
+        "topic": "Why does bread have holes inside?",
+        "subject": "bread",
+        "reference_titles": [
+            "Bread",
+            "Leavening agent",
+            "Baker's yeast"
+        ],
+        "research_query": "bread crumb gas bubbles fermentation yeast dough",
+        "queries": [
+            "bread crumb close up",
+            "bread slicing loaf",
+            "bread holes macro",
+            "bread dough rising",
+            "bread loaf cut",
+            "fresh bread bakery",
+            "bread baking oven",
+            "bread tearing close up",
+            "artisan bread interior",
+            "bread dough kneading"
+        ],
+        "english_topic": "Why does bread have holes inside?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do squirrels bury nuts?",
+        "subject": "squirrel",
+        "reference_titles": [
+            "Squirrel",
+            "Hoarding (animal behavior)",
+            "Eastern gray squirrel"
+        ],
+        "research_query": "squirrel caching nuts food winter scatter hoarding",
+        "queries": [
+            "squirrel holding nut",
+            "squirrel burying nut",
+            "squirrel forest",
+            "squirrel eating nuts close up",
+            "squirrel digging ground",
+            "squirrel running woodland",
+            "squirrel collecting food",
+            "squirrel in park",
+            "squirrel carrying acorn",
+            "squirrel wildlife close up"
+        ],
+        "english_topic": "Why do squirrels bury nuts?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do clouds look white?",
+        "subject": "cloud",
+        "reference_titles": [
+            "Cloud",
+            "Mie scattering",
+            "Light scattering"
+        ],
+        "research_query": "cloud white sunlight water droplets light scattering",
+        "queries": [
+            "white clouds sky",
+            "cloudscape moving timelapse",
+            "white cumulus clouds",
+            "clouds moving blue sky",
+            "clouds aerial sunlight",
+            "cloud detail sky",
+            "clouds above mountains",
+            "clouds flowing wind",
+            "cloudscape daylight",
+            "bright clouds sky"
+        ],
+        "english_topic": "Why do clouds look white?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do frogs have webbed feet?",
+        "subject": "frog",
+        "reference_titles": [
+            "Frog",
+            "Webbed foot",
+            "Aquatic locomotion"
+        ],
+        "research_query": "frog webbed toes feet swimming water propulsion",
+        "queries": [
+            "frog swimming pond",
+            "frog webbed feet close up",
+            "frog underwater swimming",
+            "frog on lily pad",
+            "frog jumping water",
+            "frog close up feet",
+            "frog in wetland",
+            "frog swimming river",
+            "frog moving pond",
+            "frog wildlife macro"
+        ],
+        "english_topic": "Why do frogs have webbed feet?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum bauen Biber Dämme?",
+        "subject": "beaver",
+        "reference_titles": [
+            "Beaver",
+            "Beaver dam",
+            "Beaver lodge"
+        ],
+        "research_query": "beaver dams pond habitat protection shelter",
+        "queries": [
+            "beaver constructing dam",
+            "beaver swimming river",
+            "beaver dam close up",
+            "beaver carrying branch",
+            "beaver gnawing tree",
+            "beaver lodge pond",
+            "beaver walking bank",
+            "beaver swimming pond",
+            "beaver collecting sticks",
+            "beaver wildlife close up"
+        ],
+        "english_topic": "Why do beavers build dams?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Igel Stacheln?",
+        "subject": "hedgehog",
+        "reference_titles": [
+            "Hedgehog",
+            "Spine (zoology)",
+            "European hedgehog"
+        ],
+        "research_query": "hedgehog spines defensive curling protection",
+        "queries": [
+            "hedgehog spines close up",
+            "hedgehog walking grass",
+            "hedgehog curled up",
+            "hedgehog wildlife macro",
+            "hedgehog moving forest",
+            "hedgehog eating garden",
+            "hedgehog close up",
+            "hedgehog walking woodland",
+            "hedgehog nose spines",
+            "hedgehog in leaves"
+        ],
+        "english_topic": "Why do hedgehogs have spines?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum schlagen Pfauen ein Rad?",
+        "subject": "peacock",
+        "reference_titles": [
+            "Peafowl",
+            "Sexual selection",
+            "Courtship display"
+        ],
+        "research_query": "peacock tail fan courtship display plumage",
+        "queries": [
+            "peacock tail display",
+            "peacock spreading feathers",
+            "peacock displaying open tail",
+            "peacock dancing tail",
+            "peacock feather fan close up",
+            "peacock courtship display",
+            "peacock walking grass",
+            "peacock colorful tail",
+            "peacock front view spread tail",
+            "peacock turning fan"
+        ],
+        "english_topic": "Why do peacocks fan their tails?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Giraffen lange Hälse?",
+        "subject": "giraffe",
+        "reference_titles": [
+            "Giraffe",
+            "Necking (giraffe)",
+            "Natural selection"
+        ],
+        "research_query": "giraffe long neck feeding high leaves competition",
+        "queries": [
+            "giraffe long neck close up",
+            "giraffe feeding tree",
+            "giraffe walking savanna",
+            "giraffe head above trees",
+            "giraffe grazing leaves",
+            "giraffe herd walking",
+            "giraffe neck wildlife",
+            "giraffe reaching leaves",
+            "giraffe close up head",
+            "giraffe drinking water"
+        ],
+        "english_topic": "Why do giraffes have long necks?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum jagen Wölfe im Rudel?",
+        "subject": "wolf",
+        "reference_titles": [
+            "Wolf",
+            "Pack (canine)",
+            "Cooperative hunting"
+        ],
+        "research_query": "wolf pack hunting cooperation prey",
+        "queries": [
+            "wolf pack walking",
+            "wolves running forest",
+            "wolf pack wildlife",
+            "gray wolf running",
+            "wolves moving snow",
+            "wolf pack together",
+            "wolf close up",
+            "wolf group forest",
+            "wolf pack tracking prey",
+            "wolves walking meadow"
+        ],
+        "english_topic": "Why do wolves hunt in packs?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum können Kolibris in der Luft stehen?",
+        "subject": "hummingbird",
+        "reference_titles": [
+            "Hummingbird",
+            "Hummingbird flight",
+            "Bird flight"
+        ],
+        "research_query": "hummingbird hovering wing movement flight",
+        "queries": [
+            "hummingbird hovering flower",
+            "hummingbird flying slow motion",
+            "hummingbird wings close up",
+            "hummingbird feeding nectar",
+            "hummingbird hovering",
+            "hummingbird approaching flowers",
+            "hummingbird flying garden",
+            "hummingbird hovering feeder",
+            "hummingbird macro flight",
+            "hummingbird moving wings"
+        ],
+        "english_topic": "Why can hummingbirds hover in the air?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Haie mehrere Zahnreihen?",
+        "subject": "shark",
+        "reference_titles": [
+            "Shark",
+            "Shark tooth",
+            "Dentition"
+        ],
+        "research_query": "shark teeth multiple rows replacement jaws",
+        "queries": [
+            "shark swimming close up",
+            "shark mouth teeth",
+            "shark jaw underwater",
+            "shark underwater ocean",
+            "shark head close up",
+            "shark swimming reef",
+            "shark teeth close up",
+            "shark swimming aquarium",
+            "shark side view",
+            "shark swimming open water"
+        ],
+        "english_topic": "Why do sharks have multiple rows of teeth?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Robben eine dicke Fettschicht?",
+        "subject": "seal",
+        "reference_titles": [
+            "Pinniped",
+            "Blubber",
+            "True seal"
+        ],
+        "research_query": "seal blubber insulation cold water fat layer",
+        "queries": [
+            "seal swimming underwater",
+            "seal on beach",
+            "seal close up",
+            "seal swimming cold ocean",
+            "seal colony coast",
+            "seal moving rocks",
+            "seal underwater close up",
+            "seal resting beach",
+            "seal swimming aquarium",
+            "seal diving ocean"
+        ],
+        "english_topic": "Why do seals have a thick layer of blubber?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Füchse einen buschigen Schwanz?",
+        "subject": "fox",
+        "reference_titles": [
+            "Red fox",
+            "Fox",
+            "Tail"
+        ],
+        "research_query": "fox bushy tail balance warmth communication",
+        "queries": [
+            "fox bushy tail walking",
+            "red fox close up",
+            "fox running meadow",
+            "fox tail close up",
+            "fox walking forest",
+            "fox resting snow",
+            "fox hunting field",
+            "fox wildlife close up",
+            "fox walking grass",
+            "fox moving winter"
+        ],
+        "english_topic": "Why do foxes have bushy tails?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum wälzen sich Pferde am Boden?",
+        "subject": "horse",
+        "reference_titles": [
+            "Horse behavior",
+            "Horse",
+            "Dust bathing"
+        ],
+        "research_query": "horse rolling ground behavior grooming",
+        "queries": [
+            "horse rolling ground",
+            "horse rolling grass",
+            "horse rolling dirt",
+            "horse lying pasture",
+            "horse getting up field",
+            "horse grazing field",
+            "horse rolling dust",
+            "horse resting paddock",
+            "horse walking pasture",
+            "horse close up horsehair"
+        ],
+        "english_topic": "Why do horses roll on the ground?"
+    }
+]
+
 def short_plans(topic):
-    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in V915_FRESH_SHORTS]
+    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS)]
     for title,subject,queries in entries:
         if topic.strip().casefold()==title.casefold():
             return [dict(object=subject,visual_search_query=q,action="ambient",main_character="",location="",time="") for q in queries]
