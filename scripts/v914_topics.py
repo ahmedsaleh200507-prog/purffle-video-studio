@@ -1329,8 +1329,492 @@ V915_BILINGUAL_SHORTS=[
     }
 ]
 
+# Additional independent bilingual batch: source and discovery hints only.
+V915_CURIOSITY_SHORTS=[
+    {
+        "language": "en",
+        "topic": "Why does popcorn suddenly explode?",
+        "subject": "popcorn",
+        "reference_titles": [
+            "Popcorn",
+            "Maize",
+            "Starch"
+        ],
+        "research_query": "popcorn kernels pop steam pressure",
+        "queries": [
+            "popcorn popping slow motion",
+            "popcorn kernels in pan",
+            "popcorn popping machine",
+            "popcorn close up",
+            "popcorn bursting",
+            "popcorn falling bowl",
+            "popcorn kernels heating",
+            "fresh popcorn pouring",
+            "popcorn macro",
+            "popcorn machine"
+        ],
+        "english_topic": "Why does popcorn suddenly explode?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do onions make you cry?",
+        "subject": "onion",
+        "reference_titles": [
+            "Onion",
+            "Syn-propanethial-S-oxide",
+            "Lachrymatory factor synthase"
+        ],
+        "research_query": "onion cut tears lachrymatory factor",
+        "queries": [
+            "onion slicing close up",
+            "cutting onions kitchen",
+            "onion chopping",
+            "onion peeling",
+            "onion layers macro",
+            "red onion slicing",
+            "onions cutting board",
+            "onion dice",
+            "fresh onions market",
+            "onion rings cutting"
+        ],
+        "english_topic": "Why do onions make you cry?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do soap bubbles shimmer with rainbow colors?",
+        "subject": "soap bubble",
+        "reference_titles": [
+            "Soap bubble",
+            "Thin-film interference",
+            "Interference (wave propagation)"
+        ],
+        "research_query": "soap bubble rainbow thin film interference",
+        "queries": [
+            "soap bubbles floating",
+            "soap bubble macro rainbow",
+            "soap bubble close up",
+            "blowing soap bubbles",
+            "soap bubble colors",
+            "soap bubbles slow motion",
+            "soap bubble film",
+            "soap bubbles sunlight",
+            "iridescent soap bubbles",
+            "soap bubble popping"
+        ],
+        "english_topic": "Why do soap bubbles shimmer with rainbow colors?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do ants march in lines?",
+        "subject": "ant",
+        "reference_titles": [
+            "Ant",
+            "Pheromone",
+            "Trail pheromone"
+        ],
+        "research_query": "ants follow pheromone trails",
+        "queries": [
+            "ants marching line",
+            "ants walking macro",
+            "ants trail close up",
+            "ants carrying food",
+            "ants following trail",
+            "ants moving ground",
+            "ant colony activity",
+            "ant worker macro",
+            "ants on branch",
+            "ants crawling"
+        ],
+        "english_topic": "Why do ants march in lines?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do woodpeckers drum on trees?",
+        "subject": "woodpecker",
+        "reference_titles": [
+            "Woodpecker",
+            "Picidae",
+            "Bird vocalization"
+        ],
+        "research_query": "woodpecker drumming trees communication foraging",
+        "queries": [
+            "woodpecker pecking tree",
+            "woodpecker on trunk",
+            "woodpecker drumming",
+            "woodpecker close up",
+            "woodpecker feeding",
+            "woodpecker climbing tree",
+            "woodpecker forest",
+            "woodpecker beak tree",
+            "woodpecker on bark",
+            "woodpecker wildlife"
+        ],
+        "english_topic": "Why do woodpeckers drum on trees?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do kangaroos hop on two legs?",
+        "subject": "kangaroo",
+        "reference_titles": [
+            "Kangaroo",
+            "Macropodidae",
+            "Terrestrial locomotion"
+        ],
+        "research_query": "kangaroo hopping energy elastic tendons locomotion",
+        "queries": [
+            "kangaroo hopping",
+            "kangaroo running grassland",
+            "kangaroo jumping",
+            "kangaroo wildlife",
+            "kangaroo legs close up",
+            "kangaroo group hopping",
+            "kangaroo moving field",
+            "kangaroo joey hopping",
+            "kangaroo side view",
+            "kangaroo grazing"
+        ],
+        "english_topic": "Why do kangaroos hop on two legs?"
+    },
+    {
+        "language": "en",
+        "topic": "Why do leaves change color in autumn?",
+        "subject": "autumn leaf",
+        "reference_titles": [
+            "Autumn leaf color",
+            "Chlorophyll",
+            "Carotenoid"
+        ],
+        "research_query": "autumn leaf colors chlorophyll pigments",
+        "queries": [
+            "autumn leaves close up",
+            "autumn trees wind",
+            "fall leaves falling",
+            "red autumn leaves",
+            "yellow autumn leaves",
+            "autumn forest aerial",
+            "autumn maple leaves",
+            "colorful autumn foliage",
+            "autumn leaves macro",
+            "autumn trees"
+        ],
+        "english_topic": "Why do leaves change color in autumn?"
+    },
+    {
+        "language": "en",
+        "topic": "Why does rushing water at a waterfall look white?",
+        "subject": "waterfall",
+        "reference_titles": [
+            "Waterfall",
+            "Foam",
+            "Light scattering"
+        ],
+        "research_query": "waterfall white aerated water bubbles light scattering",
+        "queries": [
+            "waterfall white rushing water",
+            "waterfall close up",
+            "waterfall foam",
+            "waterfall cascading rocks",
+            "waterfall aerial",
+            "waterfall plunge pool",
+            "waterfall water spray",
+            "waterfall mountain",
+            "waterfall slow motion",
+            "waterfall stream"
+        ],
+        "english_topic": "Why does rushing water at a waterfall look white?"
+    },
+    {
+        "language": "en",
+        "topic": "How does a spider build a circular web?",
+        "subject": "spider",
+        "reference_titles": [
+            "Orb-weaver spider",
+            "Spider web",
+            "Spider silk"
+        ],
+        "research_query": "orb weaver spider web building radial spiral silk",
+        "queries": [
+            "spider spinning web",
+            "orb weaver spider web",
+            "spider on web macro",
+            "spider building web",
+            "spider silk threads",
+            "spider weaving web",
+            "spider web dew",
+            "spider climbing web",
+            "orb web close up",
+            "spider on circular web"
+        ],
+        "english_topic": "How does a spider build a circular web?"
+    },
+    {
+        "language": "en",
+        "topic": "Why does a hot air balloon float upward?",
+        "subject": "hot air balloon",
+        "reference_titles": [
+            "Hot air balloon",
+            "Buoyancy",
+            "Density"
+        ],
+        "research_query": "hot air balloon heated air buoyancy density",
+        "queries": [
+            "hot air balloon rising",
+            "hot air balloon burner",
+            "hot air balloon flight",
+            "hot air balloon inflation",
+            "hot air balloon launching",
+            "hot air balloons sky",
+            "hot air balloon basket",
+            "hot air balloon aerial",
+            "hot air balloon sunrise",
+            "hot air balloon landing"
+        ],
+        "english_topic": "Why does a hot air balloon float upward?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum werden Katzenpupillen zu schmalen Schlitzen?",
+        "subject": "cat",
+        "reference_titles": [
+            "Cat",
+            "Pupil",
+            "Eye"
+        ],
+        "research_query": "cat vertical slit pupils light",
+        "queries": [
+            "cat slit pupils close up",
+            "cat eyes macro",
+            "cat face close up",
+            "cat eyes changing light",
+            "cat looking camera",
+            "cat head daylight",
+            "cat whiskers eyes",
+            "cat outdoors face",
+            "cat blinking eyes",
+            "cat portrait moving"
+        ],
+        "english_topic": "Why do cat pupils become narrow slits?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum strecken Hunde beim Hecheln die Zunge heraus?",
+        "subject": "dog",
+        "reference_titles": [
+            "Dog",
+            "Panting",
+            "Thermoregulation"
+        ],
+        "research_query": "dog panting tongue cooling evaporation",
+        "queries": [
+            "dog panting close up",
+            "dog tongue panting",
+            "dog running park",
+            "dog resting tongue out",
+            "dog breathing mouth open",
+            "dog playing outdoors",
+            "dog face close up",
+            "dog panting after exercise",
+            "dog drinking water",
+            "dog walking grass"
+        ],
+        "english_topic": "Why do dogs stick out their tongues when panting?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum sind Flamingos rosa?",
+        "subject": "flamingo",
+        "reference_titles": [
+            "Flamingo",
+            "Carotenoid",
+            "Astaxanthin"
+        ],
+        "research_query": "flamingos pink coloration carotenoid diet",
+        "queries": [
+            "pink flamingos walking",
+            "flamingo feeding water",
+            "flamingo feathers close up",
+            "flamingo flock",
+            "flamingo head close up",
+            "flamingo wading",
+            "flamingo spreading wings",
+            "flamingos lake",
+            "flamingo beak feeding",
+            "flamingo flying"
+        ],
+        "english_topic": "Why are flamingos pink?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum perlt Wasser von Entenfedern ab?",
+        "subject": "duck",
+        "reference_titles": [
+            "Duck",
+            "Uropygial gland",
+            "Feather"
+        ],
+        "research_query": "duck waterproof feathers preening oil structure",
+        "queries": [
+            "duck feathers water droplets",
+            "duck swimming pond",
+            "duck preening feathers",
+            "duck bathing water",
+            "duck flapping wings",
+            "duck close up feathers",
+            "duck diving pond",
+            "duck swimming close up",
+            "duck shaking water",
+            "mallard duck swimming"
+        ],
+        "english_topic": "Why does water bead off duck feathers?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Ziegen rechteckige Pupillen?",
+        "subject": "goat",
+        "reference_titles": [
+            "Goat",
+            "Pupil",
+            "Eye"
+        ],
+        "research_query": "goat horizontal rectangular pupils panoramic vision",
+        "queries": [
+            "goat rectangular pupils",
+            "goat eyes close up",
+            "goat face macro",
+            "goat grazing meadow",
+            "goat looking camera",
+            "goat turning head",
+            "goat hillside",
+            "goat herd",
+            "goat eating grass close up",
+            "goat portrait"
+        ],
+        "english_topic": "Why do goats have rectangular pupils?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum hinterlassen Schnecken eine Schleimspur?",
+        "subject": "snail",
+        "reference_titles": [
+            "Snail",
+            "Gastropod locomotion",
+            "Gastropod mucus"
+        ],
+        "research_query": "snail mucus trail locomotion adhesion",
+        "queries": [
+            "snail crawling close up",
+            "snail slime trail",
+            "snail moving leaf",
+            "snail macro ground",
+            "snail crawling glass",
+            "snail tentacles close up",
+            "snail moving on branch",
+            "snail shell movement",
+            "snail crawling garden",
+            "snail crawling wet surface"
+        ],
+        "english_topic": "Why do snails leave a slime trail?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum hält Schafwolle so warm?",
+        "subject": "sheep",
+        "reference_titles": [
+            "Wool",
+            "Sheep",
+            "Thermal insulation"
+        ],
+        "research_query": "wool fibers trapped air thermal insulation",
+        "queries": [
+            "sheep wool close up",
+            "sheep flock pasture",
+            "sheep fleece macro",
+            "sheep shearing",
+            "sheep grazing grass",
+            "sheep wool fibers",
+            "sheep close up",
+            "sheep wool farm",
+            "wool spinning sheep",
+            "sheep walking field"
+        ],
+        "english_topic": "Why does sheep wool keep us warm?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum werfen Hirsche ihr Geweih ab?",
+        "subject": "deer",
+        "reference_titles": [
+            "Antler",
+            "Deer",
+            "Red deer"
+        ],
+        "research_query": "deer annual antler shedding regrowth",
+        "queries": [
+            "deer antlers close up",
+            "red deer stag forest",
+            "deer stag walking",
+            "deer antler velvet",
+            "deer grazing meadow",
+            "deer head antlers",
+            "deer herd field",
+            "deer antlers wildlife",
+            "red deer rut",
+            "deer close up"
+        ],
+        "english_topic": "Why do deer shed their antlers?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum folgen junge Sonnenblumen der Sonne?",
+        "subject": "sunflower",
+        "reference_titles": [
+            "Helianthus annuus",
+            "Heliotropism",
+            "Circadian rhythm"
+        ],
+        "research_query": "young sunflower heliotropism daily sun tracking",
+        "queries": [
+            "sunflower field moving wind",
+            "young sunflower plant",
+            "sunflower close up",
+            "sunflower time lapse",
+            "sunflowers sunrise",
+            "sunflower leaves",
+            "sunflower bud",
+            "sunflower field aerial",
+            "sunflower stalk macro",
+            "sunflower daylight"
+        ],
+        "english_topic": "Why do young sunflowers follow the sun?"
+    },
+    {
+        "language": "de",
+        "topic": "Warum haben Tiger Streifen?",
+        "subject": "tiger",
+        "reference_titles": [
+            "Tiger",
+            "Camouflage",
+            "Disruptive coloration"
+        ],
+        "research_query": "tiger stripes camouflage vegetation",
+        "queries": [
+            "tiger walking grass",
+            "tiger stripes close up",
+            "tiger face close up",
+            "tiger forest wildlife",
+            "tiger stalking",
+            "tiger walking shade",
+            "tiger coat stripes",
+            "tiger moving vegetation",
+            "tiger resting grass",
+            "tiger walking side view"
+        ],
+        "english_topic": "Why do tigers have stripes?"
+    }
+]
+
 def short_plans(topic):
-    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS)]
+    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)]
     for title,subject,queries in entries:
         if topic.strip().casefold()==title.casefold():
             return [dict(object=subject,visual_search_query=q,action="ambient",main_character="",location="",time="") for q in queries]
