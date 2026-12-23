@@ -11,10 +11,10 @@ LOOKUPS = {
 }
 
 # Add the ten low-risk everyday topics, not a general waiver for sensitive facts.
-from v914_topics import V915_FRESH_SHORTS,V915_BILINGUAL_SHORTS
+from v914_topics import V915_FRESH_SHORTS,V915_BILINGUAL_SHORTS,V915_CURIOSITY_SHORTS
 LOOKUPS.update({row["topic"].casefold(): (tuple(row["reference_titles"]),row["research_query"])
-                for row in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS)})
-REFERENCE_TOPIC={row["topic"].casefold():row["english_topic"] for row in V915_BILINGUAL_SHORTS}
+                for row in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)})
+REFERENCE_TOPIC={row["topic"].casefold():row["english_topic"] for row in (*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)}
 
 def enabled():
     return os.getenv("PURFFLE_V915_TEXT") == "1"
