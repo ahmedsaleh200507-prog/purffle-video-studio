@@ -314,9 +314,11 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
     audience_mode=audience_enabled() and retention
     from v916_quality import (enabled as v916_enabled, WRITER_ADDENDUM, REVIEW_ADDENDUM,
         clean_spoken_blocks, clean_source_markers, assert_clean_speech, factual_regression_issue, revision_feedback)
+    from v916_quality import audience_first_enabled
     v916=v916_enabled() and audience_mode
+    v917=audience_first_enabled() and audience_mode
     last_draft=None
-    edit_budget=3 if retention else candidate_budget(word_limit)
+    edit_budget=(2 if v917 else 3) if retention else candidate_budget(word_limit)
     factual_attempts=5 if retention and measure_voice is not None else 4 if retention else 3
     measured_target=max(65,min(120,word_limit if word_limit>44 else 100))
     if audience_mode:
@@ -344,7 +346,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
             break
         is_edit=best is not None
         if is_edit:
-            if edits>=edit_budget or (not needs_polish(best[4]) and (not retention or edits>=1)):
+            if edits>=edit_budget or (not needs_polish(best[4]) and (not retention or v917 or edits>=1)):
                 return deliver(best)
             edits+=1
             polish_used=True
@@ -552,7 +554,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
             candidate=(screenplay,scenes,citations,verdict,style,attempt+1)
             if best is None or prefer_revision(best[4],style):
                 best=candidate
-            if edits<edit_budget and (needs_polish(best[4]) or (retention and edits<1)):
+            if edits<edit_budget and (needs_polish(best[4]) or (retention and not v917 and edits<1)):
                 feedback=(("Use a stronger first sentence, reveal and payoff without shrinking the story. The next target is "+str(measured_target)+" words. ") if retention else "Write a better spoken version of the approved facts without adding claims. ")+best[4].get("feedback","")+" "+" ".join(best[4].get("structure_advisories",{}).values())+(revision_feedback(best[4]) if v916 else "")
                 continue
             return deliver(best)

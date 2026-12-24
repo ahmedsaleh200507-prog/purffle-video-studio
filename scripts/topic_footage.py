@@ -91,6 +91,7 @@ GERMAN_FILMABLE = {
     "biene": "bee", "bienen": "bee",
     "katze": "cat", "katzen": "cat",
     "hund": "dog", "hunde": "dog",
+    "ziege": "goat", "ziegen": "goat",
     "zug": "train", "züge": "train", "zuege": "train",
     "auto": "car", "autos": "car",
     "flugzeug": "airplane", "flugzeuge": "airplane",

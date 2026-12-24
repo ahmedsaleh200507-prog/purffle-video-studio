@@ -9,8 +9,8 @@ DIMENSION_TARGET=8
 PRIORITY_DIMENSIONS=("hook","curiosity","natural_spoken_language","complete_exact_answer","memorable_payoff","coherent_story")
 
 def quality_target():
-    from v916_quality import enabled
-    return 90 if enabled() else QUALITY_TARGET
+    from v916_quality import enabled, audience_first_enabled
+    return QUALITY_TARGET if audience_first_enabled() else 90 if enabled() else QUALITY_TARGET
 
 def quality_target_met(style):
     """An editorial target, never a rendering gate or measured retention."""
@@ -152,7 +152,10 @@ def review(llm, topic, language, lines, exclude=()):
         return {"state":"unavailable","reason":type(exc).__name__,"structure_advisories":readability_advisories(lines,language),"scope":"advisory only"}
 
 def needs_polish(style):
-    from v916_quality import enabled as v916_enabled
+    from v916_quality import enabled as v916_enabled, audience_first_enabled
+    if audience_first_enabled():
+        # Unavailable subjective scoring must not trigger extra work by itself.
+        return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and not quality_target_met(style))
     return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and not quality_target_met(style)) or (v916_enabled() and style.get("state")!="reviewed")
 
 def prefer_revision(previous, revised):

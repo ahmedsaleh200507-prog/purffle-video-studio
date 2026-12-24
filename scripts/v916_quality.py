@@ -10,6 +10,9 @@ from urllib.parse import unquote
 def enabled():
     return os.getenv("PURFFLE_V916_QUALITY")=="1"
 
+def audience_first_enabled():
+    return enabled() and os.getenv("PURFFLE_V917_AUDIENCE")=="1"
+
 # The generated source IDs are audit metadata, never spoken content.
 _MARKER=re.compile(r"(?<![\w-])p\d+(?![\w-])",re.I)
 _GROUP=re.compile(r"[\[(]\s*p\d+(?:\s*[,;\s]\s*p\d+)*\s*[\])]",re.I)
@@ -101,6 +104,9 @@ def factual_regression_issue(topic,lines):
     if re.search(r"\b(?:goats?|ziegen?)\b",t) and re.search(r"pupil|pupill",t):
         if re.search(r"\b(?:richtung des lichts misst|direction of (?:the )?light sensor)\b",s):
             return "Use a source-supported answer to why horizontal pupils help goats see their surroundings, not a fictional light-direction sensor."
+    if audience_first_enabled() and re.search(r"\b(?:goats?|ziegen?)\b",t) and re.search(r"pupil|pupill",t):
+        if re.search(r"\b(?:richtung des lichts (?:berechnet|ermittelt|bestimmt|erkennt)|(?:berechnet|ermittelt|bestimmt|erkennt) die richtung des lichts|(?:calculat\w*|determin\w*) (?:the )?direction of (?:the )?light)\b",s):
+            return "Explain the wider field of vision rather than an invented light-direction calculation."
     return ""
 
 def _normalized(*values):
@@ -117,6 +123,14 @@ def animal_context_conflict(topic,*values):
     text=_normalized(*values)
     if re.search(r"\b(?:tiger lightning|military exercise|military training|armed forces|tactical movements|parachute commandos?|army soldiers?|u[.\s]*s[.\s]*army|army national guard|combat training|military drills?|air force exercise)\b",text,re.I):
         return "v916_animal_name_military_context_collision"
+    if audience_first_enabled():
+        if animals=={"tiger"} and re.search(r"\b(?:thylacines?|thylacinus|tasmanian[- ]tigers?|tasmanian[- ]wolves?|beutelwölfe?|beutelwolf|tasmanische[rsn]? tiger|tiger[- ]sharks?)\b",text):
+            return "v917_tiger_name_wrong_species"
+        if animals=={"goat"} and re.search(r"\b(?:deer|fawns?|sheep|lambs?|rams?|ovis aries|cervidae|schafe?|lämmer|rehe?|hirsche?)\b",text):
+            return "v917_goat_wrong_or_mixed_species"
+        if animals=={"dog"} and re.search(r"pant|hechel",str(topic),re.I):
+            if re.search(r"\b(?:peeing|urinating|pissing|sunglasses|sonnenbrille)\b",text) and not re.search(r"\b(?:panting|hechel\w*)\b",text):
+                return "v917_dog_off_topic_action"
     if animals=={"cat"}:
         # Domestic cat is not a leopard, lion, cheetah or other large felid.
         wrong=re.search(r"\b(?:leopards?|jaguars?|cheetahs?|lions?|tigers?|lynx(?:es)?|cougars?|pumas?|snow leopards?)\b",text)
