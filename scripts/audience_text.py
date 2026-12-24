@@ -16,6 +16,11 @@ LOOKUPS.update({row["topic"].casefold(): (tuple(row["reference_titles"]),row["re
                 for row in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)})
 REFERENCE_TOPIC={row["topic"].casefold():row["english_topic"] for row in (*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)}
 
+def catalog_plan(topic):
+    key=topic.strip().casefold()
+    entry=LOOKUPS.get(key)
+    return (REFERENCE_TOPIC.get(key,topic),(entry[1],)) if entry else None
+
 def enabled():
     return os.getenv("PURFFLE_V915_TEXT") == "1"
 

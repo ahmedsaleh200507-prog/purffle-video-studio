@@ -260,6 +260,14 @@ def review_shortlisted(topic,spec,path,seconds,match,*,opening=False,frames=None
             positive_caption=positive if (strong or strict_caption) and not theme_conflict else None,
             shortlisted=True,force_qwen=theme_conflict or specific_seal_check or (opening and not consensus))
     match["visual_language_review"]=review
+    from v916_quality import enabled as v916_enabled, visibility_issue, animal_context_conflict
+    if v916_enabled():
+        reason=visibility_issue(topic,visibility,review)
+        if not reason:
+            reason=next((failure for row in review.get("models",{}).values()
+                         if row.get("state")=="observed" and (failure:=animal_context_conflict(topic,row.get("caption")))),"")
+        if reason:
+            return {"state":"rejected","reason":reason,"visibility":visibility,"models":review.get("models",{})}
     from scene_relevance import non_scene_metadata
     from hybrid_visual import synthetic_metadata
     for model,row in review.get("models",{}).items():
@@ -335,6 +343,13 @@ def audit_rendered(video,topic,footage,*,matcher=None,frame_reader=None,secondar
         subject=scene["plan"]["object"]
         shot_topic=scene.get("countdown_subject_topic",topic) if footage.get("format")=="wildlife_countdown" else topic
         row={"index":scene["index"],"subject":subject,"sample_times":list(times)}
+        from v916_quality import enabled as v916_enabled, prior_visual_issue
+        if v916_enabled():
+            reason=prior_visual_issue(shot_topic,scene)
+            if reason:
+                row.update(state="rejected",reason=reason)
+                rows.append(row)
+                continue
         try:
             frames=frame_reader(video,seconds=times)
             if len(frames)!=3:

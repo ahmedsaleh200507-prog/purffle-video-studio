@@ -8,10 +8,14 @@ QUALITY_TARGET=80
 DIMENSION_TARGET=8
 PRIORITY_DIMENSIONS=("hook","curiosity","natural_spoken_language","complete_exact_answer","memorable_payoff","coherent_story")
 
+def quality_target():
+    from v916_quality import enabled
+    return 90 if enabled() else QUALITY_TARGET
+
 def quality_target_met(style):
     """An editorial target, never a rendering gate or measured retention."""
     scores=style.get("scores",{})
-    return (style.get("state")=="reviewed" and style.get("weighted_score",0)>=QUALITY_TARGET
+    return (style.get("state")=="reviewed" and style.get("weighted_score",0)>=quality_target()
             and all(type(scores.get(k)) is int and scores[k]>=DIMENSION_TARGET for k in WEIGHTS)
             and not style.get("structure_advisories"))
 
@@ -135,17 +139,21 @@ def review(llm, topic, language, lines, exclude=()):
         scores=raw["scores"]
         score=weighted_score(scores)
         issues={**audience_structure_feedback(lines),**readability_advisories(lines,language)}
+        from v916_quality import enabled as v916_enabled, story_advisories
+        if v916_enabled():
+            issues.update(story_advisories(lines,language))
         result={"state":"reviewed","scores":scores,"weighted_score":score,"feedback":str(raw["feedback"])[:500],
                 "structure_advisories":issues,"models":list(role["accepted"]),
                 "scope":"advisory editorial opinion, not viewer retention"}
         result["quality_target_met"]=quality_target_met(result)
-        result["quality_target"]={"weighted_score":QUALITY_TARGET,"minimum_each_dimension":DIMENSION_TARGET}
+        result["quality_target"]={"weighted_score":quality_target(),"minimum_each_dimension":DIMENSION_TARGET}
         return result
     except Exception as exc:
         return {"state":"unavailable","reason":type(exc).__name__,"structure_advisories":readability_advisories(lines,language),"scope":"advisory only"}
 
 def needs_polish(style):
-    return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and not quality_target_met(style))
+    from v916_quality import enabled as v916_enabled
+    return bool(style.get("structure_advisories")) or (style.get("state")=="reviewed" and not quality_target_met(style)) or (v916_enabled() and style.get("state")!="reviewed")
 
 def prefer_revision(previous, revised):
     """Only compare already fact-approved candidates; missing scores never veto delivery."""

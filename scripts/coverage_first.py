@@ -67,7 +67,12 @@ def prepare_inputs(studio,settings,topic,*,story_callback=None):
         # search vocabulary. Spend a planning call only if retrieval fails.
         from science_sources import _official_kind
         from topic_footage import deterministic_stock_shots
-        if str(settings.language).startswith("en") or (_official_kind(topic) and deterministic_stock_shots(topic)):
+        from v916_quality import enabled as v916_enabled
+        from audience_text import catalog_plan
+        exact_plan=catalog_plan(topic) if v916_enabled() else None
+        if exact_plan is not None:
+            plan=exact_plan
+        elif str(settings.language).startswith("en") or (_official_kind(topic) and deterministic_stock_shots(topic)):
             plan=(topic,())
         else:
             plan=plan_research_search(studio.llm,topic,settings.language)

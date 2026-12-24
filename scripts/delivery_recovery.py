@@ -81,6 +81,10 @@ def clip_pool(palette):
             float(capacity)<1 or float(capacity)>float(match.get("verified_interval_seconds",0)) or
             digest(path)!=ex.get("sha256")):
             continue
+        from v916_quality import enabled as v916_enabled, prior_visual_issue
+        if v916_enabled() and prior_visual_issue(plan["object"],{"source_title":ex.get("source_title"),
+                "metadata_text":item.text,"source_url":item.url,"license":lic,"match":match}):
+            continue
         found.append({"path":path,"capacity":float(capacity),"focus":float(match.get("crop_focus_x",.5)),
             "source":item.source,"id":str(item.id),"subject":plan["object"],"license":lic,
             "sha256":ex["sha256"],"media_type":"video","visual_check":"original_verified_portrait_interval"})

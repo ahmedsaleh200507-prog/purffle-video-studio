@@ -618,6 +618,12 @@ class StrictVisuals:
                             raise ValueError(reason)
                     if not footage_allowed(source, era, item.text, item.extra.get("recorded_date","")):
                         raise ValueError("historical_era_mismatch: archival footage cannot illustrate this scene")
+                    from v916_quality import enabled as v916_enabled, animal_context_conflict
+                    if v916_enabled():
+                        reason=animal_context_conflict(topic,item.extra.get("source_title"),item.text,item.url,
+                            (item.extra.get("license") or {}).get("source_page"))
+                        if reason:
+                            raise ValueError("explicit_wrong_animal_metadata: "+reason)
                     from scene_relevance import non_scene_metadata
                     if non_scene_metadata(topic, item.extra.get("source_title") or item.text):
                         raise ValueError("non_subject_editorial_material: conference, slate or presentation")

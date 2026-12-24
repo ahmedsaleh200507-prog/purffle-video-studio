@@ -109,6 +109,9 @@ def validate_timeline(path, captions, *, expected_size, expected_duration=None, 
     if expected_text is not None:
         blocks = re.split(r'\n\s*\n', Path(captions).read_text(encoding='utf8').strip())
         actual = ' '.join(' '.join(block.splitlines()[2:]) for block in blocks)
+        from v916_quality import enabled as v916_enabled, assert_clean_speech
+        if v916_enabled():
+            assert_clean_speech(expected_text,actual)
         def tokens(text):
             return re.findall(r"\w+", re.sub(r'<[^>]*>', '', text).casefold())
         if tokens(actual) != tokens(expected_text):

@@ -94,7 +94,7 @@ def put_script_part(key,identity,value):
 
 # The production path uses this same Checkpoint store, not a second renderer.
 # No credentials, account identifiers or API response caches enter the identity.
-_POLICY_KEYS=("PURFFLE_V9_PILOT","PURFFLE_V93_RETENTION","RESOLUTION","FPS","VISUAL_SOURCES","PURFFLE_STABLE_QUALITY","PURFFLE_THEME_DELIVERY","PURFFLE_DELIVERY_RECOVERY","PURFFLE_AUTONOMOUS_SHORTS",
+_POLICY_KEYS=("PURFFLE_V916_QUALITY","PURFFLE_V9_PILOT","PURFFLE_V93_RETENTION","RESOLUTION","FPS","VISUAL_SOURCES","PURFFLE_STABLE_QUALITY","PURFFLE_THEME_DELIVERY","PURFFLE_DELIVERY_RECOVERY","PURFFLE_AUTONOMOUS_SHORTS",
     "PURFFLE_NO_ATTRIBUTION","PURFFLE_STAGED_VISUAL_REVIEW","PURFFLE_CLIP_THRESHOLD",
     "PURFFLE_DYNAMIC_CROP","PURFFLE_SMART_CROP","PURFFLE_ACTION_WINDOW",
     "PURFFLE_EVIDENCE_ANCHORS","PURFFLE_ANSWER_FIRST_RESEARCH",
@@ -423,6 +423,9 @@ def restored_clips(store,topic,visuals):
                     row["source"] not in visuals.s.visual_sources or row["source"] in ("pexels","coverr-video") or
                     not LicenseValidator.validate(lic) or lic.get("attribution_required") or
                     not footage_allowed(row["source"],scene_era(plan),row["metadata_text"],row.get("recorded_date",""))):
+                continue
+            from v916_quality import enabled as v916_enabled, prior_visual_issue
+            if v916_enabled() and prior_visual_issue(topic,row):
                 continue
             from scene_relevance import non_scene_metadata
             if non_scene_metadata(topic,row.get("source_title") or row["metadata_text"]):
