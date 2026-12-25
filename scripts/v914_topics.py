@@ -1814,7 +1814,8 @@ V915_CURIOSITY_SHORTS=[
 ]
 
 def short_plans(topic):
-    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS)]
+    from v917_topics import V917_AUDIENCE_SHORTS
+    entries=SHORTS+[[r["topic"],r["subject"],r["queries"]] for r in (*V915_FRESH_SHORTS,*V915_BILINGUAL_SHORTS,*V915_CURIOSITY_SHORTS,*V917_AUDIENCE_SHORTS)]
     for title,subject,queries in entries:
         if topic.strip().casefold()==title.casefold():
             return [dict(object=subject,visual_search_query=q,action="ambient",main_character="",location="",time="") for q in queries]
