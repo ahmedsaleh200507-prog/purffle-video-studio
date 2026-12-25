@@ -115,12 +115,12 @@ def choose_best_theme_indices(total, capacities, scores, queries, opening_indice
     openings=set(opening_indices)
     if not openings or not openings<=set(range(n)):
         raise ValueError("theme montage requires a verified opening")
-    from v9_quality import retention_enabled,SHORT_MAX_CUT,SHORT_MIN_SHOTS
+    from v9_quality import retention_enabled,SHORT_MAX_CUT,retention_min_shots
     retention=retention_enabled()
     total=float(total)
     preferred=preferred_theme_cuts(total)
     best=None
-    for count in range(SHORT_MIN_SHOTS if retention else 1,n+1):
+    for count in range(retention_min_shots() if retention else 1,n+1):
         for indices in combinations(range(n),count):
             if not openings.intersection(indices) or sum(capacities[i] for i in indices)+1e-6<total:
                 continue
@@ -254,8 +254,8 @@ def usable_picture_pool(capacities, minimum=12.):
     The default 12s is a search target. When the measured, independently
     approved narration is known, the caller supplies its actual duration.
     """
-    from v9_quality import retention_enabled,retention_pool_ready
-    if retention_enabled() and float(minimum)>=25.:
+    from v9_quality import retention_enabled,retention_pool_ready,retention_min_seconds
+    if retention_enabled() and float(minimum)>=retention_min_seconds():
         return retention_pool_ready(capacities,minimum)
     return bool(capacities) and all(math.isfinite(c) and c>0 for c in capacities) and sum(capacities)+1e-6>=minimum
 

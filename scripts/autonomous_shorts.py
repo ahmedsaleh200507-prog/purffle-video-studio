@@ -268,7 +268,7 @@ def merge_source_bundles(original, fresh):
     return Evidence(original.topic,tuple(rows),METHOD)
 
 
-def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,measure_voice=None):
+def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,measure_voice=None,picture_limit=None):
     from science_sources import literal_source_passages,_report
     from cloud_model_router import model_role
     from simple_story import normalize_spoken_punctuation
@@ -317,11 +317,17 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
     from v916_quality import audience_first_enabled
     v916=v916_enabled() and audience_mode
     v917=audience_first_enabled() and audience_mode
+    from v918_recovery import enabled as v918_enabled, compact_word_target
+    compact=bool(v918_enabled() and retention and picture_limit is not None)
+    if picture_limit is not None and (not compact or measure_voice is None or not 16.5<=float(picture_limit)<=45.):
+        raise ValueError("compact recovery requires measured voice and valid verified picture limit")
     last_draft=None
-    edit_budget=(2 if v917 else 3) if retention else candidate_budget(word_limit)
+    edit_budget=(1 if compact else 2 if v917 else 3) if retention else candidate_budget(word_limit)
     factual_attempts=5 if retention and measure_voice is not None else 4 if retention else 3
     measured_target=max(65,min(120,word_limit if word_limit>44 else 100))
-    if audience_mode:
+    if compact:
+        measured_target=max(30,min(110,int(word_limit)))
+    elif audience_mode:
         measured_target=short_target(measured_target)
     edits=0
     used_writers=set()
@@ -368,7 +374,7 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
             writer_role={"accepted":[]}
             with model_role("writer",exclude=excluded,allow_reuse=True) as writer_role:
                 raw=studio.llm.complete_json(
-                    ((SHORT_WRITER if audience_mode else "Write an irresistible spoken science story for a casual viewer. Use exactly four short spoken blocks, each roughly one quarter of the requested total word target. Follow the measured timing feedback, with 55–120 total words. Plain speech only: no labels, brackets, markdown, hashtags or stage directions. Open in the first five to nine words with a specific visual contrast or surprising observation, give a clue, reveal the cause naturally, develop one more supported concrete detail, then finish with a satisfying visible payoff. No academic terms, greetings, generic did-you-know, fake surprise, repetition or filler. Every factual claim must cite literal retrieved passages. Use a fresh narrative angle if revising; retain the supported mechanism, not the exact old wording. "
+                    (("Write a complete, concise spoken Short in two or three distinct blocks. Use the exact requested language. Each sentence advances the answer. Open with one specific truthful hook, explain the central reason in ordinary words, and finish with one concrete payoff if supported. Use only material facts grounded in the supplied actual passage IDs. Never pad, repeat, invent mechanisms or drop needed uncertainty. Follow the measured word target and picture duration." if compact else SHORT_WRITER if audience_mode else "Write an irresistible spoken science story for a casual viewer. Use exactly four short spoken blocks, each roughly one quarter of the requested total word target. Follow the measured timing feedback, with 55–120 total words. Plain speech only: no labels, brackets, markdown, hashtags or stage directions. Open in the first five to nine words with a specific visual contrast or surprising observation, give a clue, reveal the cause naturally, develop one more supported concrete detail, then finish with a satisfying visible payoff. No academic terms, greetings, generic did-you-know, fake surprise, repetition or filler. Every factual claim must cite literal retrieved passages. Use a fresh narrative angle if revising; retain the supported mechanism, not the exact old wording. "
                       if retention else ((casual_facts_brief() if os.getenv("PURFFLE_CASUAL_FACTS")=="1" else writer_brief()) if not is_edit else candidate_brief(edits-1)))
                      +" Answer the exact question; no invented numbers or anecdotes. Preserve supported limitations accurately. "
                      +(WRITER_ADDENDUM if v916 else "")
@@ -376,10 +382,10 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
                     json.dumps({"topic":topic,"language":settings.language,"word_target":target,
                         "references":edit_refs,"revision_feedback":feedback,
                         "narrative_angle":short_narrative_angle(edits) if retention else None,
-                        "compact_mode":not retention and attempt>0 and best is None,
+                        "compact_mode":compact or (not retention and attempt>0 and best is None),
                         "previous_fact_approved_narration":[s["narration"] for s in best[1]] if best is not None else None,
                          "previous_draft_to_repair":last_draft if audience_mode and best is None else None,
-                        "instruction":(("Aim for "+str(target)+" total spoken words, around "+str(round(target/4))+" per block. "+("Use one supported central answer, a clear example, and a memorable payoff; do not introduce a second factual mechanism merely to fill the length. Preserve good parts of previous_draft_to_repair." if audience_mode else "Use a vivid visible contrast, the actual cause, a second supported observation, and a memorable payoff. Each beat adds a new supported detail or moves the explanation forward.")+" Do not pad or repeat.") if retention else "When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim.")},ensure_ascii=False),edit_schema)
+                        "instruction":(("Use two or three short blocks totaling about "+str(target)+" words. Exact measured native audio including end pad must fit "+str(picture_limit)+" seconds." if compact else "Aim for "+str(target)+" total spoken words, around "+str(round(target/4))+" per block. "+("Use one supported central answer, a clear example, and a memorable payoff; do not introduce a second factual mechanism merely to fill the length. Preserve good parts of previous_draft_to_repair." if audience_mode else "Use a vivid visible contrast, the actual cause, a second supported observation, and a memorable payoff. Each beat adds a new supported detail or moves the explanation forward.")+" Do not pad or repeat.") if retention else "When compact_mode is true, use exactly two short blocks; explain only one clearly supported finding. Do not introduce any additional claim.")},ensure_ascii=False),edit_schema)
             used_writers.update(writer_role["accepted"])
             blocks=validate_blocks(raw,passages)
             title=str(raw.get("title","")).strip() or topic
@@ -405,8 +411,8 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
             word_count=sum(len(x.split()) for x in lines)
             if word_count>120:
                 raise ValueError(f"Narration has {word_count} words, maximum 120. Write four concise blocks, about {target//4} words each; no padding.")
-            if retention and not retention_words_ok(lines):
-                raise ValueError(f"V9.3 needs 55–120 spoken words in 3–4 distinct story blocks; got {word_count} words in {len(lines)} blocks. No repetition.")
+            if retention and (not retention_words_ok(lines) or (not compact and (word_count<55 or len(lines)<3))):
+                raise ValueError(f"Short spoken story outside requested profile: {word_count} words in {len(lines)} blocks. Follow the measured word target with distinct blocks.")
             seeds=deterministic_stock_shots(topic)
             scenes=[]
             for i,line in enumerate(lines):
@@ -465,14 +471,19 @@ def draft(studio,settings,topic,evidence,report_dir,*,feedback="",word_limit=44,
                 measured_seconds=float(measure_voice(screenplay))
                 word_count=len(str(screenplay.narration).split())
                 print("[V95 CANDIDATE VOICE]",attempt+1,word_count,measured_seconds,flush=True)
-                if not retention_duration_ok(measured_seconds):
+                if compact:
+                    measured_target=compact_word_target(word_count,measured_seconds,picture_limit)
+                    if not retention_duration_ok(measured_seconds) or measured_seconds>float(picture_limit):
+                        raise ValueError(f"Native audio measured {measured_seconds:.2f}s; fit 16–{picture_limit:.2f}s. Target {measured_target} words, two or three concise blocks.")
+                elif not retention_duration_ok(measured_seconds) or measured_seconds<25:
                     measured_target=next_retention_word_target(word_count,measured_seconds)
                     if audience_mode and measured_seconds<25:
                         measured_target=short_target(measured_target)
                     raise ValueError(f"Native Piper measured {measured_seconds:.2f}s for {word_count} words, outside 25–45s. Target {measured_target} words next; keep the supported facts and add a concrete detail only if supported.")
                 # Preserve the measured length on editorial revisions instead
                 # of repeatedly shrinking the approved script.
-                measured_target=next_retention_word_target(word_count,measured_seconds)
+                if not compact:
+                    measured_target=next_retention_word_target(word_count,measured_seconds)
             # A single factual check, never an entertainment score or quote
             # formatting contest. Explicitly rejected claims must be rewritten.
             verdict={"state":"unavailable","reason":"fact reviewer not available"}

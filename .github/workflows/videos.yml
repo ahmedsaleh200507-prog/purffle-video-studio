@@ -110,6 +110,7 @@ jobs:
       PURFFLE_V915_TEXT: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-') && '1' || '0' }}
       PURFFLE_V916_QUALITY: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-') && '1' || '0' }}
       PURFFLE_V917_AUDIENCE: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-') && '1' || '0' }}
+      PURFFLE_V918_RECOVERY: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-v918-') && '1' || '0' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks

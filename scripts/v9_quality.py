@@ -208,13 +208,22 @@ def retention_enabled():
     import os
     return os.getenv("PURFFLE_V93_RETENTION")=="1"
 
+def retention_min_seconds():
+    from v918_recovery import enabled
+    return 16. if enabled() else SHORT_MIN_SECONDS
+
+def retention_min_shots():
+    from v918_recovery import enabled
+    return 4 if enabled() else SHORT_MIN_SHOTS
+
 def retention_duration_ok(seconds):
     import math
-    return math.isfinite(float(seconds)) and SHORT_MIN_SECONDS<=float(seconds)<=SHORT_MAX_SECONDS
+    return math.isfinite(float(seconds)) and retention_min_seconds()<=float(seconds)<=SHORT_MAX_SECONDS
 
 def retention_words_ok(lines):
     count=sum(len(re.findall(r"\b[\w'-]+\b",str(line))) for line in lines)
-    return 55<=count<=120 and len(lines)>=3 and len(set(" ".join(str(x).casefold().split()) for x in lines))==len(lines)
+    from v918_recovery import enabled
+    return (30 if enabled() else 55)<=count<=120 and len(lines)>=(2 if enabled() else 3) and len(set(" ".join(str(x).casefold().split()) for x in lines))==len(lines)
 
 def retention_preferred_cuts(total):
     import math
@@ -223,7 +232,7 @@ def retention_preferred_cuts(total):
 def retention_pool_ready(capacities,total):
     import math
     caps=[float(x) for x in capacities]
-    return (retention_duration_ok(total) and SHORT_MIN_SHOTS<=len(caps)<=SHORT_MAX_SHOTS
+    return (retention_duration_ok(total) and retention_min_shots()<=len(caps)<=SHORT_MAX_SHOTS
             and all(math.isfinite(c) and c>=1.5 for c in caps)
             and sum(min(c,SHORT_MAX_CUT) for c in caps)+1e-6>=float(total)
             and 1.5*len(caps)<=float(total))
@@ -254,11 +263,11 @@ def validate_retention_output(duration,footage):
     # Durations refer to actual output timing; distinct source identifiers
     # AND byte hashes are mandatory. No alternate renderer can bypass this.
     if not retention_duration_ok(duration):
-        raise RuntimeError("v93_measured_short_duration_outside_25_45")
+        raise RuntimeError(f"v93_measured_short_duration_outside_{int(retention_min_seconds())}_45")
     rows=footage.get("scenes",[])
     timing=footage.get("visual_timeline",[])
-    if not SHORT_MIN_SHOTS<=len(rows)<=SHORT_MAX_SHOTS or len(rows)!=len(timing):
-        raise RuntimeError("v93_unique_shot_count_outside_7_12")
+    if not retention_min_shots()<=len(rows)<=SHORT_MAX_SHOTS or len(rows)!=len(timing):
+        raise RuntimeError(f"v93_unique_shot_count_outside_{retention_min_shots()}_12")
     ids=[(row.get("source"),str(row.get("id",""))) for row in rows]
     hashes=[row.get("sha256") for row in rows]
     if (any(not a or not b for a,b in ids) or len(set(ids))!=len(rows)
@@ -268,7 +277,8 @@ def validate_retention_output(duration,footage):
     if any(not 1.45<=s<=SHORT_MAX_CUT+.05 for s in spans) or abs(sum(spans)-float(duration))>.15:
         raise RuntimeError("v93_shot_timing_invalid")
     return {"state":"passed","duration":float(duration),"distinct_shots":len(rows),
-            "longest_cut":round(max(spans),3),"human_quality":"pending"}
+            "longest_cut":round(max(spans),3),"human_quality":"pending",
+            "compact_recovery":float(duration)<SHORT_MIN_SECONDS or len(rows)<SHORT_MIN_SHOTS}
 
 def canonical_spoken_lines(blocks):
     # Apply the renderer's actual pinned cleaning rules BEFORE any claim
@@ -416,6 +426,10 @@ def extra_long_searches(subject):
     }.get(subject,())
 
 def retry_short_plans(topic):
+    from v918_recovery import enabled, exact_retry_row, retry_queries
+    row=exact_retry_row(topic) if enabled() else None
+    if row:
+        return [{"object":row["subject"],"visual_search_query":q,"action":"ambient"} for q in retry_queries(topic)]
     text=str(topic).casefold()
     rows=()
     if "crow" in text:
@@ -459,6 +473,7 @@ COMMONS_WILDLIFE_CATEGORIES={
     "penguin":("Videos of Spheniscidae","Aptenodytes forsteri","Pygoscelis adeliae","Pygoscelis papua"),
     "owl":("Strigidae","Tytonidae","Bubo virginianus","Tyto alba","Bubo scandiacus"),
     "crocodile":("Crocodylidae","Crocodylus niloticus","Crocodylus porosus","Crocodylus acutus"),
+    "sloth":("Videos of Pilosa","Bradypus variegatus","Bradypus tridactylus","Choloepus hoffmanni","Choloepus didactylus"),
 }
 def commons_wildlife_queries(subject):
     return tuple("commons-category:"+name for name in COMMONS_WILDLIFE_CATEGORIES.get(subject,()))

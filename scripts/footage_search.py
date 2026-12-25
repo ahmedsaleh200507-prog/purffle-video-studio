@@ -95,6 +95,10 @@ def discover_portrait_first(registry, sources, queries, deadline, deferred, *, w
 
 def topic_source_order(topic, sources):
     """Prioritize relevant existing indexes; never introduce a new provider."""
+    from v918_recovery import enabled, source_order
+    recovery_order=source_order(topic,sources) if enabled() else None
+    if recovery_order is not None:
+        return recovery_order
     import re
     from topic_footage import words
     text=str(topic).casefold()
@@ -257,6 +261,14 @@ class TopicCandidateCatalog:
                         yield source,[deepcopy(i) for i in chunk],"topic_catalog",deadline
 
         queries=list(dict.fromkeys(str(q).strip() for q in queries if str(q).strip()))[:6]
+        from v918_recovery import enabled, exact_retry_row
+        row=exact_retry_row(self.topic) if enabled() else None
+        if row and row["subject"] in {"sloth","crocodile"} and "wikimedia-video" in sources:
+            from v9_quality import commons_wildlife_queries
+            # Rotate one fresh category into each turn, leaving ordinary aliases.
+            fresh=[q for q in commons_wildlife_queries(row["subject"]) if ("wikimedia-video",q.casefold()) not in self.searched]
+            if fresh:
+                queries=[fresh[0],*queries[:5]]
         # Populate every alias already fetched before spending another API
         # request. Previous successful metadata is reusable across cuts.
         for query in queries:
@@ -288,7 +300,8 @@ class TopicCandidateCatalog:
                 for item in self.query_results.get((source,query.casefold()),()):
                     self.entries.setdefault((subject,source,item.key),item)
             pending=[s for s in sources if (s,query.casefold()) not in self.searched
-                     and s not in getattr(self.registry,"_circuit",())]
+                     and s not in getattr(self.registry,"_circuit",())
+                     and (not query.startswith("commons-category:") or s=="wikimedia-video")]
             if not pending:
                 continue
             # A provider group may take most of the remaining inference time.

@@ -332,7 +332,15 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
             if retention_enabled() and not retention_pool_ready(palette.capacities,total):
                 try_extend(total)
                 if not retention_pool_ready(palette.capacities,total):
-                    raise CoverageInputError("v93_insufficient_distinct_verified_picture: 7–12 independent clips required at measured duration")
+                    from v918_recovery import enabled as v918_enabled, picture_limit
+                    limit=picture_limit(palette.capacities) if v918_enabled() else None
+                    if limit is None:
+                        raise CoverageInputError("v93_insufficient_distinct_verified_picture: insufficient independent verified clips at measured duration" if v918_enabled() else "v93_insufficient_distinct_verified_picture: 7–12 independent clips required at measured duration")
+                    # Return only capped, independently verified seconds. The
+                    # normal measure_candidate path will request a new script.
+                    coverage=limit
+                    print("[V918 PICTURE LIMIT]",round(limit,3),"seconds; compact independently reviewed script required",flush=True)
+                    return coverage
                 return coverage
             if total>coverage and fit_end_padding(total-END_PAD,coverage,END_PAD) is not None:
                 return coverage
@@ -454,6 +462,38 @@ def draft_for_coverage(studio,settings,topic,evidence,search_plan,palette,report
                     feedback="The measured voice was outside 25–45 seconds. Write the new word target; keep a strong hook, supported cause and payoff.",
                     word_limit=target_words,measure_voice=voice_probe)
                 result=check(screenplay)
+            from v918_recovery import enabled as v918_enabled, picture_limit, compact_word_target
+            if (v918_enabled() and retention_enabled() and result["state"]=="too_long"
+                    and palette is not None and (limit:=picture_limit(palette.capacities)) is not None):
+                # Full new factual/language review and measured native Piper
+                # audio. Never truncate the original or reuse its captions.
+                shortening_requested=True
+                original_screenplay,original_pick,original_writer=screenplay,pick,writer
+                report_paths={Path(report_dir)/"editorial-quality-report.json",
+                    Path(os.getenv("SCIENCE_REPORT",str(Path(report_dir)/"science-report.json"))),
+                    Path(os.getenv("PURFFLE_REVIEWED_SCRIPT",str(Path(report_dir)/"reviewed-script.json")))}
+                if os.getenv("VOICE_REPORT"):
+                    report_paths.add(Path(os.environ["VOICE_REPORT"]))
+                snapshots={p:p.read_bytes() if p.is_file() else None for p in report_paths}
+                words=compact_word_target(len(str(screenplay.narration).split()),result["duration"],limit)
+                try:
+                    screenplay,pick,writer=autonomous_draft(studio,settings,topic,evidence,report_dir,
+                        feedback="Use one directly supported reason. Rewrite the whole story concisely for the measured picture limit.",
+                        word_limit=words,measure_voice=voice_probe,picture_limit=limit)
+                    result=check(screenplay)
+                except (RuntimeError,ValueError) as exc:
+                    print("[V918 COMPACT RECOVERY] failed",str(exc)[:180],flush=True)
+                if result["state"]!="fits":
+                    screenplay,pick,writer=original_screenplay,original_pick,original_writer
+                    for path,previous in snapshots.items():
+                        if previous is None:
+                            path.unlink(missing_ok=True)
+                        else:
+                            path.write_bytes(previous)
+                    raise CoverageInputError("v918_compact_story_could_not_fit_verified_picture")
+                if recovery_context is not None:
+                    recovery_context.update(speech=prepared.speech,screenplay=screenplay,evidence=evidence)
+                print("[V918 COMPACT RECOVERY] reviewed native voice",prepared.total,"seconds",flush=True)
             if not retention_enabled() and result['state']!='fits' and (result['duration']>=60 or result.get('next_word_budget',0)>=12):
                 # Do not cut speech/captions or fill with unrelated material.
                 # Ask for fewer verified claims, then measure the new WAV.
