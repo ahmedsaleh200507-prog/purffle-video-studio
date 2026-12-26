@@ -103,14 +103,14 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/scripts
       GROQ_API_KEY: ''
       GEMINI_API_KEY: ''
-      PURFFLE_V9_PILOT: ${{ startsWith(inputs.artifact_group, 'v9-') && '1' || '0' }}
-      PURFFLE_V93_RETENTION: ${{ startsWith(inputs.artifact_group, 'v9-3-') && '1' || '0' }}
-      PURFFLE_V913_RECOVERY: ${{ (startsWith(inputs.artifact_group, 'v9-3-v913-') || (startsWith(inputs.artifact_group, 'v9-3-v914-') || startsWith(inputs.artifact_group, 'v9-3-v915-text-'))) && '1' || '0' }}
-      PURFFLE_V914_NEW_BATCH: ${{ (startsWith(inputs.artifact_group, 'v9-3-v914-') || startsWith(inputs.artifact_group, 'v9-3-v915-text-')) && '1' || '0' }}
-      PURFFLE_V915_TEXT: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-') && '1' || '0' }}
-      PURFFLE_V916_QUALITY: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-') && '1' || '0' }}
-      PURFFLE_V917_AUDIENCE: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-') && '1' || '0' }}
-      PURFFLE_V918_RECOVERY: ${{ startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-v918-') && '1' || '0' }}
+      PURFFLE_V9_PILOT: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-'))) && '1' || '0' }}
+      PURFFLE_V93_RETENTION: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-3-'))) && '1' || '0' }}
+      PURFFLE_V913_RECOVERY: ${{ (github.event_name == 'workflow_dispatch' || ((startsWith(inputs.artifact_group, 'v9-3-v913-') || (startsWith(inputs.artifact_group, 'v9-3-v914-') || startsWith(inputs.artifact_group, 'v9-3-v915-text-'))))) && '1' || '0' }}
+      PURFFLE_V914_NEW_BATCH: ${{ (github.event_name == 'workflow_dispatch' || ((startsWith(inputs.artifact_group, 'v9-3-v914-') || startsWith(inputs.artifact_group, 'v9-3-v915-text-')))) && '1' || '0' }}
+      PURFFLE_V915_TEXT: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-3-v915-text-'))) && '1' || '0' }}
+      PURFFLE_V916_QUALITY: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-'))) && '1' || '0' }}
+      PURFFLE_V917_AUDIENCE: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-'))) && '1' || '0' }}
+      PURFFLE_V918_RECOVERY: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-3-v915-text-v916-v917-v918-'))) && '1' || '0' }}
       PURFFLE_LOCAL_LLM: '1'
       PURFFLE_LAZY_LOCAL_DOWNLOAD: '1'
       PURFFLE_LOCAL_ONLY: '1' # no external text inference, including fallbacks
@@ -119,7 +119,7 @@ jobs:
       PURFFLE_LOCAL_PROFILE: 'ranked'
       PURFFLE_WRITER_TEAM: '1' # three independent drafts, blind selection
       PURFFLE_RETENTION_MODEL_ROLES: '1'
-      PURFFLE_AUDIENCE_CANDIDATES: ${{ startsWith(inputs.artifact_group, 'v9-') && '0' || '1' }}
+      PURFFLE_AUDIENCE_CANDIDATES: ${{ (github.event_name == 'workflow_dispatch' || (startsWith(inputs.artifact_group, 'v9-'))) && '0' || '1' }}
       PURFFLE_EVICT_RUNNER_WEIGHTS: '1'
       PURFFLE_CLOUD_MODEL_ROUTER: '1'
       PURFFLE_RELIABLE_MODEL_PROFILE: '1'
